@@ -1,0 +1,700 @@
+length:2 rank:1
+aa
+
+length:2 rank:2
+
+length:2 rank:3
+
+length:3 rank:1
+aaa
+
+length:3 rank:2
+
+length:3 rank:3
+
+length:4 rank:1
+aaaa
+
+length:4 rank:2
+aabb
+abab
+abaB
+abAB
+
+length:4 rank:3
+
+length:5 rank:1
+aaaaa
+aaa, aa
+
+length:5 rank:2
+aaabb
+aabab
+aabaB
+aabAb
+aabAB
+
+length:5 rank:3
+
+length:6 rank:1
+aaaaaa
+aaaa, aa
+
+length:6 rank:2
+aaaabb
+aaabab
+aaabaB
+aaabAb
+aaabAB
+aaabbb
+aabaab
+aabaaB
+aababb
+aabaBB
+aabAAb
+aabAAB
+aabABB
+ababab
+ababaB
+ababAB
+abaBAB
+aabb, aa
+abab, aa
+abaB, aa
+abaB, bb
+abAB, aa
+
+length:6 rank:3
+aabbcc
+aabcbc
+aabcbC
+aabcBC
+aabccb
+aabccB
+abacbc
+abacbC
+abacBc
+abacBC
+abAcbC
+abAcBC
+abcabc
+abcabC
+abcaBC
+abcABC
+
+length:7 rank:1
+aaaaaaa
+aaaaa, aa
+aaaa, aaa
+
+length:7 rank:2
+aaaaabb
+aaaabab
+aaaabaB
+aaaabAb
+aaaabAB
+aaaabbb
+aaabaab
+aaabaaB
+aaababb
+aaabaBB
+aaabAAb
+aaabAAB
+aaabAbb
+aaabABB
+aabaabb
+aabaaBB
+aababab
+aababaB
+aababAb
+aababAB
+aabaBab
+aabaBAb
+aabaBAB
+aabAAbb
+aabAABB
+aabAbAb
+aabAbAB
+aabABAb
+aaabb, aa
+aaabb, bb
+aabab, aa
+aabab, bb
+aabaB, aa
+aabaB, bb
+aabAb, aa
+aabAb, bb
+aabAB, aa
+aabAB, bb
+aabb, aaa
+abab, aaa
+abaB, aaa
+abaB, bbb
+abAB, aaa
+
+length:7 rank:3
+aaabbcc
+aaabcbc
+aaabcbC
+aaabcBC
+aaabccb
+aaabccB
+aababcc
+aabaBcc
+aabacbc
+aabacbC
+aabacBc
+aabacBC
+aabaccb
+aabaccB
+aabAbcc
+aabABcc
+aabAcbc
+aabAcbC
+aabAcBc
+aabAcBC
+aabAccb
+aabAccB
+aabbacc
+aabbAcc
+aabcabc
+aabcabC
+aabcaBC
+aabcacb
+aabcacB
+aabcaCb
+aabcaCB
+aabcAbc
+aabcAbC
+aabcABC
+aabcAcb
+aabcAcB
+aabcACb
+aabcACB
+aabcbcb
+aabcbcB
+aabcbCb
+aabcbCB
+aabcBcb
+aabcBCb
+ababcac
+ababcaC
+ababcAc
+ababcAC
+abaBcaC
+abaBcAc
+abaBcAC
+abaBcbc
+abaBcbC
+abacabc
+abacabC
+abacaBC
+abacAbc
+abacAbC
+abacABc
+abacABC
+abABcAC
+abAcabc
+abAcabC
+abAcaBC
+
+length:8 rank:1
+aaaaaaaa
+aaaaaa, aa
+aaaaa, aaa
+
+length:8 rank:2
+aaaaaabb
+aaaaabab
+aaaaabaB
+aaaaabAb
+aaaaabAB
+aaaaabbb
+aaaabaab
+aaaabaaB
+aaaababb
+aaaabaBB
+aaaabAAb
+aaaabAAB
+aaaabAbb
+aaaabABB
+aaaabbbb
+aaabaaab
+aaabaaaB
+aaabaabb
+aaabaaBB
+aaababab
+aaababaB
+aaababAb
+aaababAB
+aaababbb
+aaabaBab
+aaabaBAb
+aaabaBAB
+aaabaBBB
+aaabAAAb
+aaabAAAB
+aaabAAbb
+aaabAABB
+aaabAbAb
+aaabAbAB
+aaabABAb
+aaabABBB
+aaabbabb
+aaabbaBB
+aaabbAbb
+aaabbABB
+aabaabab
+aabaabaB
+aabaabAb
+aabaabAB
+aabaaBaB
+aabaaBAB
+aabababb
+aababaBB
+aababAAb
+aababAAB
+aababAbb
+aababABB
+aababbab
+aababbaB
+aababbAB
+aabaBabb
+aabaBAAb
+aabaBAAB
+aabaBAbb
+aabaBABB
+aabaBBab
+aabaBBAb
+aabaBBAB
+aabAbaBB
+aabAbABB
+aabABabb
+aabABBAb
+aabbaabb
+aabbaaBB
+aabbAABB
+abababab
+abababaB
+abababAB
+ababaBaB
+ababaBAB
+ababAbaB
+ababAbAB
+ababABAB
+abaBabaB
+abaBabAB
+abaBAbAB
+abABabAB
+aaaabb, aa
+aaaabb, bb
+aaabab, aa
+aaabab, bb
+aaabaB, aa
+aaabaB, bb
+aaabAb, aa
+aaabAb, bb
+aaabAB, aa
+aaabAB, bb
+aaabbb, aa
+aabaab, aa
+aabaab, bb
+aabaaB, aa
+aabaaB, bb
+aababb, aa
+aabaBB, aa
+aabaBB, bb
+aabAAb, aa
+aabAAb, bb
+aabAAB, aa
+aabAAB, bb
+aabABB, aa
+ababab, aa
+ababaB, aa
+ababaB, bb
+ababAB, aa
+abaBAB, aa
+aaabb, aaa
+aaabb, bbb
+aabab, aaa
+aabab, bbb
+aabaB, aaa
+aabaB, bbb
+aabAb, aaa
+aabAb, bbb
+aabAB, aaa
+aabAB, bbb
+aaaa, aabb
+aaaa, abab
+aaaa, abaB
+aaaa, abAb
+aaaa, abAB
+aabb, aaBB
+aabb, abab
+aabb, abaB
+aabb, abAB
+aabb, aBaB
+abab, abaB
+abab, abAB
+abab, aBaB
+abaB, abAb
+abaB, abAB
+aabb, aa, bb
+abab, aa, bb
+abaB, aa, bb
+abAB, aa, bb
+
+length:8 rank:3
+aaaabbcc
+aaaabcbc
+aaaabcbC
+aaaabcBC
+aaaabccb
+aaaabccB
+aaababcc
+aaabaBcc
+aaabacbc
+aaabacbC
+aaabacBc
+aaabacBC
+aaabaccb
+aaabaccB
+aaabAbcc
+aaabABcc
+aaabAcbc
+aaabAcbC
+aaabAcBc
+aaabAcBC
+aaabAccb
+aaabAccB
+aaabbacc
+aaabbAcc
+aaabbbcc
+aaabbcbc
+aaabbcbC
+aaabbcBc
+aaabbcBC
+aaabbccb
+aaabbccB
+aaabcabc
+aaabcabC
+aaabcaBC
+aaabcacb
+aaabcacB
+aaabcaCb
+aaabcaCB
+aaabcAbc
+aaabcAbC
+aaabcABC
+aaabcAcb
+aaabcAcB
+aaabcACb
+aaabcACB
+aaabcbbc
+aaabcbbC
+aaabcbcb
+aaabcbcB
+aaabcbCb
+aaabcbCB
+aaabcBBc
+aaabcBBC
+aaabcBcb
+aaabcBCb
+aaabcccb
+aaabcccB
+aabaabcc
+aabaaBcc
+aabaacbc
+aabaacbC
+aabaacBc
+aabaacBC
+aababacc
+aababAcc
+aababbcc
+aababcac
+aababcaC
+aababcAc
+aababcAC
+aababcbc
+aababcbC
+aababcBc
+aababcBC
+aababccb
+aababccB
+aabaBacc
+aabaBAcc
+aabaBBcc
+aabaBcaC
+aabaBcAc
+aabaBcAC
+aabaBcbc
+aabaBcbC
+aabaBcBc
+aabaBcBC
+aabaBccb
+aabaBccB
+aabacabc
+aabacabC
+aabacaBc
+aabacaBC
+aabacacb
+aabacacB
+aabacaCb
+aabacaCB
+aabacAbc
+aabacAbC
+aabacABc
+aabacABC
+aabacAcb
+aabacAcB
+aabacACb
+aabacACB
+aabacbac
+aabacbaC
+aabacbAc
+aabacbAC
+aabacbbc
+aabacbbC
+aabacbcb
+aabacbcB
+aabacbcc
+aabacbCb
+aabacbCB
+aabacbCC
+aabacBaC
+aabacBAc
+aabacBAC
+aabacBBc
+aabacBBC
+aabacBcb
+aabacBcB
+aabacBcc
+aabacBCb
+aabacBCB
+aabacBCC
+aabaccab
+aabaccaB
+aabaccAb
+aabaccAB
+aabaccbb
+aabaccbc
+aabaccbC
+aabaccBB
+aabaccBc
+aabaccBC
+aabAAbcc
+aabAABcc
+aabAAcbc
+aabAAcbC
+aabAAcBc
+aabAAcBC
+aabAbacc
+aabAbAcc
+aabAbcAc
+aabAbcAC
+aabAbcbc
+aabAbcbC
+aabAbcBc
+aabAbcBC
+aabAbccb
+aabAbccB
+aabABacc
+aabABAcc
+aabABBcc
+aabABcAC
+aabABcbc
+aabABcbC
+aabABcBc
+aabABcBC
+aabABccb
+aabABccB
+aabAcabc
+aabAcabC
+aabAcaBc
+aabAcaBC
+aabAcacb
+aabAcacB
+aabAcaCb
+aabAcaCB
+aabAcAbc
+aabAcAbC
+aabAcABc
+aabAcABC
+aabAcAcb
+aabAcAcB
+aabAcACb
+aabAcACB
+aabAcbAc
+aabAcbAC
+aabAcbbc
+aabAcbbC
+aabAcbcb
+aabAcbcB
+aabAcbCb
+aabAcbCB
+aabAcbCC
+aabAcBAC
+aabAcBBc
+aabAcBBC
+aabAcBcb
+aabAcBcB
+aabAcBCb
+aabAcBCB
+aabAcBCC
+aabAccAb
+aabAccAB
+aabAccbb
+aabAccbC
+aabAccBB
+aabAccBC
+aabbaacc
+aabbacbc
+aabbacbC
+aabbacBc
+aabbacBC
+aabbaccb
+aabbaccB
+aabbAAcc
+aabbAcbc
+aabbAcbC
+aabbAcBc
+aabbAcBC
+aabbAccB
+aabbcabc
+aabbcabC
+aabbcaBc
+aabbcaBC
+aabbcABc
+aabbcABC
+aabcaabc
+aabcaabC
+aabcaaBC
+aabcaacb
+aabcaacB
+aabcaaCB
+aabcabbc
+aabcabbC
+aabcabcb
+aabcabcB
+aabcabCb
+aabcabCB
+aabcaBBc
+aabcaBBC
+aabcaBcb
+aabcaBcB
+aabcaBCb
+aabcaBCB
+aabcacbc
+aabcacbC
+aabcacBc
+aabcacBC
+aabcaCbc
+aabcaCbC
+aabcaCBc
+aabcaCBC
+aabcAAbc
+aabcAAbC
+aabcAABC
+aabcAAcb
+aabcAAcB
+aabcAACB
+aabcAbcb
+aabcAbcB
+aabcAbCb
+aabcAbCB
+aabcABBc
+aabcABBC
+aabcABcb
+aabcABcB
+aabcABCb
+aabcABCB
+aabcAcbc
+aabcAcbC
+aabcAcBc
+aabcAcBC
+aabcACbc
+aabcACbC
+aabcACBc
+aabcACBC
+aabcbcbc
+aabcbcbC
+aabcbcBc
+aabcbcBC
+aabcbCbc
+aabcbCBc
+aabcbCBC
+aabcBcbC
+aabcBcBC
+aabcBCbc
+ababacac
+ababacaC
+ababacAc
+ababacAC
+ababacbc
+ababacbC
+ababacBc
+ababacBC
+ababAcac
+ababAcaC
+ababAcAc
+ababAcAC
+ababAcbc
+ababAcbC
+ababAcBc
+ababAcBC
+ababcabc
+ababcabC
+ababcaBc
+ababcaBC
+ababcABc
+ababcABC
+ababcbac
+ababcbaC
+ababcbAc
+ababcbAC
+ababcBAc
+ababcBAC
+abaBacaC
+abaBacAc
+abaBacAC
+abaBacbc
+abaBacbC
+abaBAcaC
+abaBAcAC
+abaBAcbc
+abaBAcbC
+abaBAcBc
+abaBAcBC
+abaBcabc
+abaBcabC
+abaBcaBc
+abaBcaBC
+abaBcacB
+abaBcaCB
+abaBcAbc
+abaBcAbC
+abaBcABc
+abaBcABC
+abaBcAcB
+abaBcACB
+abaBcbac
+abaBcbaC
+abaBcbAc
+abaBcbAC
+abaBcbcB
+abaBcbCB
+abaBcBac
+abaBcBaC
+abaBcBAc
+abaBcBAC
+abacabac
+abacabaC
+abacabAc
+abacabAC
+abacaBaC
+abacaBAC
+abacAbAc
+abacAbAC
+abacABAc
+abacABAC
+abacACbc

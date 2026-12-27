@@ -1,0 +1,124 @@
+{
+  "buckets": {
+    "r1_p2": {
+      "file": "r1_p2.json",
+      "count": 1
+    },
+    "r1_p3": {
+      "file": "r1_p3.json",
+      "count": 1
+    },
+    "r1_p4": {
+      "file": "r1_p4.json",
+      "count": 1
+    },
+    "r1_p5": {
+      "file": "r1_p5.json",
+      "count": 1
+    },
+    "r1_p3-2": {
+      "file": "r1_p3-2.json",
+      "count": 1
+    },
+    "r1_p6": {
+      "file": "r1_p6.json",
+      "count": 1
+    },
+    "r1_p4-2": {
+      "file": "r1_p4-2.json",
+      "count": 1
+    },
+    "r1_p7": {
+      "file": "r1_p7.json",
+      "count": 1
+    },
+    "r1_p5-2": {
+      "file": "r1_p5-2.json",
+      "count": 1
+    },
+    "r1_p4-3": {
+      "file": "r1_p4-3.json",
+      "count": 1
+    },
+    "r1_p8": {
+      "file": "r1_p8.json",
+      "count": 1
+    },
+    "r1_p6-2": {
+      "file": "r1_p6-2.json",
+      "count": 1
+    },
+    "r1_p5-3": {
+      "file": "r1_p5-3.json",
+      "count": 1
+    },
+    "r2_p4": {
+      "file": "r2_p4.json",
+      "count": 4
+    },
+    "r2_p5": {
+      "file": "r2_p5.json",
+      "count": 5
+    },
+    "r2_p6": {
+      "file": "r2_p6.json",
+      "count": 17
+    },
+    "r2_p4-2": {
+      "file": "r2_p4-2.json",
+      "count": 5
+    },
+    "r2_p7": {
+      "file": "r2_p7.json",
+      "count": 28
+    },
+    "r2_p5-2": {
+      "file": "r2_p5-2.json",
+      "count": 10
+    },
+    "r2_p4-3": {
+      "file": "r2_p4-3.json",
+      "count": 5
+    },
+    "r2_p8": {
+      "file": "r2_p8.json",
+      "count": 82
+    },
+    "r2_p6-2": {
+      "file": "r2_p6-2.json",
+      "count": 28
+    },
+    "r2_p5-3": {
+      "file": "r2_p5-3.json",
+      "count": 10
+    },
+    "r2_p4-4": {
+      "file": "r2_p4-4.json",
+      "count": 15
+    },
+    "r2_p4-2-2": {
+      "file": "r2_p4-2-2.json",
+      "count": 4
+    },
+    "r3_p6": {
+      "file": "r3_p6.json",
+      "count": 16
+    },
+    "r3_p7": {
+      "file": "r3_p7.json",
+      "count": 64
+    },
+    "r3_p8": {
+      "file": "r3_p8.json",
+      "count": 384
+    },
+    "r3_p6-2": {
+      "file": "r3_p6-2.json",
+      "count": 32
+    },
+    "r3_p4-4": {
+      "file": "r3_p4-4.json",
+      "count": 15
+    }
+  }
+}

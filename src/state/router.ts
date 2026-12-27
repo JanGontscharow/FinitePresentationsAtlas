@@ -1,0 +1,134 @@
+import { useEffect, useState } from 'react';
+
+export type AtlasRoute =
+  | { page: 'home' }
+  | {
+      page: 'browse';
+      maxgen: number;
+      partition: number[];
+      locateId?: string;
+    }
+  | { page: 'stats'; maxgen?: number; partition?: number[]; totalLength?: number }
+  | { page: 'group'; id: string }
+  | { page: 'connect'; sourceId?: string; targetId?: string }
+  | { page: 'docs' };
+
+export function parseHashRoute(hash: string): AtlasRoute {
+  const cleaned = hash.replace(/^#/, '') || '/';
+  const [pathPart, queryPart] = cleaned.split('?');
+  const params = new URLSearchParams(queryPart ?? '');
+  const segments = pathPart.split('/').filter(Boolean);
+
+  if (segments.length === 0) {
+    return { page: 'home' };
+  }
+
+  if (segments[0] === 'browse') {
+    const maxgen = Math.max(1, Number.parseInt(segments[1] ?? '2', 10) || 2);
+    const partStr = segments[2] ?? '4';
+    const partition =
+      partStr === '0'
+        ? []
+        : partStr
+            .split('-')
+            .map((x) => Number.parseInt(x, 10))
+            .filter((x) => Number.isFinite(x) && x > 0);
+    const locateId = params.get('locate') ?? undefined;
+    return { page: 'browse', maxgen, partition, locateId };
+  }
+
+  if (segments[0] === 'stats') {
+    const rankStr = params.get('rank');
+    const partStr = params.get('partition');
+    const lenStr = params.get('length');
+    return {
+      page: 'stats',
+      maxgen: rankStr ? Math.max(1, Number.parseInt(rankStr, 10) || 2) : undefined,
+      partition: partStr
+        ? partStr
+            .split('-')
+            .map((x) => Number.parseInt(x, 10))
+            .filter((x) => Number.isFinite(x) && x > 0)
+        : undefined,
+      totalLength: lenStr ? Math.max(2, Number.parseInt(lenStr, 10) || 6) : undefined,
+    };
+  }
+
+  if (segments[0] === 'group' && segments[1]) {
+    return { page: 'group', id: decodeURIComponent(segments.slice(1).join('/')) };
+  }
+
+  if (segments[0] === 'connect') {
+    return {
+      page: 'connect',
+      sourceId: params.get('source') ?? undefined,
+      targetId: params.get('target') ?? undefined,
+    };
+  }
+
+  if (segments[0] === 'docs') {
+    return { page: 'docs' };
+  }
+
+  return { page: 'home' };
+}
+
+export function buildGroupHref(canonicalId: string): string {
+  return `#/group/${encodeURIComponent(canonicalId)}`;
+}
+
+export function buildBrowseHref(
+  maxgen: number,
+  partition: readonly number[],
+  opts?: { locate?: string }
+): string {
+  const partStr = partition.length === 0 ? '0' : partition.join('-');
+  const params = new URLSearchParams();
+  if (opts?.locate) params.set('locate', opts.locate);
+  const qs = params.toString();
+  return `#/browse/${maxgen}/${partStr}${qs ? `?${qs}` : ''}`;
+}
+
+export function buildStatsHref(opts?: {
+  maxgen?: number;
+  partition?: readonly number[];
+  totalLength?: number;
+}): string {
+  const params = new URLSearchParams();
+  if (opts?.maxgen) params.set('rank', String(opts.maxgen));
+  if (opts?.partition && opts.partition.length > 0) {
+    params.set('partition', opts.partition.join('-'));
+  } else if (opts?.totalLength) {
+    params.set('length', String(opts.totalLength));
+  }
+  const qs = params.toString();
+  return `#/stats${qs ? `?${qs}` : ''}`;
+}
+
+export function buildConnectHref(sourceId?: string, targetId?: string): string {
+  const params = new URLSearchParams();
+  if (sourceId) params.set('source', sourceId);
+  if (targetId) params.set('target', targetId);
+  const qs = params.toString();
+  return `#/connect${qs ? `?${qs}` : ''}`;
+}
+
+export function navigateTo(href: string): void {
+  window.location.hash = href.startsWith('#') ? href : `#${href}`;
+}
+
+export function useHashRoute(): AtlasRoute {
+  const [route, setRoute] = useState<AtlasRoute>(() =>
+    parseHashRoute(window.location.hash)
+  );
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setRoute(parseHashRoute(window.location.hash));
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  return route;
+}

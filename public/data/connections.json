@@ -1,0 +1,984 @@
+{
+  "schemaVersion": 1,
+  "edges": [
+    {
+      "id": "edge_s3_rot_inv",
+      "sourceId": "2_abab_aaa_bb",
+      "targetId": "2_ababab_aa_bb",
+      "phi": {
+        "a": "ab",
+        "b": "a"
+      },
+      "psi": {
+        "a": "b",
+        "b": "ba"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "ab",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "aa",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "A",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiPhiIdentityWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ],
+          []
+        ],
+        "phiPsiIdentityWitnesses": [
+          [],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ]
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Symmetric group S₃: rotation-reflection vs. Coxeter involution presentation"
+    },
+    {
+      "id": "edge_d4_rot_inv",
+      "sourceId": "2_aaaa_abab_bb",
+      "targetId": "2_abababab_aa_bb",
+      "phi": {
+        "a": "ab",
+        "b": "a"
+      },
+      "psi": {
+        "a": "b",
+        "b": "ba"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "ab",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "aa",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "aaa",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "A",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiPhiIdentityWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ],
+          []
+        ],
+        "phiPsiIdentityWitnesses": [
+          [],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ]
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Dihedral group D₄ (order 8): rotation-reflection vs. Coxeter presentation"
+    },
+    {
+      "id": "edge_dinf_c2_star_c2",
+      "sourceId": "2_abab_aa",
+      "targetId": "1_aa~1_aa",
+      "phi": {
+        "a": "a",
+        "b": "ab"
+      },
+      "psi": {
+        "a": "a",
+        "b": "ab"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "b",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiPhiIdentityWitnesses": [
+          [],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ]
+        ],
+        "phiPsiIdentityWitnesses": [
+          [],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Infinite dihedral group D∞ ≅ C₂ * C₂"
+    },
+    {
+      "id": "edge_v4_alt",
+      "sourceId": "2_abAB_aa_bb",
+      "targetId": "2_abab_aa_bb",
+      "phi": {
+        "a": "a",
+        "b": "b"
+      },
+      "psi": {
+        "a": "a",
+        "b": "b"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "ab",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": -1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "ab",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "aBA",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "aa",
+              "relatorIndex": 2,
+              "sign": -1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiPhiIdentityWitnesses": [
+          [],
+          []
+        ],
+        "phiPsiIdentityWitnesses": [
+          [],
+          []
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Klein four-group V₄ ≅ C₂ × C₂"
+    },
+    {
+      "id": "edge_c6_c2xc3",
+      "sourceId": "1_aaaaaa",
+      "targetId": "2_abAB_aaa_bb",
+      "phi": {
+        "a": "ba"
+      },
+      "psi": {
+        "a": "aaaa",
+        "b": "aaa"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "A",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "A",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiRelatorWitnesses": [
+          [],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiPhiIdentityWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "phiPsiIdentityWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "A",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "ba",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "b",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "bA",
+              "relatorIndex": 2,
+              "sign": 1
+            }
+          ]
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Chinese Remainder Theorem: C₆ ≅ C₂ × C₃"
+    },
+    {
+      "id": "edge_q8_two_rel",
+      "sourceId": "2_aaaa_aabb_abaB",
+      "targetId": "2_abaB_abAb",
+      "phi": {
+        "a": "a",
+        "b": "B"
+      },
+      "psi": {
+        "a": "a",
+        "b": "B"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "aBA",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "aBA",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "ab",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "B",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "aBA",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "BA",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "BA",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "A",
+              "relatorIndex": 0,
+              "sign": -1
+            }
+          ],
+          [
+            {
+              "conjugator": "BA",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "a",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "A",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "ab",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "abaa",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "baa",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "b",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "aa",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "aBA",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "a",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "A",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "ab",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "abaa",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 2,
+              "sign": 1
+            },
+            {
+              "conjugator": "baa",
+              "relatorIndex": 1,
+              "sign": -1
+            },
+            {
+              "conjugator": "b",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": -1
+            },
+            {
+              "conjugator": "aa",
+              "relatorIndex": 1,
+              "sign": 1
+            },
+            {
+              "conjugator": "",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiPhiIdentityWitnesses": [
+          [],
+          []
+        ],
+        "phiPsiIdentityWitnesses": [
+          [],
+          []
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Quaternion group Q₈: standard vs. symmetric 2-relator presentation"
+    },
+    {
+      "id": "edge_b3_trefoil",
+      "sourceId": "2_abaBAB",
+      "targetId": "2_aaabb",
+      "phi": {
+        "a": "ab",
+        "b": "BAA"
+      },
+      "psi": {
+        "a": "BA",
+        "b": "aba"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "b",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "ABA",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiPhiIdentityWitnesses": [
+          [],
+          []
+        ],
+        "phiPsiIdentityWitnesses": [
+          [],
+          []
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Braid group B₃ (trefoil knot group): Artin vs. central presentation"
+    },
+    {
+      "id": "edge_z2_redundant",
+      "sourceId": "2_abAB",
+      "targetId": "2_aabAAB_abAB",
+      "phi": {
+        "a": "a",
+        "b": "ab"
+      },
+      "psi": {
+        "a": "a",
+        "b": "Ab"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "a",
+              "relatorIndex": 1,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiRelatorWitnesses": [
+          [
+            {
+              "conjugator": "",
+              "relatorIndex": 0,
+              "sign": 1
+            },
+            {
+              "conjugator": "A",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ],
+          [
+            {
+              "conjugator": "A",
+              "relatorIndex": 0,
+              "sign": 1
+            }
+          ]
+        ],
+        "psiPhiIdentityWitnesses": [
+          [],
+          []
+        ],
+        "phiPsiIdentityWitnesses": [
+          [],
+          []
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Free abelian group ℤ²: change of basis with redundant relator"
+    },
+    {
+      "id": "edge_f2_nielsen",
+      "sourceId": "1~1",
+      "targetId": "1~1",
+      "phi": {
+        "a": "a",
+        "b": "ab"
+      },
+      "psi": {
+        "a": "a",
+        "b": "Ab"
+      },
+      "witnesses": {
+        "phiRelatorWitnesses": [],
+        "psiRelatorWitnesses": [],
+        "psiPhiIdentityWitnesses": [
+          [],
+          []
+        ],
+        "phiPsiIdentityWitnesses": [
+          [],
+          []
+        ]
+      },
+      "verifiedBy": "proof-kb-v1",
+      "createdAt": "2026-12-27T20:00:00Z",
+      "note": "Non-trivial Nielsen automorphism of the rank-2 free group F₂"
+    }
+  ],
+  "invariants": {
+    "2_abab_aaa_bb": [
+      {
+        "property": "finite",
+        "status": "ProvenTrue",
+        "value": "6 (S₃)",
+        "proofMethod": "classical_seed"
+      },
+      {
+        "property": "abelian",
+        "status": "ProvenFalse",
+        "value": "Non-abelian",
+        "proofMethod": "classical_seed"
+      }
+    ],
+    "2_aaaa_abab_bb": [
+      {
+        "property": "finite",
+        "status": "ProvenTrue",
+        "value": "8 (D₄)",
+        "proofMethod": "classical_seed"
+      },
+      {
+        "property": "abelian",
+        "status": "ProvenFalse",
+        "value": "Non-abelian",
+        "proofMethod": "classical_seed"
+      }
+    ],
+    "2_aaaa_aabb_abaB": [
+      {
+        "property": "finite",
+        "status": "ProvenTrue",
+        "value": "8 (Q₈)",
+        "proofMethod": "classical_seed"
+      },
+      {
+        "property": "abelian",
+        "status": "ProvenFalse",
+        "value": "Non-abelian",
+        "proofMethod": "classical_seed"
+      }
+    ],
+    "1_aaaaaa": [
+      {
+        "property": "finite",
+        "status": "ProvenTrue",
+        "value": "6 (C₆)",
+        "proofMethod": "classical_seed"
+      },
+      {
+        "property": "abelian",
+        "status": "ProvenTrue",
+        "value": "Cyclic",
+        "proofMethod": "classical_seed"
+      }
+    ],
+    "2_abAB_aa_bb": [
+      {
+        "property": "finite",
+        "status": "ProvenTrue",
+        "value": "4 (V₄)",
+        "proofMethod": "classical_seed"
+      },
+      {
+        "property": "abelian",
+        "status": "ProvenTrue",
+        "value": "Abelian",
+        "proofMethod": "classical_seed"
+      }
+    ],
+    "2_abAB": [
+      {
+        "property": "abelian",
+        "status": "ProvenTrue",
+        "value": "Free abelian ℤ²",
+        "proofMethod": "classical_seed"
+      }
+    ],
+    "2_abaBAB": [
+      {
+        "property": "abelian",
+        "status": "ProvenFalse",
+        "value": "Braid group B₃",
+        "proofMethod": "classical_seed"
+      }
+    ]
+  }
+}
