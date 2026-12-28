@@ -6,7 +6,7 @@ All enumeration changes preserve **100% golden parity** (exact same standard pre
 
 ---
 
-## 1. Representative Relator Generation (`src/math/representativeRelator.ts`)
+## 1. Representative Relator Generation (`src/math/enumeration/representativeRelator.ts`)
 
 ### 1.1 Lazy Streaming Generator (`streamRepresentativeRelatorsNoAbbr`)
 * **Original:** Eagerly collected all standard, cyclically reduced, abbreviation-free relators of a given length into a `Vector` before presentation enumeration could start.
@@ -21,7 +21,7 @@ All enumeration changes preserve **100% golden parity** (exact same standard pre
 
 ---
 
-## 2. Orderly Presentation Enumeration (`src/math/enumerate.ts`)
+## 2. Orderly Presentation Enumeration (`src/math/enumeration/enumerate.ts`)
 
 ### 2.1 Resumable Generator + `LazyRelatorStream`
 * **Original:** Materialized every relator block up front and collected all presentations of a partition before returning.
@@ -65,7 +65,7 @@ All enumeration changes preserve **100% golden parity** (exact same standard pre
 
 ---
 
-## 3. Abbreviation Elimination / Simplification (`src/math/simplify.ts`)
+## 3. Abbreviation Elimination / Simplification (`src/math/enumeration/simplify.ts`)
 
 ### 3.1 Relabeling-Invariant Tie-Breaking (Bug Fix vs. `FinitePresentations.jl`)
 * **Original:** In `FinitePresentations.jl`'s `simplify_presentation`, when multiple minimum-length abbreviation eliminations existed, the first one found in loop order was eliminated. Because that order depended on generator numbering and relator order, relabeling input generators could lead to different standard outputs.
@@ -80,7 +80,7 @@ All enumeration changes preserve **100% golden parity** (exact same standard pre
 
 ---
 
-## 4. Component Standardization (`src/math/standardize.ts`)
+## 4. Component Standardization (`src/math/enumeration/standardize.ts`)
 
 ### 4.1 Exact Branch-and-Bound $B_r$ Standardizer (`standardizeComponentBranchAndBound`)
 * **Original:** `normalize_component` iterated over all $2^r r!$ signed permutations in $B_r$, which does not scale past $r \approx 5$.
@@ -99,9 +99,9 @@ All enumeration changes preserve **100% golden parity** (exact same standard pre
 
 These were newly added for the Atlas web application rather than ported directly:
 
-* **Lossless Standard ID Codec (`src/math/standardId.ts`):** Compact URL-safe grammar (`0`, `1`, `r_w1_w2`, and `~`-joined free products) allowing direct lookup without enumerating buckets.
-* **Decidable Invariants via BigInt Smith Normal Form (`src/math/invariants.ts`):** Exact client-side abelianization $G/[G,G]$, perfection check, rank-1 cyclic classification, and $\beta_1 > 0 \implies$ infinite proof.
-* **Enumeration Statistics & Bounds (`src/math/statistics.ts`):**
+* **Lossless Standard ID Codec (`src/math/representation/standardId.ts`):** Compact URL-safe grammar (`0`, `1`, `r_w1_w2`, and `~`-joined free products) allowing direct lookup without enumerating buckets.
+* **Decidable Invariants via BigInt Smith Normal Form (`src/math/invariants/invariants.ts`):** Exact client-side abelianization $G/[G,G]$, perfection check, rank-1 cyclic classification, and $\beta_1 > 0 \implies$ infinite proof.
+* **Enumeration Statistics & Bounds (`src/math/graph/statistics.ts`):**
   * Enumeration efficiency bounds $\eta \in [I/N, C/N]$ using abelianization + greedy pairwise-conflict clique lower bounds over proven invariants.
   * Infinite group count and share bounds **up to isomorphism** ($G_{\infty,\min} \le G_{\infty,\text{true}} \le C_{\text{inf}} + C_{\text{unk}}$ and $\rho_\infty \in [\frac{G_{\infty,\min}}{G_{\infty,\min} + C_{\text{fin}} + C_{\text{unk}}},\, \frac{G_{\infty,\max}}{G_{\infty,\max} + G_{\text{fin},\min}}]$) combining SNF abelianization/conflict cliques, rank-1/trivial finiteness, and propagated `GraphStore` invariants.
-* **Deterministic Conjugate-Product Verifier & Proof-Carrying Knuth–Bendix Auto-Prover (`src/math/verifyCertificate.ts`, `src/math/autoProver.ts`):** Linear-time algebraic van Kampen diagram verification and bounded Web Worker witness synthesis.
+* **Deterministic Conjugate-Product Verifier & Proof-Carrying Knuth–Bendix Auto-Prover (`src/math/isomorphism/verifyCertificate.ts`, `src/math/isomorphism/autoProver.ts`):** Linear-time algebraic van Kampen diagram verification and bounded Web Worker witness synthesis.

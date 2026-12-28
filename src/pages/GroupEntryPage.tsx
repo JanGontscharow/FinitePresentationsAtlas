@@ -6,8 +6,8 @@ import { PresentationDisplay } from '../components/PresentationDisplay';
 import {
   decodeStandardId,
   formatStandardPresentation,
-} from '../math/standardId';
-import type { StandardPresentation } from '../math/contracts';
+} from '../math/representation/standardId';
+import type { StandardPresentation } from '../math/representation/contracts';
 import type { ComponentView } from '../storage/graphStore';
 import {
   buildBrowseHref,

@@ -1,32 +1,33 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { autoProveIsomorphism } from '../src/math/autoProver';
+import { autoProveIsomorphism } from '../src/math/isomorphism/autoProver';
 import {
   buildStandardPresentation,
   decodeStandardId,
-} from '../src/math/standardId';
+} from '../src/math/representation/standardId';
 import type {
   GeneratorMap,
   IsomorphismCertificate,
   StandardPresentation,
-} from '../src/math/contracts';
-import { generateGlobalEnumeration } from '../src/math/enumerate';
+} from '../src/math/representation/contracts';
+import { generateGlobalEnumeration } from '../src/math/enumeration/enumerate';
 import {
   computeAbelianization,
   computeDecidableInvariants,
   detectInvariantConflicts,
-} from '../src/math/invariants';
-import { computeSampleStatistics } from '../src/math/statistics';
+} from '../src/math/invariants/invariants';
+import { computeSampleStatistics } from '../src/math/graph/statistics';
 import {
   comparePresentationSimplicity,
   composeGeneratorMaps,
   findTietzeSubwordSwaps,
   simplifyWithTietze,
   type TietzeReachableEntry,
-} from '../src/math/tietzeSimplify';
-import { StringUnionFind } from '../src/math/unionFind';
+} from '../src/math/isomorphism/tietzeSimplify';
+import { StringUnionFind } from '../src/math/graph/unionFind';
 import {
   deserializeCertificate,
+  formatConnectionsJson,
   serializeCertificate,
   StaticJsonGraphStore,
   type ConnectionsFileSchema,
@@ -383,8 +384,9 @@ async function main(): Promise<void> {
     invariants: existingData.invariants,
   };
 
-  // Compact per-edge formatting keeps JSON readable while staying lean for browser download
-  const serializedJson = JSON.stringify(output);
+  // Multi-line formatting keeps edge metadata human-readable and Git-diffable
+  // while keeping individual witness rows compact on single lines.
+  const serializedJson = formatConnectionsJson(output);
   writeFileSync(CONNECTIONS_PATH, serializedJson, 'utf8');
   console.log(
     `\nWrote ${CONNECTIONS_PATH}: ${allEdges.length} total verified edges (${(

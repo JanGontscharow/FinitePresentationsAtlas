@@ -9,11 +9,11 @@ import {
 import type {
   IsomorphismCertificate,
   StandardPresentation,
-} from '../math/contracts';
+} from '../math/representation/contracts';
 import {
   decodeStandardId,
   formatStandardPresentation,
-} from '../math/standardId';
+} from '../math/representation/standardId';
 import type { ComponentView } from '../storage/graphStore';
 import {
   buildAlgorithmHref,

@@ -1,4 +1,4 @@
-import { autoProveIsomorphism } from './autoProver';
+import { autoProveIsomorphism } from './isomorphism/autoProver';
 import type {
   AtlasMathEngine,
   EnumerateResult,
@@ -11,11 +11,11 @@ import type {
   StandardPresentation,
   VerificationResult,
   VerifyOptions,
-} from './contracts';
-import { enumeratePartitionSlice } from './enumerate';
-import { computeDecidableInvariants } from './invariants';
-import { standardizePresentation } from './standardize';
-import { verifyIsomorphismCertificate } from './verifyCertificate';
+} from './representation/contracts';
+import { enumeratePartitionSlice } from './enumeration/enumerate';
+import { computeDecidableInvariants } from './invariants/invariants';
+import { standardizePresentation } from './enumeration/standardize';
+import { verifyIsomorphismCertificate } from './isomorphism/verifyCertificate';
 
 /**
  * Pure TypeScript reference implementation of all 4 AtlasMathEngine contracts.

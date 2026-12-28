@@ -1,4 +1,4 @@
-import { flattenStandardPresentation } from './standardId';
+import { flattenStandardPresentation } from '../representation/standardId';
 import type {
   ConjugateProductWitness,
   GeneratorMap,
@@ -9,14 +9,14 @@ import type {
   SignedWord,
   StandardPresentation,
   VerificationResult,
-} from './contracts';
+} from '../representation/contracts';
 import {
   concatWords,
   freelyReduce,
   invertWord,
   substituteWord,
   wordsEqual,
-} from './freeGroup';
+} from '../representation/freeGroup';
 
 export interface VerificationObligation {
   kind: ObligationKind;

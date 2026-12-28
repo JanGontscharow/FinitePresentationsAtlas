@@ -5,21 +5,21 @@ import type {
   IsomorphismWitnessBundle,
   RawPresentation,
   SignedWord,
-} from './contracts';
+} from '../representation/contracts';
 import {
   cyclicallyReduce,
   freelyReduce,
   invertWord,
   rotateWord,
   substituteWord,
-} from './freeGroup';
+} from '../representation/freeGroup';
 import {
   composeIsomorphismWitnesses,
   concatWitnesses,
   conjugateWitness,
   cyclicallyReduceWithConjugator,
   witnessEndomorphismDiff,
-} from './witnessAlgebra';
+} from '../isomorphism/witnessAlgebra';
 
 export interface SimplifyResult {
   /** Active generator indices (1..rank) that were NOT eliminated. */

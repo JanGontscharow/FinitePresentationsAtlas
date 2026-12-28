@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { formatStandardPresentation } from '../math/standardId';
-import type { StandardPresentation } from '../math/contracts';
+import { formatStandardPresentation } from '../math/representation/standardId';
+import type { StandardPresentation } from '../math/representation/contracts';
 import { buildGroupHref } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 

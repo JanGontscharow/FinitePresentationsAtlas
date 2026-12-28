@@ -4,7 +4,7 @@ import {
   letterToString,
   wordToAscii,
   wordToDisplay,
-} from '../math/alphabet';
+} from '../math/representation/alphabet';
 import type {
   ConjugateProductWitness,
   GeneratorMap,
@@ -13,34 +13,34 @@ import type {
   RawPresentation,
   StandardizationResult,
   VerificationResult,
-} from '../math/contracts';
+} from '../math/representation/contracts';
 import { getMathEngine } from '../math/engine';
-import { formatWitnessExpression } from '../math/formatWitness';
+import { formatWitnessExpression } from '../math/isomorphism/formatWitness';
 import {
   computeDecidableInvariants,
   detectInvariantConflicts,
   type InvariantConflict,
-} from '../math/invariants';
-import { parsePresentation, parseWord } from '../math/parser';
+} from '../math/invariants/invariants';
+import { parsePresentation, parseWord } from '../math/representation/parser';
 import {
   decodeStandardId,
   flattenStandardPresentation,
   formatRawPresentation,
-} from '../math/standardId';
-import { standardizePresentationWithWitnesses } from '../math/standardize';
+} from '../math/representation/standardId';
+import { standardizePresentationWithWitnesses } from '../math/enumeration/standardize';
 import {
   buildIsomorphismObligations,
   buildRawIsomorphismObligations,
   validateRawGeneratorMap,
   verifyIsomorphismCertificate,
   verifyRawIsomorphismCertificate,
-} from '../math/verifyCertificate';
+} from '../math/isomorphism/verifyCertificate';
 import {
   liftCertificateRawToStandard,
   liftMapsRawToStandard,
   pullCertificateStandardToRaw,
   pullMapsStandardToRaw,
-} from '../math/witnessAlgebra';
+} from '../math/isomorphism/witnessAlgebra';
 import { buildGroupHref, buildIsoHref } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 import {

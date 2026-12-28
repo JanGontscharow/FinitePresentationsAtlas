@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { autoProveIsomorphism } from '../src/math/autoProver';
-import { decodeStandardId } from '../src/math/standardId';
+import { autoProveIsomorphism } from '../src/math/isomorphism/autoProver';
+import { decodeStandardId } from '../src/math/representation/standardId';
 import {
   comparePresentationSimplicity,
   findTietzeSubwordSwaps,
   havasReduceRelators,
   simplifyWithTietze,
-} from '../src/math/tietzeSimplify';
+} from '../src/math/isomorphism/tietzeSimplify';
 
 describe('Havas & Nielsen/Tietze Simplification Utility', () => {
   it('reduces multi-relator pairs via Havas substring search', () => {

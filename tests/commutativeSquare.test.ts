@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { autoProveIsomorphism, autoProveRawIsomorphism } from '../src/math/autoProver';
+import { autoProveIsomorphism, autoProveRawIsomorphism } from '../src/math/isomorphism/autoProver';
 import {
   applySignedPermutation,
   concatWords,
   invertWord,
   rotateWord,
-} from '../src/math/freeGroup';
-import { parseGeneratorMap, parsePresentation } from '../src/math/parser';
-import { flattenStandardPresentation } from '../src/math/standardId';
-import { standardizePresentationWithWitnesses } from '../src/math/standardize';
+} from '../src/math/representation/freeGroup';
+import { parseGeneratorMap, parsePresentation } from '../src/math/representation/parser';
+import { flattenStandardPresentation } from '../src/math/representation/standardId';
+import { standardizePresentationWithWitnesses } from '../src/math/enumeration/standardize';
 import {
   verifyIsomorphismCertificate,
   verifyRawIsomorphismCertificate,
-} from '../src/math/verifyCertificate';
+} from '../src/math/isomorphism/verifyCertificate';
 import {
   liftCertificateRawToStandard,
   liftMapsRawToStandard,
   pullCertificateStandardToRaw,
   pullMapsStandardToRaw,
-} from '../src/math/witnessAlgebra';
+} from '../src/math/isomorphism/witnessAlgebra';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import {
   decodeStandardId,
   formatStandardPresentation,
-} from '../math/standardId';
-import type { SampledClassSummary } from '../math/statistics';
+} from '../math/representation/standardId';
+import type { SampledClassSummary } from '../math/graph/statistics';
 import { buildClassHref, navigateTo } from '../state/router';
 
 type BubbleItem =

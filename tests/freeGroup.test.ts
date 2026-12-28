@@ -4,19 +4,19 @@ import {
   stringToLetter,
   wordToAscii,
   wordToDisplay,
-} from '../src/math/alphabet';
+} from '../src/math/representation/alphabet';
 import {
   compareWordsLenLex,
   cyclicallyReduce,
   freelyReduce,
   invertWord,
   substituteWord,
-} from '../src/math/freeGroup';
+} from '../src/math/representation/freeGroup';
 import {
   parseGeneratorMap,
   parsePresentation,
   parseWord,
-} from '../src/math/parser';
+} from '../src/math/representation/parser';
 
 describe('Alphabet & Word Encoding', () => {
   it('round-trips letters including rank > 26', () => {

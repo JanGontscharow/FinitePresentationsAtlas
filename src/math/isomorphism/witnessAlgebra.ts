@@ -5,7 +5,7 @@ import type {
   IsomorphismWitnessBundle,
   RawPresentation,
   SignedWord,
-} from './contracts';
+} from '../representation/contracts';
 import {
   concatWords,
   freelyReduce,
@@ -13,7 +13,7 @@ import {
   rotateWord,
   substituteWord,
   wordsEqual,
-} from './freeGroup';
+} from '../representation/freeGroup';
 
 /**
  * Strips maximal conjugating prefix `u` from `freelyReduce(w)` so that

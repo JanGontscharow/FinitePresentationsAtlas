@@ -2,16 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ClassBubbleChart } from '../components/ClassBubbleChart';
 import { EfficiencyEvolutionChart } from '../components/EfficiencyEvolutionChart';
 import { PartitionPicker } from '../components/PartitionPictogram';
-import { formatStandardPresentation } from '../math/standardId';
-import type { StandardPresentation } from '../math/contracts';
+import { formatStandardPresentation } from '../math/representation/standardId';
+import type { StandardPresentation } from '../math/representation/contracts';
 import {
   getSelectablePartitionsForLengthRank,
   getValidRanksForLength,
-} from '../math/enumerate';
+} from '../math/enumeration/enumerate';
 import {
   computeSampleStatistics,
   type SampleEfficiencyStats,
-} from '../math/statistics';
+} from '../math/graph/statistics';
 import {
   buildBrowseHref,
   buildClassHref,

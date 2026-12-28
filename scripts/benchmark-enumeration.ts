@@ -1,9 +1,9 @@
 import { performance } from 'node:perf_hooks';
-import { buildStandardPresentation } from '../src/math/standardId';
-import { generatePresentationsOrderlyByPartition } from '../src/math/enumerate';
-import { computeAbelianization } from '../src/math/invariants';
-import { standardizePresentation } from '../src/math/standardize';
-import { parsePresentation } from '../src/math/parser';
+import { buildStandardPresentation } from '../src/math/representation/standardId';
+import { generatePresentationsOrderlyByPartition } from '../src/math/enumeration/enumerate';
+import { computeAbelianization } from '../src/math/invariants/invariants';
+import { standardizePresentation } from '../src/math/enumeration/standardize';
+import { parsePresentation } from '../src/math/representation/parser';
 
 interface CaseSpec {
   label: string;

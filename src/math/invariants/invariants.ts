@@ -1,6 +1,6 @@
 import { computeAlexanderPolynomials } from './alexander';
-import { flattenStandardPresentation } from './standardId';
-import type { InvariantRecord, StandardPresentation } from './contracts';
+import { flattenStandardPresentation } from '../representation/standardId';
+import type { InvariantRecord, StandardPresentation } from '../representation/contracts';
 import {
   countHomomorphisms,
   getReferenceGroupsForRank,

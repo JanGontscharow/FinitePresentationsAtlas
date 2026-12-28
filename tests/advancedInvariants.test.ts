@@ -1,36 +1,36 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { computeAlexanderPolynomials } from '../src/math/alexander';
+import { computeAlexanderPolynomials } from '../src/math/invariants/alexander';
 import {
   buildStandardPresentation,
   decodeStandardId,
   flattenStandardPresentation,
-} from '../src/math/standardId';
-import { generateGlobalEnumeration } from '../src/math/enumerate';
+} from '../src/math/representation/standardId';
+import { generateGlobalEnumeration } from '../src/math/enumeration/enumerate';
 import {
   countHomomorphisms,
   getReferenceFiniteGroup,
   type FiniteGroup,
-} from '../src/math/finiteGroups';
+} from '../src/math/invariants/finiteGroups';
 import {
   computeDecidableInvariants,
   detectInvariantConflicts,
-} from '../src/math/invariants';
+} from '../src/math/invariants/invariants';
 import {
   computeExponentPCentralSeries,
   computeExponentPCentralSeriesForPrime,
   computeLcsFactor2,
   isPrimitiveInF2,
-} from '../src/math/nilpotentQuotient';
-import { standardizePresentation } from '../src/math/standardize';
-import { parsePresentation } from '../src/math/parser';
-import { computeSampleStatistics } from '../src/math/statistics';
+} from '../src/math/invariants/nilpotentQuotient';
+import { standardizePresentation } from '../src/math/enumeration/standardize';
+import { parsePresentation } from '../src/math/representation/parser';
+import { computeSampleStatistics } from '../src/math/graph/statistics';
 import {
   computeIndex2SubgroupInvariants,
   computeLowIndexSnSubgroupInvariants,
   computeMetabelianQuotient,
-} from '../src/math/subgroups';
+} from '../src/math/invariants/subgroups';
 import {
   deserializeCertificate,
   StaticJsonGraphStore,

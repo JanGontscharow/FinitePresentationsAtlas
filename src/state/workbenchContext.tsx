@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { StandardizationResult } from '../math/contracts';
+import type { StandardizationResult } from '../math/representation/contracts';
 import type { GraphStats, GraphStore } from '../storage/graphStore';
 import { defaultGraphStore } from '../storage/staticJsonStore';
 

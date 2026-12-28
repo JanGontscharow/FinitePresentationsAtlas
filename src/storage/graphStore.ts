@@ -1,9 +1,9 @@
 import type {
   InvariantRecord,
   IsomorphismCertificate,
-} from '../math/contracts';
-import type { InvariantConflict } from '../math/invariants';
-import type { ComposedPathResult } from '../math/verifyCertificate';
+} from '../math/representation/contracts';
+import type { InvariantConflict } from '../math/invariants/invariants';
+import type { ComposedPathResult } from '../math/isomorphism/verifyCertificate';
 
 export interface ComponentView {
   componentId: string;

@@ -2,12 +2,12 @@ import { useMemo, useState } from 'react';
 import { PartitionPicker } from '../components/PartitionPictogram';
 import { PresentationDisplay } from '../components/PresentationDisplay';
 import { PresentationInput } from '../components/PresentationInput';
-import { decodeStandardId, formatStandardPresentation } from '../math/standardId';
-import type { StandardizationResult } from '../math/contracts';
+import { decodeStandardId, formatStandardPresentation } from '../math/representation/standardId';
+import type { StandardizationResult } from '../math/representation/contracts';
 import {
   getSelectablePartitionsForLengthRank,
   getValidRanksForLength,
-} from '../math/enumerate';
+} from '../math/enumeration/enumerate';
 import {
   buildBrowseHref,
   buildConnectHref,

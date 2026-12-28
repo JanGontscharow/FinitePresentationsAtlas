@@ -1,4 +1,4 @@
-import type { InvariantConflict } from '../math/invariants';
+import type { InvariantConflict } from '../math/invariants/invariants';
 
 interface ConflictWarningBannerProps {
   conflicts: readonly InvariantConflict[];

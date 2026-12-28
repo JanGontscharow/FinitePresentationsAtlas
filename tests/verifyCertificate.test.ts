@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { decodeStandardId } from '../src/math/standardId';
-import type { IsomorphismCertificate, IsomorphismWitnessBundle } from '../src/math/contracts';
-import { parseGeneratorMap } from '../src/math/parser';
+import { decodeStandardId } from '../src/math/representation/standardId';
+import type { IsomorphismCertificate, IsomorphismWitnessBundle } from '../src/math/representation/contracts';
+import { parseGeneratorMap } from '../src/math/representation/parser';
 import {
   composeComponentMaps,
   verifyIsomorphismCertificate,
-} from '../src/math/verifyCertificate';
+} from '../src/math/isomorphism/verifyCertificate';
 
 describe('Deterministic Conjugate-Product Verifier & Map Composition', () => {
   it('verifies a valid change-of-basis automorphism on Z^2', () => {

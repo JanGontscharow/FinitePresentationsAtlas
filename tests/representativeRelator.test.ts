@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { wordToDisplay } from '../src/math/alphabet';
-import { parseWord } from '../src/math/parser';
+import { wordToDisplay } from '../src/math/representation/alphabet';
+import { parseWord } from '../src/math/representation/parser';
 import {
   generateRepresentativeRelatorsNoAbbr,
   rep,
-} from '../src/math/representativeRelator';
+} from '../src/math/enumeration/representativeRelator';
 
 describe('Representative Relators (Golden Parity with FinitePresentations.jl)', () => {
   it('matches all 536 entries of representative_relators_noabbr.txt for genCount=3, len=2..6', () => {

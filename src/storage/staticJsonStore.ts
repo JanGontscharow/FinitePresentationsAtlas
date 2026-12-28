@@ -1,24 +1,24 @@
-import { letterToString, stringToLetter, wordToAscii } from '../math/alphabet';
-import { decodeStandardId } from '../math/standardId';
+import { letterToString, stringToLetter, wordToAscii } from '../math/representation/alphabet';
+import { decodeStandardId } from '../math/representation/standardId';
 import type {
   ConjugateProductWitness,
   GeneratorMap,
   InvariantRecord,
   IsomorphismCertificate,
   IsomorphismWitnessBundle,
-} from '../math/contracts';
+} from '../math/representation/contracts';
 import {
   computeDecidableInvariants,
   detectInvariantConflicts,
   mergeHomCountValues,
-} from '../math/invariants';
-import { parseWord } from '../math/parser';
-import { comparePresentationSimplicity } from '../math/tietzeSimplify';
-import { StringUnionFind } from '../math/unionFind';
+} from '../math/invariants/invariants';
+import { parseWord } from '../math/representation/parser';
+import { comparePresentationSimplicity } from '../math/isomorphism/tietzeSimplify';
+import { StringUnionFind } from '../math/graph/unionFind';
 import {
   composeComponentMaps,
   verifyIsomorphismCertificate,
-} from '../math/verifyCertificate';
+} from '../math/isomorphism/verifyCertificate';
 import type {
   AddEdgeResult,
   ComponentView,
@@ -114,6 +114,82 @@ export function serializeCertificate(cert: IsomorphismCertificate): SerializedEd
     createdAt: cert.createdAt,
     note: cert.note,
   };
+}
+
+export function formatConnectionsJson(data: ConnectionsFileSchema): string {
+  const formatWitnessGroup = (
+    name: string,
+    rows: SerializedConjugateFactor[][]
+  ): string => {
+    if (rows.length === 0) {
+      return `        ${JSON.stringify(name)}: []`;
+    }
+    const rowLines = rows.map((row) => `          ${JSON.stringify(row)}`);
+    return `        ${JSON.stringify(name)}: [\n${rowLines.join(',\n')}\n        ]`;
+  };
+
+  const formatEdge = (edge: SerializedEdge): string => {
+    const fields: string[] = [
+      `      "id": ${JSON.stringify(edge.id)}`,
+      `      "sourceId": ${JSON.stringify(edge.sourceId)}`,
+      `      "targetId": ${JSON.stringify(edge.targetId)}`,
+      `      "phi": ${JSON.stringify(edge.phi)}`,
+      `      "psi": ${JSON.stringify(edge.psi)}`,
+      [
+        `      "witnesses": {`,
+        [
+          formatWitnessGroup(
+            'phiRelatorWitnesses',
+            edge.witnesses.phiRelatorWitnesses
+          ),
+          formatWitnessGroup(
+            'psiRelatorWitnesses',
+            edge.witnesses.psiRelatorWitnesses
+          ),
+          formatWitnessGroup(
+            'psiPhiIdentityWitnesses',
+            edge.witnesses.psiPhiIdentityWitnesses
+          ),
+          formatWitnessGroup(
+            'phiPsiIdentityWitnesses',
+            edge.witnesses.phiPsiIdentityWitnesses
+          ),
+        ].join(',\n'),
+        `      }`,
+      ].join('\n'),
+      `      "verifiedBy": ${JSON.stringify(edge.verifiedBy)}`,
+      `      "createdAt": ${JSON.stringify(edge.createdAt)}`,
+    ];
+    if (edge.note !== undefined) {
+      fields.push(`      "note": ${JSON.stringify(edge.note)}`);
+    }
+    return `    {\n${fields.join(',\n')}\n    }`;
+  };
+
+  const topFields: string[] = [
+    `  "schemaVersion": ${JSON.stringify(data.schemaVersion)}`,
+    data.edges.length === 0
+      ? `  "edges": []`
+      : `  "edges": [\n${data.edges.map(formatEdge).join(',\n')}\n  ]`,
+  ];
+
+  if (data.invariants !== undefined) {
+    const invEntries = Object.entries(data.invariants);
+    if (invEntries.length === 0) {
+      topFields.push(`  "invariants": {}`);
+    } else {
+      const invBlocks = invEntries.map(([id, records]) => {
+        if (records.length === 0) {
+          return `    ${JSON.stringify(id)}: []`;
+        }
+        const recLines = records.map((rec) => `      ${JSON.stringify(rec)}`);
+        return `    ${JSON.stringify(id)}: [\n${recLines.join(',\n')}\n    ]`;
+      });
+      topFields.push(`  "invariants": {\n${invBlocks.join(',\n')}\n  }`);
+    }
+  }
+
+  return `{\n${topFields.join(',\n')}\n}\n`;
 }
 
 export function deserializeCertificate(raw: SerializedEdge): IsomorphismCertificate {

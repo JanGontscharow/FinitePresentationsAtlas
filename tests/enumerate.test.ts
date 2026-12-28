@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { wordToAscii } from '../src/math/alphabet';
+import { wordToAscii } from '../src/math/representation/alphabet';
 import {
   checkPartitionGuardrail,
   enumeratePartitionSlice,
@@ -14,9 +14,9 @@ import {
   getValidRanksForLength,
   isPartitionFeasible,
   isPartitionKnownEmpty,
-} from '../src/math/enumerate';
-import { standardizePresentation } from '../src/math/standardize';
-import { rep } from '../src/math/representativeRelator';
+} from '../src/math/enumeration/enumerate';
+import { standardizePresentation } from '../src/math/enumeration/standardize';
+import { rep } from '../src/math/enumeration/representativeRelator';
 
 interface GoldenSection {
   length: number;

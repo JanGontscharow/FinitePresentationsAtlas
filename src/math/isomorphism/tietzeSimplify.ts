@@ -1,9 +1,9 @@
-import { flattenStandardPresentation } from './standardId';
+import { flattenStandardPresentation } from '../representation/standardId';
 import type {
   GeneratorMap,
   SignedWord,
   StandardPresentation,
-} from './contracts';
+} from '../representation/contracts';
 import {
   compareWordTuples,
   concatWords,
@@ -12,8 +12,8 @@ import {
   invertWord,
   rotateWord,
   substituteWord,
-} from './freeGroup';
-import { standardizePresentation } from './standardize';
+} from '../representation/freeGroup';
+import { standardizePresentation } from '../enumeration/standardize';
 
 export interface TietzeReachableEntry {
   standard: StandardPresentation;

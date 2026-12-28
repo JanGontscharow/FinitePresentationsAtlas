@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { autoProveIsomorphism } from '../src/math/autoProver';
+import { autoProveIsomorphism } from '../src/math/isomorphism/autoProver';
 import {
   decodeStandardId,
   flattenStandardPresentation,
-} from '../src/math/standardId';
-import type { GeneratorMap, IsomorphismCertificate } from '../src/math/contracts';
-import { freelyReduce, substituteWord } from '../src/math/freeGroup';
-import { standardizePresentation } from '../src/math/standardize';
-import { parseGeneratorMap, parsePresentation } from '../src/math/parser';
-import { verifyIsomorphismCertificate } from '../src/math/verifyCertificate';
+} from '../src/math/representation/standardId';
+import type { GeneratorMap, IsomorphismCertificate } from '../src/math/representation/contracts';
+import { freelyReduce, substituteWord } from '../src/math/representation/freeGroup';
+import { standardizePresentation } from '../src/math/enumeration/standardize';
+import { parseGeneratorMap, parsePresentation } from '../src/math/representation/parser';
+import { verifyIsomorphismCertificate } from '../src/math/isomorphism/verifyCertificate';
 import {
   deserializeCertificate,
   serializeCertificate,

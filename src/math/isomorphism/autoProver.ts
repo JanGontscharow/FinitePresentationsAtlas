@@ -1,4 +1,4 @@
-import { flattenStandardPresentation } from './standardId';
+import { flattenStandardPresentation } from '../representation/standardId';
 import type {
   ConjugateFactor,
   ConjugateProductWitness,
@@ -9,13 +9,13 @@ import type {
   StandardPresentation,
   VerificationResult,
   VerifyOptions,
-} from './contracts';
+} from '../representation/contracts';
 import {
   concatWords,
   freelyReduce,
   lenlexLess,
   wordsEqual,
-} from './freeGroup';
+} from '../representation/freeGroup';
 import {
   buildRawIsomorphismObligations,
   validateRawGeneratorMap,

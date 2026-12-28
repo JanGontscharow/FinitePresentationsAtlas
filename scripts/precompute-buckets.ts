@@ -1,16 +1,17 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { autoProveIsomorphism } from '../src/math/autoProver';
-import { flattenStandardPresentation } from '../src/math/standardId';
-import type { GeneratorMap, InvariantRecord, IsomorphismCertificate } from '../src/math/contracts';
+import { autoProveIsomorphism } from '../src/math/isomorphism/autoProver';
+import { flattenStandardPresentation } from '../src/math/representation/standardId';
+import type { GeneratorMap, InvariantRecord, IsomorphismCertificate } from '../src/math/representation/contracts';
 import {
   generatePresentationsOrderlyByPartition,
   integerPartitions,
-} from '../src/math/enumerate';
-import { freelyReduce, substituteWord } from '../src/math/freeGroup';
-import { standardizePresentation } from '../src/math/standardize';
-import { parseGeneratorMap, parsePresentation } from '../src/math/parser';
+} from '../src/math/enumeration/enumerate';
+import { freelyReduce, substituteWord } from '../src/math/representation/freeGroup';
+import { standardizePresentation } from '../src/math/enumeration/standardize';
+import { parseGeneratorMap, parsePresentation } from '../src/math/representation/parser';
 import {
+  formatConnectionsJson,
   serializeCertificate,
   type ConnectionsFileSchema,
   type SerializedEdge,
@@ -256,9 +257,7 @@ const connections: ConnectionsFileSchema = {
 
 writeFileSync(
   connectionsPath,
-  preservedEdges.length > 0
-    ? JSON.stringify(connections)
-    : JSON.stringify(connections, null, 2),
+  formatConnectionsJson(connections),
   'utf8'
 );
 console.log(

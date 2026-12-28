@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   decodeStandardId,
   flattenStandardPresentation,
-} from '../src/math/standardId';
+} from '../src/math/representation/standardId';
 import {
   applySignedPermutation,
   concatWords,
@@ -10,13 +10,13 @@ import {
   invertWord,
   rotateWord,
   substituteWord,
-} from '../src/math/freeGroup';
+} from '../src/math/representation/freeGroup';
 import {
   standardizeComponentBranchAndBound,
   standardizeComponentBruteForce,
   standardizePresentation,
-} from '../src/math/standardize';
-import { parsePresentation } from '../src/math/parser';
+} from '../src/math/enumeration/standardize';
+import { parsePresentation } from '../src/math/representation/parser';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

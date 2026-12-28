@@ -3,9 +3,9 @@ import {
   computeAbelianization,
   computeDecidableInvariants,
   detectInvariantConflicts,
-} from '../src/math/invariants';
-import { standardizePresentation } from '../src/math/standardize';
-import { parsePresentation } from '../src/math/parser';
+} from '../src/math/invariants/invariants';
+import { standardizePresentation } from '../src/math/enumeration/standardize';
+import { parsePresentation } from '../src/math/representation/parser';
 
 describe('Decidable Invariants (Smith Normal Form Abelianization & Conflict Guard)', () => {
   it('computes exact abelianizations for standard groups', () => {

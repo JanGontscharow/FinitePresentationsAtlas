@@ -2,16 +2,16 @@ import {
   intToSubscript,
   letterToString,
   wordToDisplay,
-} from './alphabet';
+} from '../representation/alphabet';
 import {
   decodeStandardId,
   flattenStandardPresentation,
-} from './standardId';
+} from '../representation/standardId';
 import type {
   ConjugateProductWitness,
   IsomorphismCertificate,
   SignedWord,
-} from './contracts';
+} from '../representation/contracts';
 import { buildIsomorphismObligations } from './verifyCertificate';
 
 export type ObligationGroupKind =

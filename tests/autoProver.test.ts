@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { autoProveIsomorphism } from '../src/math/autoProver';
-import { flattenStandardPresentation } from '../src/math/standardId';
-import type { GeneratorMap } from '../src/math/contracts';
-import { freelyReduce, substituteWord } from '../src/math/freeGroup';
-import { standardizePresentation } from '../src/math/standardize';
-import { parseGeneratorMap, parsePresentation } from '../src/math/parser';
-import { verifyIsomorphismCertificate } from '../src/math/verifyCertificate';
+import { autoProveIsomorphism } from '../src/math/isomorphism/autoProver';
+import { flattenStandardPresentation } from '../src/math/representation/standardId';
+import type { GeneratorMap } from '../src/math/representation/contracts';
+import { freelyReduce, substituteWord } from '../src/math/representation/freeGroup';
+import { standardizePresentation } from '../src/math/enumeration/standardize';
+import { parseGeneratorMap, parsePresentation } from '../src/math/representation/parser';
+import { verifyIsomorphismCertificate } from '../src/math/isomorphism/verifyCertificate';
 
 /**
  * Helper: standardizes both user-written presentations and translates user-written

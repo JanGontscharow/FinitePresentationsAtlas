@@ -1,4 +1,4 @@
-import type { InvariantCatalogEntry } from '../math/invariants';
+import type { InvariantCatalogEntry } from '../math/invariants/invariants';
 
 export type DecidabilityClass = InvariantCatalogEntry['decidability'];
 

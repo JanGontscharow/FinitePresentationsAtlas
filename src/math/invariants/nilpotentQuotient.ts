@@ -1,6 +1,6 @@
-import { flattenStandardPresentation } from './standardId';
-import type { GeneratorMap, SignedWord, StandardPresentation } from './contracts';
-import { cyclicallyReduce, substituteWord } from './freeGroup';
+import { flattenStandardPresentation } from '../representation/standardId';
+import type { GeneratorMap, SignedWord, StandardPresentation } from '../representation/contracts';
+import { cyclicallyReduce, substituteWord } from '../representation/freeGroup';
 import {
   formatAbelianGroup,
   smithNormalFormDiagonal,

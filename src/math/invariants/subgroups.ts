@@ -1,5 +1,5 @@
-import { flattenStandardPresentation } from './standardId';
-import type { SignedWord, StandardPresentation } from './contracts';
+import { flattenStandardPresentation } from '../representation/standardId';
+import type { SignedWord, StandardPresentation } from '../representation/contracts';
 import { enumerateTransitiveActionOrbits } from './finiteGroups';
 import {
   formatAbelianGroup,

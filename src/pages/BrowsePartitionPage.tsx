@@ -3,8 +3,8 @@ import {
   PartitionPicker,
   PartitionPictogram,
 } from '../components/PartitionPictogram';
-import { formatStandardPresentation } from '../math/standardId';
-import type { StandardPresentation } from '../math/contracts';
+import { formatStandardPresentation } from '../math/representation/standardId';
+import type { StandardPresentation } from '../math/representation/contracts';
 import {
   getNextFeasibleBucket,
   getSelectablePartitionsForLengthRank,
@@ -12,8 +12,8 @@ import {
   isPartitionFeasible,
   isPartitionKnownEmpty,
   parseMultiplicities,
-} from '../math/enumerate';
-import { CLASSIFICATION_NOTICES } from '../math/invariants';
+} from '../math/enumeration/enumerate';
+import { CLASSIFICATION_NOTICES } from '../math/invariants/invariants';
 import {
   buildBrowseHref,
   buildGroupHref,

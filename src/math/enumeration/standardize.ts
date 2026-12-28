@@ -2,7 +2,7 @@ import {
   buildStandardComponent,
   buildStandardPresentation,
   flattenStandardPresentation,
-} from './standardId';
+} from '../representation/standardId';
 import type {
   ConjugateProductWitness,
   GeneratorMap,
@@ -11,7 +11,7 @@ import type {
   SignedWord,
   StandardComponent,
   StandardizationResult,
-} from './contracts';
+} from '../representation/contracts';
 import {
   applySignedPermutation,
   compareWordsLenLex,
@@ -25,14 +25,14 @@ import {
   tupleLess,
   wordsEqual,
   wordTuplesEqual,
-} from './freeGroup';
+} from '../representation/freeGroup';
 import { rep } from './representativeRelator';
 import { simplifyPresentation } from './simplify';
-import { RelatorUnionFind } from './unionFind';
+import { RelatorUnionFind } from '../graph/unionFind';
 import {
   composeIsomorphismWitnesses,
   findCyclicConjugateWitness,
-} from './witnessAlgebra';
+} from '../isomorphism/witnessAlgebra';
 
 export interface DecomposedComponent {
   rank: number;

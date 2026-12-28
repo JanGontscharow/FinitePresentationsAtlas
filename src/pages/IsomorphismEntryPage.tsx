@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { letterToString, wordToDisplay } from '../math/alphabet';
+import { letterToString, wordToDisplay } from '../math/representation/alphabet';
 import {
   decodeStandardId,
   formatStandardPresentation,
-} from '../math/standardId';
+} from '../math/representation/standardId';
 import type {
   GeneratorMap,
   IsomorphismCertificate,
   StandardPresentation,
-} from '../math/contracts';
+} from '../math/representation/contracts';
 import {
   formatProofMethodLabel,
   getAlgorithmDoc,
 } from '../data/knowledgeCatalog';
-import { formatCertificateProofGroups } from '../math/formatWitness';
+import { formatCertificateProofGroups } from '../math/isomorphism/formatWitness';
 import type { ComponentView } from '../storage/graphStore';
 import { serializeCertificate } from '../storage/staticJsonStore';
 import {

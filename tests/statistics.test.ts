@@ -1,20 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { decodeStandardId } from '../src/math/standardId';
+import { decodeStandardId } from '../src/math/representation/standardId';
 import {
   enumeratePartitionSlice,
   generateGlobalEnumeration,
-} from '../src/math/enumerate';
+} from '../src/math/enumeration/enumerate';
 import {
   formatCertificateProofGroups,
   formatCertificateProofs,
   formatWitnessExpression,
-} from '../src/math/formatWitness';
+} from '../src/math/isomorphism/formatWitness';
 import { computeGlobalBucketOffset } from '../src/workers/workerClient';
 import {
   buildFullInvariantRows,
   computeDecidableInvariants,
-} from '../src/math/invariants';
-import { computeSampleStatistics } from '../src/math/statistics';
+} from '../src/math/invariants/invariants';
+import { computeSampleStatistics } from '../src/math/graph/statistics';
 import { StaticJsonGraphStore } from '../src/storage/staticJsonStore';
 
 describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {

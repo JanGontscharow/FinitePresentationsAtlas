@@ -1,13 +1,13 @@
 import {
   buildStandardComponent,
   buildStandardPresentation,
-} from './standardId';
+} from '../representation/standardId';
 import type {
   EnumerateResult,
   PartitionSpec,
   SignedWord,
   StandardComponent,
-} from './contracts';
+} from '../representation/contracts';
 import {
   applySignedPermutation,
   compareWordsLenLex,
@@ -15,10 +15,10 @@ import {
   lenlexLess,
   tupleLess,
   wordTuplesEqual,
-} from './freeGroup';
+} from '../representation/freeGroup';
 import { standardizeComponentBranchAndBound } from './standardize';
 import { rep, streamRepresentativeRelatorsNoAbbr } from './representativeRelator';
-import { RelatorUnionFind } from './unionFind';
+import { RelatorUnionFind } from '../graph/unionFind';
 
 export interface GuardrailConfig {
   maxRank: number;

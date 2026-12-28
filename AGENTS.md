@@ -24,3 +24,9 @@ This repository deals with combinatorial enumeration, presentation standardizati
 - **Never pass multiline `-e "..."` code to `.cmd` shims on Windows** (e.g., `tsx.cmd -e "..."` or `npx tsx -e "..."`). Windows batch shims truncate arguments at the first newline, which can drop `tsx`/`node` into an interactive REPL that hangs indefinitely at 0% CPU. Write a temporary `.ts` script file and execute it (or run `node` directly) instead, then clean up temporary scripts when done.
 - **Always set a notification timeout on long commands.** When invoking commands that may run in the background, set `NotificationTimeoutSeconds` so a stalled or hung process surfaces promptly instead of waiting indefinitely.
 
+## 4. Math Organization & Readable Data
+
+- **Keep `src/math/` organized by domain.** Place mathematical modules in their domain subfolder (`representation/`, `enumeration/`, `isomorphism/`, `invariants/`, or `graph/`, with `engine.ts` as the root facade) and update `src/math/README.md` when modules are added, moved, or repurposed.
+- **Keep `public/data/connections.json` multi-line and verified.** Never write minified single-line JSON to `public/data/connections.json`; always serialize via `formatConnectionsJson` in `src/storage/staticJsonStore.ts` and confirm all edges pass deterministic verification with zero invariant conflicts via Vitest.
+
+

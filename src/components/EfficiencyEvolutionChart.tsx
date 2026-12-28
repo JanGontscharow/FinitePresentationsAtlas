@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type {
   EfficiencyEvolutionPoint,
   EfficiencyEvolutionSeries,
-} from '../math/statistics';
+} from '../math/graph/statistics';
 
 interface EfficiencyEvolutionChartProps {
   evolution: EfficiencyEvolutionSeries;

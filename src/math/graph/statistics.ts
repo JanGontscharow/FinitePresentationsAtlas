@@ -1,10 +1,10 @@
-import type { InvariantRecord, StandardPresentation } from './contracts';
+import type { InvariantRecord, StandardPresentation } from '../representation/contracts';
 import {
   computeAbelianization,
   computeDecidableInvariants,
   detectInvariantConflicts,
-} from './invariants';
-import type { GraphStore } from '../storage/graphStore';
+} from '../invariants/invariants';
+import type { GraphStore } from '../../storage/graphStore';
 
 export interface SampledClassSummary {
   componentId: string;

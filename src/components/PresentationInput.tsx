@@ -1,8 +1,8 @@
 import React, { useRef, useState } from 'react';
-import { letterToString, wordToDisplay } from '../math/alphabet';
-import type { StandardizationResult } from '../math/contracts';
+import { letterToString, wordToDisplay } from '../math/representation/alphabet';
+import type { StandardizationResult } from '../math/representation/contracts';
 import { getMathEngine } from '../math/engine';
-import { parsePresentation } from '../math/parser';
+import { parsePresentation } from '../math/representation/parser';
 import { useWorkbench } from '../state/workbenchContext';
 
 const EXAMPLES = [

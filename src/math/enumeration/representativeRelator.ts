@@ -1,5 +1,5 @@
-import type { SignedWord } from './contracts';
-import { invertWord, lenlexLess, rotateWord } from './freeGroup';
+import type { SignedWord } from '../representation/contracts';
+import { invertWord, lenlexLess, rotateWord } from '../representation/freeGroup';
 
 /**
  * Returns the lenlexicographically least representative of `seq` under cyclic

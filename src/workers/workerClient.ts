@@ -1,11 +1,11 @@
 import {
   autoProveIsomorphism,
   autoProveRawIsomorphism,
-} from '../math/autoProver';
+} from '../math/isomorphism/autoProver';
 import {
   buildStandardPresentation,
   decodeStandardId,
-} from '../math/standardId';
+} from '../math/representation/standardId';
 import type {
   AtlasMathEngine,
   EnumerateResult,
@@ -18,7 +18,7 @@ import type {
   StandardPresentation,
   VerificationResult,
   VerifyOptions,
-} from '../math/contracts';
+} from '../math/representation/contracts';
 import {
   checkPartitionGuardrail,
   enumeratePartitionSlice,
@@ -31,16 +31,16 @@ import {
   getValidRanksForLength,
   isPartitionKnownEmpty,
   parseMultiplicities,
-} from '../math/enumerate';
+} from '../math/enumeration/enumerate';
 import {
   computeAbelianization,
   computeDecidableInvariants,
-} from '../math/invariants';
-import { standardizePresentation } from '../math/standardize';
+} from '../math/invariants/invariants';
+import { standardizePresentation } from '../math/enumeration/standardize';
 import {
   verifyIsomorphismCertificate,
   verifyRawIsomorphismCertificate,
-} from '../math/verifyCertificate';
+} from '../math/isomorphism/verifyCertificate';
 import type {
   BrowseFilterSpec,
   FilteredChunkResult,

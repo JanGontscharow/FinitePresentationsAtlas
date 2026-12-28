@@ -5,8 +5,8 @@ import {
   getDecidabilityBadgeClass,
   getPropertyDoc,
 } from '../data/knowledgeCatalog';
-import type { InvariantRecord } from '../math/contracts';
-import { buildFullInvariantRows } from '../math/invariants';
+import type { InvariantRecord } from '../math/representation/contracts';
+import { buildFullInvariantRows } from '../math/invariants/invariants';
 import { buildAlgorithmHref, buildPropertyHref } from '../state/router';
 
 interface InvariantsTableProps {

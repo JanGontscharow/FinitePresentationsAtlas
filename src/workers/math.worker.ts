@@ -1,8 +1,8 @@
 import {
   autoProveIsomorphism,
   autoProveRawIsomorphism,
-} from '../math/autoProver';
-import { buildStandardPresentation } from '../math/standardId';
+} from '../math/isomorphism/autoProver';
+import { buildStandardPresentation } from '../math/representation/standardId';
 import type {
   EnumerateResult,
   GeneratorMap,
@@ -12,7 +12,7 @@ import type {
   StandardPresentation,
   VerificationResult,
   VerifyOptions,
-} from '../math/contracts';
+} from '../math/representation/contracts';
 import {
   checkPartitionGuardrail,
   DEFAULT_GUARDRAIL,
@@ -21,8 +21,8 @@ import {
   generatePresentationsOrderly,
   generatePresentationsOrderlyByPartition,
   parseMultiplicities,
-} from '../math/enumerate';
-import { computeAbelianization } from '../math/invariants';
+} from '../math/enumeration/enumerate';
+import { computeAbelianization } from '../math/invariants/invariants';
 
 export type BrowseFilterMode =
   | 'all'
