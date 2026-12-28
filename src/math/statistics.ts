@@ -24,20 +24,26 @@ export interface SampleEfficiencyStats {
   isExact: boolean;
   /** Number of presentations with trivial abelianization (perfect groups). */
   perfectCount: number;
-  /** Lower bound count of infinite presentations (provably infinite via SNF or proven invariants). */
-  provablyInfiniteCount: number;
-  /** Number of presentations proven finite (via rank-1 classification, triviality, or proven invariants). */
-  provablyFiniteCount: number;
-  /** Upper bound count of infinite presentations (N - provablyFiniteCount). */
-  infiniteUpperBoundCount: number;
-  /** Number of presentations whose finiteness is currently unknown. */
-  unknownFinitenessCount: number;
-  /** Lower bound share of infinite presentations: provablyInfiniteCount / N (in [0, 1]). */
-  infiniteMin: number;
-  /** Upper bound share of infinite presentations: (N - provablyFiniteCount) / N (in [0, 1]). */
-  infiniteMax: number;
-  /** True when finiteness is determined for every presentation in the sample. */
-  infiniteIsExact: boolean;
+  /** Number of known isomorphism classes in the sample that are provably infinite. */
+  knownInfiniteClassCount: number;
+  /** Number of known isomorphism classes in the sample that are provably finite. */
+  knownFiniteClassCount: number;
+  /** Number of known isomorphism classes in the sample whose finiteness is unknown. */
+  unknownFinitenessClassCount: number;
+  /** Lower bound on distinct infinite groups up to isomorphism (pairwise non-isomorphic provably infinite classes). */
+  infiniteGroupCountMin: number;
+  /** Upper bound on distinct infinite groups up to isomorphism (knownInfiniteClassCount + unknownFinitenessClassCount). */
+  infiniteGroupCountMax: number;
+  /** Lower bound on distinct finite groups up to isomorphism (pairwise non-isomorphic provably finite classes). */
+  finiteGroupCountMin: number;
+  /** Lower bound on share of distinct groups (up to isomorphism) that are infinite: G_inf_min / (G_inf_min + C_fin + C_unk). */
+  infiniteShareMin: number;
+  /** Upper bound on share of distinct groups (up to isomorphism) that are infinite: G_inf_max / (G_inf_max + G_fin_min). */
+  infiniteShareMax: number;
+  /** True when the exact number of distinct infinite groups up to isomorphism is known. */
+  infiniteCountIsExact: boolean;
+  /** True when the exact share of distinct groups (up to isomorphism) that are infinite is known. */
+  infiniteShareIsExact: boolean;
   /** Frequency distribution of abelianizations G/[G,G]. */
   abelianizationDistribution: Array<{ label: string; count: number }>;
   /** Distribution of known isomorphism class sizes inside the sample. */
@@ -120,13 +126,16 @@ export async function computeSampleStatistics(
       efficiencyMax: 0,
       isExact: true,
       perfectCount: 0,
-      provablyInfiniteCount: 0,
-      provablyFiniteCount: 0,
-      infiniteUpperBoundCount: 0,
-      unknownFinitenessCount: 0,
-      infiniteMin: 0,
-      infiniteMax: 0,
-      infiniteIsExact: true,
+      knownInfiniteClassCount: 0,
+      knownFiniteClassCount: 0,
+      unknownFinitenessClassCount: 0,
+      infiniteGroupCountMin: 0,
+      infiniteGroupCountMax: 0,
+      finiteGroupCountMin: 0,
+      infiniteShareMin: 0,
+      infiniteShareMax: 0,
+      infiniteCountIsExact: true,
+      infiniteShareIsExact: true,
       abelianizationDistribution: [],
       classSizeDistribution: [],
       mergedClassesInSample: [],
@@ -142,13 +151,12 @@ export async function computeSampleStatistics(
 
   const abCounts = new Map<string, number>();
   let perfectCount = 0;
-  let provablyInfiniteCount = 0;
-  let provablyFiniteCount = 0;
 
   // Group sampled presentations by their known GraphStore componentId
   const classMembers = new Map<string, string[]>();
   const classInvariants = new Map<string, InvariantRecord[]>();
   const classAbelianization = new Map<string, string>();
+  const classFreeRank = new Map<string, number>();
 
   for (const cp of presentations) {
     const ab = computeAbelianization(cp);
@@ -157,66 +165,88 @@ export async function computeSampleStatistics(
 
     const comp = await store.getComponent(cp.id);
     const cid = comp.componentId;
-    let invs = classInvariants.get(cid);
     let members = classMembers.get(cid);
     if (!members) {
       members = [];
       classMembers.set(cid, members);
-      invs = comp.invariants.length > 0 ? comp.invariants : computeDecidableInvariants(cp);
+      const invs =
+        comp.invariants.length > 0 ? comp.invariants : computeDecidableInvariants(cp);
       classInvariants.set(cid, invs);
       classAbelianization.set(cid, ab.formatted);
+      classFreeRank.set(cid, ab.freeRank);
     }
     members.push(cp.id);
+  }
 
+  const knownClassCount = classMembers.size;
+
+  const countProvablyDistinctClasses = (cids: readonly string[]): number => {
+    const byAb = new Map<string, InvariantRecord[][]>();
+    for (const cid of cids) {
+      const abLabel = classAbelianization.get(cid)!;
+      let list = byAb.get(abLabel);
+      if (!list) {
+        list = [];
+        byAb.set(abLabel, list);
+      }
+      list.push(classInvariants.get(cid)!);
+    }
+    let total = 0;
+    for (const invSets of byAb.values()) {
+      total += maxPairwiseConflictingCount(invSets);
+    }
+    return Math.min(total, cids.length);
+  };
+
+  const allClassIds = Array.from(classMembers.keys());
+  const provablyDistinctCount = countProvablyDistinctClasses(allClassIds);
+
+  // Classify each known isomorphism class by finiteness status (up to isomorphism)
+  const infiniteClassIds: string[] = [];
+  const finiteClassIds: string[] = [];
+  const unknownFinitenessClassIds: string[] = [];
+
+  for (const cid of allClassIds) {
+    const invs = classInvariants.get(cid) ?? [];
+    const freeRank = classFreeRank.get(cid) ?? 0;
     const isProvenInfinite =
-      ab.freeRank > 0 ||
-      (invs ?? []).some((r) => r.property === 'finite' && r.status === 'ProvenFalse');
+      freeRank > 0 ||
+      invs.some((r) => r.property === 'finite' && r.status === 'ProvenFalse');
     const isProvenFinite =
       !isProvenInfinite &&
-      (invs ?? []).some(
+      invs.some(
         (r) =>
           (r.property === 'finite' && r.status === 'ProvenTrue') ||
           (r.property === 'trivial' && r.status === 'ProvenTrue')
       );
 
-    if (isProvenInfinite) provablyInfiniteCount++;
-    else if (isProvenFinite) provablyFiniteCount++;
+    if (isProvenInfinite) infiniteClassIds.push(cid);
+    else if (isProvenFinite) finiteClassIds.push(cid);
+    else unknownFinitenessClassIds.push(cid);
   }
 
-  const knownClassCount = classMembers.size;
+  const knownInfiniteClassCount = infiniteClassIds.length;
+  const knownFiniteClassCount = finiteClassIds.length;
+  const unknownFinitenessClassCount = unknownFinitenessClassIds.length;
 
-  // Partition known classes by abelianization; within each abelianization bucket,
-  // count provably pairwise-conflicting classes using all proven invariants.
-  const classesByAb = new Map<string, InvariantRecord[][]>();
-  for (const [cid, abLabel] of classAbelianization.entries()) {
-    let list = classesByAb.get(abLabel);
-    if (!list) {
-      list = [];
-      classesByAb.set(abLabel, list);
-    }
-    list.push(classInvariants.get(cid)!);
-  }
+  const infiniteGroupCountMin = countProvablyDistinctClasses(infiniteClassIds);
+  const infiniteGroupCountMax =
+    knownInfiniteClassCount + unknownFinitenessClassCount;
+  const finiteGroupCountMin = countProvablyDistinctClasses(finiteClassIds);
 
-  let provablyDistinctCount = 0;
-  for (const invSets of classesByAb.values()) {
-    provablyDistinctCount += maxPairwiseConflictingCount(invSets);
-  }
-  // Safety clamp: I_distinct can never exceed C_known
-  provablyDistinctCount = Math.min(provablyDistinctCount, knownClassCount);
+  // Exact sound bounds on the share G_inf / (G_inf + G_fin) up to isomorphism:
+  // - Minimum occurs when G_inf is minimal (G_inf_min) and G_fin is maximal (C_fin + C_unk).
+  // - Maximum occurs when G_inf is maximal (C_inf + C_unk) and G_fin is minimal (G_fin_min).
+  const shareMinDenom =
+    infiniteGroupCountMin + knownFiniteClassCount + unknownFinitenessClassCount;
+  const shareMaxDenom = infiniteGroupCountMax + finiteGroupCountMin;
+  const infiniteShareMin =
+    shareMinDenom > 0 ? infiniteGroupCountMin / shareMinDenom : 0;
+  const infiniteShareMax =
+    shareMaxDenom > 0 ? infiniteGroupCountMax / shareMaxDenom : 0;
 
   const efficiencyMin = provablyDistinctCount / sampleSize;
   const efficiencyMax = knownClassCount / sampleSize;
-
-  const infiniteUpperBoundCount = Math.max(
-    provablyInfiniteCount,
-    sampleSize - provablyFiniteCount
-  );
-  const unknownFinitenessCount = Math.max(
-    0,
-    infiniteUpperBoundCount - provablyInfiniteCount
-  );
-  const infiniteMin = provablyInfiniteCount / sampleSize;
-  const infiniteMax = infiniteUpperBoundCount / sampleSize;
 
   const abelianizationDistribution = Array.from(abCounts.entries())
     .map(([label, count]) => ({ label, count }))
@@ -252,13 +282,16 @@ export async function computeSampleStatistics(
     efficiencyMax,
     isExact: provablyDistinctCount === knownClassCount,
     perfectCount,
-    provablyInfiniteCount,
-    provablyFiniteCount,
-    infiniteUpperBoundCount,
-    unknownFinitenessCount,
-    infiniteMin,
-    infiniteMax,
-    infiniteIsExact: unknownFinitenessCount === 0,
+    knownInfiniteClassCount,
+    knownFiniteClassCount,
+    unknownFinitenessClassCount,
+    infiniteGroupCountMin,
+    infiniteGroupCountMax,
+    finiteGroupCountMin,
+    infiniteShareMin,
+    infiniteShareMax,
+    infiniteCountIsExact: infiniteGroupCountMin === infiniteGroupCountMax,
+    infiniteShareIsExact: Math.abs(infiniteShareMax - infiniteShareMin) < 1e-12,
     abelianizationDistribution,
     classSizeDistribution,
     mergedClassesInSample,

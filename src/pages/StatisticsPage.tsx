@@ -374,41 +374,49 @@ export function StatisticsPage({
             <div className="efficiency-bar-block">
               <div className="flex-between" style={{ marginBottom: '0.4rem' }}>
                 <h2 className="card-title" style={{ margin: 0 }}>
-                  Infinite Groups
+                  Infinite Groups (up to ≅)
                 </h2>
                 <span
-                  className={`badge ${stats.infiniteIsExact ? 'badge-true' : 'badge-info'}`}
+                  className={`badge ${stats.infiniteShareIsExact ? 'badge-true' : 'badge-info'}`}
                 >
-                  {stats.infiniteIsExact
-                    ? `Exact: ${stats.provablyInfiniteCount} / ${stats.sampleSize} (${formatPct(stats.infiniteMin)})`
-                    : `${stats.provablyInfiniteCount} – ${stats.infiniteUpperBoundCount} / ${stats.sampleSize} (${formatPct(stats.infiniteMin)} – ${formatPct(stats.infiniteMax)})`}
+                  {stats.infiniteCountIsExact && stats.infiniteShareIsExact
+                    ? `Exact: ${stats.infiniteGroupCountMin} (${formatPct(stats.infiniteShareMin)})`
+                    : stats.infiniteShareIsExact
+                      ? `${stats.infiniteGroupCountMin}–${stats.infiniteGroupCountMax} · ${formatPct(stats.infiniteShareMin)}`
+                      : `${stats.infiniteGroupCountMin}–${stats.infiniteGroupCountMax} (${formatPct(stats.infiniteShareMin)} – ${formatPct(stats.infiniteShareMax)})`}
                 </span>
               </div>
 
-              <div className="efficiency-track" aria-label="Infinite groups bounds">
+              <div
+                className="efficiency-track"
+                aria-label="Infinite groups up to isomorphism bounds"
+              >
                 <div
                   className="efficiency-lower"
-                  style={{ width: `${stats.infiniteMin * 100}%` }}
-                  title={`Provably infinite: ${stats.provablyInfiniteCount} / ${stats.sampleSize} (${formatPct(stats.infiniteMin)})`}
+                  style={{ width: `${stats.infiniteShareMin * 100}%` }}
+                  title={`Lower bound: ≥ ${stats.infiniteGroupCountMin} distinct infinite groups (${formatPct(stats.infiniteShareMin)})`}
                 />
                 <div
                   className="efficiency-interval"
                   style={{
-                    left: `${stats.infiniteMin * 100}%`,
-                    width: `${Math.max(0, stats.infiniteMax - stats.infiniteMin) * 100}%`,
+                    left: `${stats.infiniteShareMin * 100}%`,
+                    width: `${Math.max(0, stats.infiniteShareMax - stats.infiniteShareMin) * 100}%`,
                   }}
-                  title={`Unknown finiteness: ${stats.unknownFinitenessCount} presentations`}
+                  title={`Uncertainty interval [${formatPct(stats.infiniteShareMin)}, ${formatPct(stats.infiniteShareMax)}]`}
                 />
               </div>
 
               <div className="flex-between muted" style={{ fontSize: '0.82rem' }}>
                 <span>
-                  Provably infinite: {stats.provablyInfiniteCount} / {stats.sampleSize} (
-                  {formatPct(stats.infiniteMin)})
+                  Lower: ≥ {stats.infiniteGroupCountMin} distinct infinite (
+                  {formatPct(stats.infiniteShareMin)})
                 </span>
                 <span>
-                  Upper: {stats.infiniteUpperBoundCount} / {stats.sampleSize} (
-                  {formatPct(stats.infiniteMax)}) · Finite: {stats.provablyFiniteCount}
+                  Upper: ≤ {stats.infiniteGroupCountMax} infinite (
+                  {formatPct(stats.infiniteShareMax)}) · Finite classes:{' '}
+                  {stats.finiteGroupCountMin === stats.knownFiniteClassCount
+                    ? stats.knownFiniteClassCount
+                    : `${stats.finiteGroupCountMin}–${stats.knownFiniteClassCount}`}
                 </span>
               </div>
             </div>
@@ -430,11 +438,11 @@ export function StatisticsPage({
                 <div className="stat-value">{stats.knownClassCount}</div>
               </div>
               <div className="stat-box">
-                <div className="stat-label">Infinite (Bounds)</div>
+                <div className="stat-label">Infinite (≅)</div>
                 <div className="stat-value">
-                  {stats.infiniteIsExact
-                    ? stats.provablyInfiniteCount
-                    : `${stats.provablyInfiniteCount}–${stats.infiniteUpperBoundCount}`}
+                  {stats.infiniteCountIsExact
+                    ? stats.infiniteGroupCountMin
+                    : `${stats.infiniteGroupCountMin}–${stats.infiniteGroupCountMax}`}
                 </div>
               </div>
               <div className="stat-box">

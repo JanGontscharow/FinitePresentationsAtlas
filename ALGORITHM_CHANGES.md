@@ -103,5 +103,5 @@ These were newly added for the Atlas web application rather than ported directly
 * **Decidable Invariants via BigInt Smith Normal Form (`src/math/invariants.ts`):** Exact client-side abelianization $G/[G,G]$, perfection check, rank-1 cyclic classification, and $\beta_1 > 0 \implies$ infinite proof.
 * **Enumeration Statistics & Bounds (`src/math/statistics.ts`):**
   * Enumeration efficiency bounds $\eta \in [I/N, C/N]$ using abelianization + greedy pairwise-conflict clique lower bounds over proven invariants.
-  * Infinite group count bounds $[N_{\infty,\min}/N,\, (N - N_{\text{fin}})/N]$ combining SNF free rank, rank-1/trivial finiteness, and propagated `GraphStore` invariants.
+  * Infinite group count and share bounds **up to isomorphism** ($G_{\infty,\min} \le G_{\infty,\text{true}} \le C_{\text{inf}} + C_{\text{unk}}$ and $\rho_\infty \in [\frac{G_{\infty,\min}}{G_{\infty,\min} + C_{\text{fin}} + C_{\text{unk}}},\, \frac{G_{\infty,\max}}{G_{\infty,\max} + G_{\text{fin},\min}}]$) combining SNF abelianization/conflict cliques, rank-1/trivial finiteness, and propagated `GraphStore` invariants.
 * **Deterministic Conjugate-Product Verifier & Proof-Carrying Knuth–Bendix Auto-Prover (`src/math/verifyCertificate.ts`, `src/math/autoProver.ts`):** Linear-time algebraic van Kampen diagram verification and bounded Web Worker witness synthesis.
