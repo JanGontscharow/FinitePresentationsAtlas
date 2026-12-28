@@ -217,7 +217,20 @@ export function GroupEntryPage({ id }: { id: string }) {
                       </span>
                     </td>
                     <td>
-                      <div>{record.value ?? '—'}</div>
+                      {record.value && record.value.length > 140 ? (
+                        <details className="invariant-details">
+                          <summary>
+                            <span className="invariant-value">
+                              {record.value.slice(0, 96)}…
+                            </span>
+                          </summary>
+                          <div className="invariant-value invariant-value-full">
+                            {record.value}
+                          </div>
+                        </details>
+                      ) : (
+                        <div className="invariant-value">{record.value ?? '—'}</div>
+                      )}
                       {record.proofMethod && (
                         <div className="muted" style={{ fontSize: '0.76rem' }}>
                           {record.proofMethod}

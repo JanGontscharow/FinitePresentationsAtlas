@@ -1,5 +1,31 @@
+import { computeAlexanderPolynomials } from './alexander';
 import { flattenCanonicalPresentation } from './canonicalId';
 import type { CanonicalPresentation, InvariantRecord } from './contracts';
+import {
+  countHomomorphisms,
+  getReferenceGroupsForRank,
+} from './finiteGroups';
+import {
+  computeExponentPCentralSeries,
+  computeLcsFactor2,
+  isPrimitiveInF2,
+} from './nilpotentQuotient';
+import {
+  formatAbelianGroup,
+  smithNormalFormDiagonal,
+  smithNormalFormWithTransform,
+} from './snf';
+import {
+  computeIndex2SubgroupInvariants,
+  computeLowIndexSnSubgroupInvariants,
+  computeMetabelianQuotient,
+} from './subgroups';
+
+export {
+  formatAbelianGroup,
+  smithNormalFormDiagonal,
+  smithNormalFormWithTransform,
+};
 
 export interface InvariantCatalogEntry {
   property: string;
@@ -19,6 +45,54 @@ export const TARGET_INVARIANT_CATALOG: readonly InvariantCatalogEntry[] = [
     label: 'Abelianization G/[G,G]',
     decidability: 'Decidable',
     hint: 'Computed automatically via Smith Normal Form over ℤ.',
+  },
+  {
+    property: 'lcs_2',
+    label: 'LCS factor γ₂(G)/γ₃(G)',
+    decidability: 'Decidable',
+    hint: 'Exact class-2 lower central series factor [G,G]/[[G,G],G] via Hall normal form and SNF.',
+  },
+  {
+    property: 'p_central_series',
+    label: 'Exponent-p central series (p=2,3,5)',
+    decidability: 'Decidable',
+    hint: 'Exact F_p-dimensions [dim(P₀/P₁), dim(P₁/P₂)] of the lower exponent-p central series.',
+  },
+  {
+    property: 'alexander_polynomial',
+    label: 'Alexander polynomial Δ(t)',
+    decidability: 'Decidable',
+    hint: 'Computed via Fox free calculus when β₁ = 1 (canonicalized up to ±tⁿ and t ↔ t⁻¹).',
+  },
+  {
+    property: 'subgroups_idx2',
+    label: 'Index-2 subgroup abelianizations',
+    decidability: 'Decidable',
+    hint: 'Exact multiset of H/[H,H] over all index-2 subgroups via Reidemeister–Schreier.',
+  },
+  {
+    property: 'subgroups_idx3',
+    label: 'Index-3 subgroup abelianizations',
+    decidability: 'Decidable',
+    hint: 'Exact multiset of H/[H,H] over all conjugacy classes of index-3 subgroups.',
+  },
+  {
+    property: 'subgroups_idx4',
+    label: 'Index-4 subgroup abelianizations',
+    decidability: 'Decidable',
+    hint: 'Exact multiset of H/[H,H] over all conjugacy classes of index-4 subgroups (rank ≤ 3).',
+  },
+  {
+    property: 'metabelian_quotient',
+    label: 'Metabelian quotient G′/G″',
+    decidability: 'Decidable',
+    hint: 'Abelianization of [G,G] via Reidemeister–Schreier when 1 < |G^ab| ≤ 64.',
+  },
+  {
+    property: 'hom_counts',
+    label: 'Homomorphism counts |Hom(G, Q)|',
+    decidability: 'Decidable',
+    hint: 'Exact |Hom(G, Q)| / |Epi(G, Q)| into small finite groups via Aut(Q) orbit-stabilizer search.',
   },
   {
     property: 'perfect',
@@ -105,126 +179,6 @@ export const CLASSIFICATION_NOTICES: Record<string, ClassificationNotice> = {
   },
 };
 
-function bigAbs(x: bigint): bigint {
-  return x < 0n ? -x : x;
-}
-
-/**
- * Computes the Smith Normal Form invariant factors of an m x n integer matrix using BigInt.
- * Returns the list of positive diagonal entries d_1 | d_2 | ... | d_s.
- */
-export function smithNormalFormDiagonal(matrix: bigint[][]): bigint[] {
-  const m = matrix.length;
-  const n = m === 0 ? 0 : matrix[0].length;
-  if (m === 0 || n === 0) return [];
-
-  const A = matrix.map((row) => row.slice());
-  let row = 0;
-  let col = 0;
-  const diag: bigint[] = [];
-
-  while (row < m && col < n) {
-    let bestR = -1;
-    let bestC = -1;
-    let bestVal = 0n;
-
-    for (let i = row; i < m; i++) {
-      for (let j = col; j < n; j++) {
-        const val = bigAbs(A[i][j]);
-        if (val > 0n && (bestR === -1 || val < bestVal)) {
-          bestVal = val;
-          bestR = i;
-          bestC = j;
-        }
-      }
-    }
-
-    if (bestR === -1) break;
-
-    if (bestR !== row) {
-      const tmp = A[row];
-      A[row] = A[bestR];
-      A[bestR] = tmp;
-    }
-    if (bestC !== col) {
-      for (let i = 0; i < m; i++) {
-        const tmp = A[i][col];
-        A[i][col] = A[i][bestC];
-        A[i][bestC] = tmp;
-      }
-    }
-    if (A[row][col] < 0n) {
-      for (let j = col; j < n; j++) A[row][j] = -A[row][j];
-    }
-
-    let changed = true;
-    while (changed) {
-      changed = false;
-      const pivot = A[row][col];
-
-      for (let i = row + 1; i < m; i++) {
-        if (A[i][col] !== 0n) {
-          const q = A[i][col] / pivot;
-          for (let j = col; j < n; j++) {
-            A[i][j] -= q * A[row][j];
-          }
-          if (A[i][col] !== 0n) {
-            const tmp = A[row];
-            A[row] = A[i];
-            A[i] = tmp;
-            if (A[row][col] < 0n) {
-              for (let j = col; j < n; j++) A[row][j] = -A[row][j];
-            }
-            changed = true;
-            break;
-          }
-        }
-      }
-      if (changed) continue;
-
-      for (let j = col + 1; j < n; j++) {
-        if (A[row][j] !== 0n) {
-          const q = A[row][j] / pivot;
-          for (let i = row; i < m; i++) {
-            A[i][j] -= q * A[i][col];
-          }
-          if (A[row][j] !== 0n) {
-            for (let i = 0; i < m; i++) {
-              const tmp = A[i][col];
-              A[i][col] = A[i][j];
-              A[i][j] = tmp;
-            }
-            if (A[row][col] < 0n) {
-              for (let k = col; k < n; k++) A[row][k] = -A[row][k];
-            }
-            changed = true;
-            break;
-          }
-        }
-      }
-      if (changed) continue;
-
-      outer: for (let i = row + 1; i < m; i++) {
-        for (let j = col + 1; j < n; j++) {
-          if (A[i][j] % pivot !== 0n) {
-            for (let k = col; k < n; k++) {
-              A[row][k] += A[i][k];
-            }
-            changed = true;
-            break outer;
-          }
-        }
-      }
-    }
-
-    diag.push(bigAbs(A[row][col]));
-    row++;
-    col++;
-  }
-
-  return diag;
-}
-
 export interface AbelianizationResult {
   freeRank: number;
   torsionFactors: bigint[];
@@ -261,49 +215,100 @@ export function computeAbelianization(
   const freeRank = rank - diag.length;
   const torsionFactors = diag.filter((d) => d > 1n);
 
-  const parts: string[] = [];
-  if (freeRank === 1) parts.push('Z');
-  else if (freeRank > 1) parts.push(`Z^${freeRank}`);
-  for (const d of torsionFactors) {
-    parts.push(`Z/${d.toString()}Z`);
-  }
-
-  const formatted = parts.length === 0 ? '0' : parts.join(' x ');
+  const formatted = formatAbelianGroup(freeRank, torsionFactors);
   const isTrivial = freeRank === 0 && torsionFactors.length === 0;
   return { freeRank, torsionFactors, formatted, isTrivial };
 }
 
 /**
- * Computes fast, strictly decidable client-side invariants for a presentation.
+ * Exact canonical-value invariant properties whose differing ProvenTrue values
+ * provably imply two presentations define non-isomorphic groups.
+ */
+const CANONICAL_VALUE_INVARIANTS: ReadonlySet<string> = new Set([
+  'abelianization',
+  'lcs_2',
+  'p_central_series',
+  'alexander_polynomial',
+  'subgroups_idx2',
+  'subgroups_idx3',
+  'subgroups_idx4',
+  'metabelian_quotient',
+]);
+
+export function parseHomCountsMap(value: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const part of value.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const colon = trimmed.indexOf(':');
+    if (colon <= 0) continue;
+    out.set(trimmed.slice(0, colon).trim(), trimmed.slice(colon + 1).trim());
+  }
+  return out;
+}
+
+export function mergeHomCountValues(a: string, b: string): string {
+  const mapA = parseHomCountsMap(a);
+  const mapB = parseHomCountsMap(b);
+  for (const [k, v] of mapB.entries()) {
+    if (!mapA.has(k)) mapA.set(k, v);
+  }
+  return Array.from(mapA.entries())
+    .map(([k, v]) => `${k}:${v}`)
+    .join(', ');
+}
+
+const DECIDABLE_INVARIANT_CACHE = new Map<string, InvariantRecord[]>();
+const MAX_INVARIANT_CACHE_SIZE = 4096;
+
+/**
+ * Computes fast, strictly decidable client-side invariants for a presentation:
+ * - Smith Normal Form abelianization G/[G,G]
+ * - Lower Central Series class-2 factor γ₂(G)/γ₃(G) and lower exponent-p central series (p = 2, 3, 5)
+ * - Whitehead primitivity test for 2-generator 1-relator groups with G^ab ≅ ℤ
+ * - Alexander polynomial(s) Δ_k(t) via Fox calculus (when β₁ = 1)
+ * - Low-index subgroup abelianization multisets for index 2, 3, 4 (Reidemeister–Schreier)
+ * - Metabelian quotient G'/G'' when 1 < |G^ab| ≤ 64
+ * - Homomorphism & epimorphism counts |Hom(G, Q)| / |Epi(G, Q)| into small finite groups (up to PSL(2,7))
  */
 export function computeDecidableInvariants(
   cp: CanonicalPresentation
 ): InvariantRecord[] {
+  const cached = DECIDABLE_INVARIANT_CACHE.get(cp.id);
+  if (cached) {
+    return cached.slice();
+  }
+
   const ab = computeAbelianization(cp);
-  const records: InvariantRecord[] = [
-    {
-      property: 'abelianization',
-      status: 'ProvenTrue',
-      value: ab.formatted,
-      proofMethod: 'smith_normal_form',
-    },
-    {
-      property: 'perfect',
-      status: ab.isTrivial ? 'ProvenTrue' : 'ProvenFalse',
-      value: ab.isTrivial ? 'G = [G, G]' : `G/[G, G] = ${ab.formatted}`,
-      proofMethod: 'smith_normal_form',
-    },
-  ];
+  const byProp = new Map<string, InvariantRecord>();
+  const setRec = (rec: InvariantRecord): void => {
+    if (!byProp.has(rec.property)) {
+      byProp.set(rec.property, rec);
+    }
+  };
+
+  setRec({
+    property: 'abelianization',
+    status: 'ProvenTrue',
+    value: ab.formatted,
+    proofMethod: 'smith_normal_form',
+  });
+  setRec({
+    property: 'perfect',
+    status: ab.isTrivial ? 'ProvenTrue' : 'ProvenFalse',
+    value: ab.isTrivial ? 'G = [G, G]' : `G/[G, G] = ${ab.formatted}`,
+    proofMethod: 'smith_normal_form',
+  });
 
   // Non-trivial abelianization immediately disproves triviality and proves a proper finite-index subgroup!
   if (!ab.isTrivial) {
-    records.push({
+    setRec({
       property: 'trivial',
       status: 'ProvenFalse',
       value: `Non-trivial abelianization (${ab.formatted})`,
       proofMethod: 'smith_normal_form',
     });
-    records.push({
+    setRec({
       property: 'has_finite_index_subgroup',
       status: 'ProvenTrue',
       value: 'Surjects onto non-trivial finite cyclic quotient',
@@ -313,81 +318,378 @@ export function computeDecidableInvariants(
 
   // If abelianization is infinite (freeRank > 0), the group is provably infinite!
   if (ab.freeRank > 0) {
-    records.push({
+    setRec({
       property: 'finite',
       status: 'ProvenFalse',
       value: `Infinite (Betti number β₁ = ${ab.freeRank})`,
       proofMethod: 'abelianization_free_rank',
     });
-    records.push({
+    setRec({
       property: 'finite_exponent',
       status: 'ProvenFalse',
       value: 'Surjects onto ℤ (infinite-order element)',
       proofMethod: 'abelianization_free_rank',
     });
-  } else if (cp.isTrivial) {
-    records.push({
+  }
+
+  if (cp.isTrivial) {
+    setRec({
       property: 'trivial',
       status: 'ProvenTrue',
       value: '|G| = 1',
       proofMethod: 'empty_presentation',
     });
-    records.push({
+    setRec({
       property: 'finite',
       status: 'ProvenTrue',
       value: '1',
       proofMethod: 'empty_presentation',
     });
-    records.push({
+    setRec({
       property: 'abelian',
       status: 'ProvenTrue',
       value: 'Trivial group',
       proofMethod: 'empty_presentation',
     });
-    records.push({
+    setRec({
       property: 'nilpotent',
       status: 'ProvenTrue',
       value: 'Class 0',
       proofMethod: 'empty_presentation',
     });
-    records.push({
+    setRec({
       property: 'solvable',
       status: 'ProvenTrue',
       value: 'Trivial group',
       proofMethod: 'empty_presentation',
     });
+    setRec({
+      property: 'has_finite_index_subgroup',
+      status: 'ProvenFalse',
+      value: 'Trivial group has no proper subgroup',
+      proofMethod: 'empty_presentation',
+    });
+    setRec({
+      property: 'finite_exponent',
+      status: 'ProvenTrue',
+      value: 'Exponent 1',
+      proofMethod: 'empty_presentation',
+    });
   } else if (cp.rank === 1) {
-    // Rank-1 groups are cyclic (completely classified!)
-    records.push({
+    // Rank-1 groups are cyclic (completely classified, both finite and infinite ℤ!)
+    setRec({
       property: 'abelian',
       status: 'ProvenTrue',
       value: `Cyclic (${ab.formatted})`,
       proofMethod: 'rank_1_classification',
     });
-    records.push({
+    setRec({
       property: 'nilpotent',
       status: 'ProvenTrue',
       value: 'Abelian ⇒ nilpotent',
       proofMethod: 'rank_1_classification',
     });
-    records.push({
+    setRec({
       property: 'solvable',
       status: 'ProvenTrue',
       value: 'Abelian ⇒ solvable',
       proofMethod: 'rank_1_classification',
     });
     if (ab.freeRank === 0) {
-      const order = ab.torsionFactors.length === 0 ? '1' : ab.torsionFactors[0].toString();
-      records.push({
+      const order =
+        ab.torsionFactors.length === 0 ? '1' : ab.torsionFactors[0].toString();
+      setRec({
         property: 'finite',
         status: 'ProvenTrue',
         value: order,
         proofMethod: 'rank_1_classification',
       });
+      setRec({
+        property: 'finite_exponent',
+        status: 'ProvenTrue',
+        value: `Exponent ${order}`,
+        proofMethod: 'rank_1_classification',
+      });
+      if (ab.isTrivial) {
+        setRec({
+          property: 'trivial',
+          status: 'ProvenTrue',
+          value: '|G| = 1 (gcd of exponents = 1)',
+          proofMethod: 'rank_1_classification',
+        });
+        setRec({
+          property: 'has_finite_index_subgroup',
+          status: 'ProvenFalse',
+          value: 'Trivial group has no proper subgroup',
+          proofMethod: 'rank_1_classification',
+        });
+      }
     }
   }
 
-  return records;
+  // 0) Lower Central Series factor γ₂(G)/γ₃(G) and lower exponent-p central series (p=2,3,5)
+  const lcs2 = computeLcsFactor2(cp);
+  if (lcs2) {
+    setRec({
+      property: 'lcs_2',
+      status: 'ProvenTrue',
+      value: lcs2.formatted,
+      proofMethod: 'nilpotent_quotient_c2',
+    });
+    if (!lcs2.isTrivial) {
+      setRec({
+        property: 'abelian',
+        status: 'ProvenFalse',
+        value: `Non-trivial γ₂(G)/γ₃(G) = ${lcs2.formatted}`,
+        proofMethod: 'nilpotent_quotient_c2',
+      });
+    }
+    if (lcs2.freeRank > 0) {
+      setRec({
+        property: 'finite',
+        status: 'ProvenFalse',
+        value: `Infinite γ₂(G)/γ₃(G) = ${lcs2.formatted}`,
+        proofMethod: 'nilpotent_quotient_c2',
+      });
+      setRec({
+        property: 'finite_exponent',
+        status: 'ProvenFalse',
+        value: 'Infinite class-2 nilpotent quotient (cannot have finite exponent)',
+        proofMethod: 'nilpotent_quotient_c2',
+      });
+    }
+  }
+
+  const pSeries = computeExponentPCentralSeries(cp);
+  if (pSeries) {
+    setRec({
+      property: 'p_central_series',
+      status: 'ProvenTrue',
+      value: pSeries.formatted,
+      proofMethod: 'exponent_p_central_series',
+    });
+  }
+
+  // 0b) Whitehead primitivity test for 2-generator 1-relator presentations with G^ab ≅ ℤ:
+  // By Magnus's normal-closure theorem + Whitehead's theorem, <a, b | w> with G^ab ≅ ℤ
+  // is abelian (equivalently ≅ ℤ) if and only if w is primitive in F_2.
+  if (cp.rank === 2 && ab.freeRank === 1 && ab.torsionFactors.length === 0) {
+    const flat2 = flattenCanonicalPresentation(cp);
+    if (flat2.relators.length === 1) {
+      if (isPrimitiveInF2(flat2.relators[0])) {
+        setRec({
+          property: 'abelian',
+          status: 'ProvenTrue',
+          value: 'Cyclic ℤ (primitive relator in F₂)',
+          proofMethod: 'whitehead_primitivity_f2',
+        });
+        setRec({
+          property: 'nilpotent',
+          status: 'ProvenTrue',
+          value: 'Cyclic ℤ (abelian ⇒ nilpotent)',
+          proofMethod: 'whitehead_primitivity_f2',
+        });
+        setRec({
+          property: 'solvable',
+          status: 'ProvenTrue',
+          value: 'Cyclic ℤ (abelian ⇒ solvable)',
+          proofMethod: 'whitehead_primitivity_f2',
+        });
+      } else {
+        setRec({
+          property: 'abelian',
+          status: 'ProvenFalse',
+          value: 'Non-primitive relator in F₂ with G^ab ≅ ℤ (cannot be ℤ)',
+          proofMethod: 'whitehead_primitivity_f2',
+        });
+      }
+    }
+  }
+
+  // 1) Alexander polynomial(s) via Fox calculus when β₁ = 1
+  if (ab.freeRank === 1) {
+    const alex = computeAlexanderPolynomials(cp);
+    if (alex) {
+      setRec({
+        property: 'alexander_polynomial',
+        status: 'ProvenTrue',
+        value: alex.formatted,
+        proofMethod: 'fox_calculus',
+      });
+    }
+  }
+
+  // 2) Low-index subgroup abelianizations (index 2, 3, 4) via Reidemeister-Schreier
+  const idx2 = computeIndex2SubgroupInvariants(cp);
+  if (idx2) {
+    setRec({
+      property: 'subgroups_idx2',
+      status: 'ProvenTrue',
+      value: idx2.formatted,
+      proofMethod: 'reidemeister_schreier',
+    });
+    if (idx2.subgroupCount > 0) {
+      setRec({
+        property: 'trivial',
+        status: 'ProvenFalse',
+        value: `Has ${idx2.subgroupCount} index-2 subgroup(s)`,
+        proofMethod: 'reidemeister_schreier',
+      });
+      setRec({
+        property: 'has_finite_index_subgroup',
+        status: 'ProvenTrue',
+        value: `${idx2.subgroupCount} index-2 subgroup(s)`,
+        proofMethod: 'reidemeister_schreier',
+      });
+    }
+    if (idx2.provesInfinite) {
+      setRec({
+        property: 'finite',
+        status: 'ProvenFalse',
+        value: 'Index-2 subgroup has infinite abelianization',
+        proofMethod: 'reidemeister_schreier',
+      });
+      setRec({
+        property: 'finite_exponent',
+        status: 'ProvenFalse',
+        value: 'Index-2 subgroup surjects onto ℤ',
+        proofMethod: 'reidemeister_schreier',
+      });
+    }
+  }
+
+  for (const idx of [3, 4] as const) {
+    const sub = computeLowIndexSnSubgroupInvariants(cp, idx);
+    if (!sub) continue;
+    setRec({
+      property: idx === 3 ? 'subgroups_idx3' : 'subgroups_idx4',
+      status: 'ProvenTrue',
+      value: sub.formatted,
+      proofMethod: 'reidemeister_schreier',
+    });
+    if (sub.subgroupCount > 0) {
+      setRec({
+        property: 'trivial',
+        status: 'ProvenFalse',
+        value: `Has ${sub.subgroupCount} index-${idx} subgroup(s)`,
+        proofMethod: 'reidemeister_schreier',
+      });
+      setRec({
+        property: 'has_finite_index_subgroup',
+        status: 'ProvenTrue',
+        value: `${sub.subgroupCount} index-${idx} subgroup(s)`,
+        proofMethod: 'reidemeister_schreier',
+      });
+    }
+    if (sub.provesInfinite) {
+      setRec({
+        property: 'finite',
+        status: 'ProvenFalse',
+        value: `Index-${idx} subgroup has infinite abelianization`,
+        proofMethod: 'reidemeister_schreier',
+      });
+      setRec({
+        property: 'finite_exponent',
+        status: 'ProvenFalse',
+        value: `Index-${idx} subgroup surjects onto ℤ`,
+        proofMethod: 'reidemeister_schreier',
+      });
+    }
+  }
+
+  // 3) Metabelian quotient G'/G'' when G^ab is finite with 1 < |G^ab| <= 64
+  if (ab.freeRank === 0 && !ab.isTrivial) {
+    const meta = computeMetabelianQuotient(cp, 64);
+    if (meta) {
+      setRec({
+        property: 'metabelian_quotient',
+        status: 'ProvenTrue',
+        value: meta.derivedAbelianization.formatted,
+        proofMethod: 'reidemeister_schreier_derived',
+      });
+      if (!meta.derivedAbelianization.isTrivial) {
+        setRec({
+          property: 'abelian',
+          status: 'ProvenFalse',
+          value: `Non-trivial commutator quotient G′/G″ = ${meta.derivedAbelianization.formatted}`,
+          proofMethod: 'reidemeister_schreier_derived',
+        });
+      }
+      if (meta.derivedAbelianization.freeRank > 0) {
+        setRec({
+          property: 'finite',
+          status: 'ProvenFalse',
+          value: `Infinite commutator quotient G′/G″ = ${meta.derivedAbelianization.formatted}`,
+          proofMethod: 'reidemeister_schreier_derived',
+        });
+        setRec({
+          property: 'finite_exponent',
+          status: 'ProvenFalse',
+          value: 'Commutator subgroup surjects onto ℤ',
+          proofMethod: 'reidemeister_schreier_derived',
+        });
+      }
+    }
+  }
+
+  // 4) Homomorphism & epimorphism counts into small non-abelian finite groups
+  const refGroups = getReferenceGroupsForRank(cp.rank);
+  if (refGroups.length > 0) {
+    const homParts: string[] = [];
+    for (const q of refGroups) {
+      const res = countHomomorphisms(cp, q);
+      homParts.push(`${q.name}:${res.homCount}/${res.epiCount}`);
+      if (res.epiCount > 0) {
+        setRec({
+          property: 'trivial',
+          status: 'ProvenFalse',
+          value: `Surjects onto ${q.name}`,
+          proofMethod: 'finite_quotient_epimorphism',
+        });
+        setRec({
+          property: 'abelian',
+          status: 'ProvenFalse',
+          value: `Surjects onto non-abelian ${q.name}`,
+          proofMethod: 'finite_quotient_epimorphism',
+        });
+        setRec({
+          property: 'has_finite_index_subgroup',
+          status: 'ProvenTrue',
+          value: `Surjects onto finite group ${q.name}`,
+          proofMethod: 'finite_quotient_epimorphism',
+        });
+        if (!q.isNilpotent) {
+          setRec({
+            property: 'nilpotent',
+            status: 'ProvenFalse',
+            value: `Surjects onto non-nilpotent ${q.name}`,
+            proofMethod: 'finite_quotient_epimorphism',
+          });
+        }
+        if (!q.isSolvable) {
+          setRec({
+            property: 'solvable',
+            status: 'ProvenFalse',
+            value: `Surjects onto non-solvable ${q.name}`,
+            proofMethod: 'finite_quotient_epimorphism',
+          });
+        }
+      }
+    }
+    setRec({
+      property: 'hom_counts',
+      status: 'ProvenTrue',
+      value: homParts.join(', '),
+      proofMethod: 'aut_orbit_hom_search',
+    });
+  }
+
+  const records = Array.from(byProp.values());
+  if (DECIDABLE_INVARIANT_CACHE.size >= MAX_INVARIANT_CACHE_SIZE) {
+    DECIDABLE_INVARIANT_CACHE.clear();
+  }
+  DECIDABLE_INVARIANT_CACHE.set(cp.id, records);
+  return records.slice();
 }
 
 export interface FullInvariantRow {
@@ -470,17 +772,37 @@ export function detectInvariantConflicts(
       });
     } else if (
       l.status === 'ProvenTrue' &&
-      l.property === 'abelianization' &&
+      CANONICAL_VALUE_INVARIANTS.has(l.property) &&
       l.value &&
       r.value &&
       l.value !== r.value
     ) {
       conflicts.push({
-        property: 'abelianization',
+        property: l.property,
         left: l,
         right: r,
-        message: `Non-isomorphic abelianizations: ${l.value} vs ${r.value}. These groups cannot be isomorphic.`,
+        message: `Non-isomorphic "${l.property}": ${l.value} vs ${r.value}. These groups cannot be isomorphic.`,
       });
+    } else if (
+      l.status === 'ProvenTrue' &&
+      l.property === 'hom_counts' &&
+      l.value &&
+      r.value
+    ) {
+      const leftMap = parseHomCountsMap(l.value);
+      const rightMap = parseHomCountsMap(r.value);
+      for (const [qName, lVal] of leftMap.entries()) {
+        const rVal = rightMap.get(qName);
+        if (rVal !== undefined && lVal !== rVal) {
+          conflicts.push({
+            property: 'hom_counts',
+            left: l,
+            right: r,
+            message: `Different |Hom(G, ${qName})|/|Epi(G, ${qName})|: ${lVal} vs ${rVal}. These groups cannot be isomorphic.`,
+          });
+          break;
+        }
+      }
     }
   }
 

@@ -10,8 +10,10 @@ import type {
 import {
   computeDecidableInvariants,
   detectInvariantConflicts,
+  mergeHomCountValues,
 } from '../math/invariants';
 import { parseWord } from '../math/parser';
+import { comparePresentationSimplicity } from '../math/tietzeSimplify';
 import { StringUnionFind } from '../math/unionFind';
 import {
   composeComponentMaps,
@@ -137,11 +139,7 @@ export function deserializeCertificate(raw: SerializedEdge): IsomorphismCertific
 }
 
 function compareCanonicalIdSimplicity(a: string, b: string): number {
-  const pa = decodeCanonicalId(a);
-  const pb = decodeCanonicalId(b);
-  if (pa.rank !== pb.rank) return pa.rank - pb.rank;
-  if (pa.totalLength !== pb.totalLength) return pa.totalLength - pb.totalLength;
-  return a.localeCompare(b);
+  return comparePresentationSimplicity(decodeCanonicalId(a), decodeCanonicalId(b));
 }
 
 function getBaseUrl(): string {
@@ -157,6 +155,9 @@ export class StaticJsonGraphStore implements GraphStore {
   private staticEdges: IsomorphismCertificate[] = [];
   private localEdges: IsomorphismCertificate[] = [];
   private storedInvariants = new Map<string, InvariantRecord[]>();
+  private componentInvariantCache = new Map<string, InvariantRecord[]>();
+  private componentsByRoot = new Map<string, string[]>();
+  private edgesByRoot = new Map<string, IsomorphismCertificate[]>();
   private uf = new StringUnionFind();
   private loaded = false;
   private readonly fetcher?: () => Promise<ConnectionsFileSchema>;
@@ -237,11 +238,28 @@ export class StaticJsonGraphStore implements GraphStore {
   }
 
   private rebuildUnionFind(): void {
+    this.componentInvariantCache.clear();
+    this.componentsByRoot.clear();
+    this.edgesByRoot.clear();
     this.uf = new StringUnionFind();
-    for (const edge of this.listAllEdges()) {
+    const allEdges = this.listAllEdges();
+    for (const edge of allEdges) {
       this.uf.ensure(edge.sourceId);
       this.uf.ensure(edge.targetId);
       this.uf.union(edge.sourceId, edge.targetId);
+    }
+    const comps = this.uf.getComponents();
+    for (const [root, members] of comps.entries()) {
+      this.componentsByRoot.set(root, members.slice().sort(compareCanonicalIdSimplicity));
+    }
+    for (const edge of allEdges) {
+      const root = this.uf.find(edge.sourceId);
+      let list = this.edgesByRoot.get(root);
+      if (!list) {
+        list = [];
+        this.edgesByRoot.set(root, list);
+      }
+      list.push(edge);
     }
   }
 
@@ -270,45 +288,67 @@ export class StaticJsonGraphStore implements GraphStore {
   }
 
   private collectComponentInvariants(memberIds: readonly string[]): InvariantRecord[] {
+    if (memberIds.length === 0) return [];
+    const cacheKey = memberIds[0];
+    const cached = this.componentInvariantCache.get(cacheKey);
+    if (cached) return cached;
+
     const byProp = new Map<string, InvariantRecord>();
-    for (const id of memberIds) {
-      const decidable = computeDecidableInvariants(decodeCanonicalId(id));
-      for (const rec of decidable) {
-        if (!byProp.has(rec.property) || byProp.get(rec.property)!.status === 'Unknown') {
-          byProp.set(rec.property, rec);
-        }
+    const mergeRecord = (rec: InvariantRecord): void => {
+      const existing = byProp.get(rec.property);
+      if (!existing || existing.status === 'Unknown') {
+        byProp.set(rec.property, rec);
+      } else if (
+        rec.property === 'hom_counts' &&
+        existing.status === 'ProvenTrue' &&
+        rec.status === 'ProvenTrue' &&
+        existing.value &&
+        rec.value
+      ) {
+        byProp.set(rec.property, {
+          ...existing,
+          value: mergeHomCountValues(existing.value, rec.value),
+        });
       }
-      const extra = this.storedInvariants.get(id) ?? [];
+    };
+
+    // Compute decidable invariants on the canonical simplest representative (minimum rank,
+    // which yields the richest set of rank-gated invariants and avoids O(|component|) work).
+    for (const rec of computeDecidableInvariants(decodeCanonicalId(memberIds[0]))) {
+      mergeRecord(rec);
+    }
+
+    // Merge any explicit stored invariants attached to any member of the component
+    for (const id of memberIds) {
+      const extra = this.storedInvariants.get(id);
+      if (!extra) continue;
       for (const rec of extra) {
-        if (!byProp.has(rec.property) || byProp.get(rec.property)!.status === 'Unknown') {
-          byProp.set(rec.property, rec);
-        }
+        mergeRecord(rec);
       }
     }
-    return Array.from(byProp.values());
+
+    const result = Array.from(byProp.values());
+    this.componentInvariantCache.set(cacheKey, result);
+    return result;
   }
 
   async getComponent(canonicalId: string): Promise<ComponentView> {
     await this.load();
-    const allEdges = this.listAllEdges();
     const root = this.uf.find(canonicalId);
-    const components = this.uf.getComponents();
-    const rawMembers = components.get(root) ?? [canonicalId];
-    const memberSet = new Set(rawMembers);
-    memberSet.add(canonicalId);
-    const memberIds = Array.from(memberSet).sort(compareCanonicalIdSimplicity);
-
-    const componentEdges = allEdges.filter(
-      (e) => memberSet.has(e.sourceId) && memberSet.has(e.targetId)
-    );
+    const cachedMembers = this.componentsByRoot.get(root);
+    const memberIds = cachedMembers ?? [canonicalId];
+    const componentEdges = this.edgesByRoot.get(root) ?? [];
     const directEdges = componentEdges.filter(
       (e) => e.sourceId === canonicalId || e.targetId === canonicalId
     );
-    const composedMaps = composeComponentMaps(
-      canonicalId,
-      componentEdges,
-      (id) => decodeCanonicalId(id).rank
-    );
+    const composedMaps =
+      componentEdges.length === 0
+        ? new Map()
+        : composeComponentMaps(
+            canonicalId,
+            componentEdges,
+            (id) => decodeCanonicalId(id).rank
+          );
     const invariants = this.collectComponentInvariants(memberIds);
 
     return {
@@ -430,7 +470,9 @@ export class StaticJsonGraphStore implements GraphStore {
       if (checkedRoots.has(root)) continue;
       checkedRoots.add(root);
 
-      const members = comps.get(root) ?? [id];
+      const members =
+        this.componentsByRoot.get(root) ??
+        (comps.get(root) ?? [id]).slice().sort(compareCanonicalIdSimplicity);
       const invs = this.collectComponentInvariants(members);
       if (invs.some((r) => r.property === property && r.status === status)) {
         for (const m of members) matching.add(m);

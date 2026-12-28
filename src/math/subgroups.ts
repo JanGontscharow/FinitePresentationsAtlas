@@ -171,7 +171,7 @@ function buildAbelianizationMatrix(
 function formatSubgroupMultiset(counts: Map<string, number>): string {
   if (counts.size === 0) return 'none';
   return Array.from(counts.entries())
-    .sort((a, b) => a[0].localeCompare(b[0]))
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
     .map(([key, mult]) => (mult === 1 ? key : `${mult}×${key}`))
     .join('; ');
 }
@@ -215,7 +215,7 @@ export function computeIndex2SubgroupInvariants(
       provesInfinite: false,
     };
   }
-  if (d2 > 5) return null;
+  if (d2 > 5 || rank > 60) return null;
 
   const numSubs = (1 << d2) - 1;
   const counts = new Map<string, number>();
@@ -307,7 +307,8 @@ export function computeLowIndexSnSubgroupInvariants(
  */
 export function computeMetabelianQuotient(
   cp: CanonicalPresentation,
-  maxOrder = 64
+  maxOrder = 64,
+  maxSchreierCols = 200
 ): MetabelianQuotientResult | null {
   const flat = flattenCanonicalPresentation(cp);
   const rank = flat.generators.length;
@@ -333,6 +334,8 @@ export function computeMetabelianQuotient(
   }
 
   if (order <= 1) return null; // Perfect group (G' = G)
+  // Guard Schreier generator count = order * (rank - 1) + 1 against high-rank blowup
+  if (order * (rank - 1) + 1 > maxSchreierCols) return null;
 
   // Mixed-radix strides for encoding tuples in Z/d_1 x ... x Z/d_t
   const numFactors = moduli.length;

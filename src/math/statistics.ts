@@ -62,35 +62,59 @@ export interface SampleEfficiencyStats {
   };
 }
 
+function invariantSetSignature(records: readonly InvariantRecord[]): string {
+  return records
+    .filter((r) => r.status !== 'Unknown')
+    .map((r) => `${r.property}=${r.status}:${r.value ?? ''}`)
+    .sort()
+    .join('\x1f');
+}
+
 /**
  * Given a list of invariant-record sets that all share the same abelianization,
  * computes a provably valid lower bound on the number of pairwise non-isomorphic
  * groups among them by finding a greedy clique of pairwise-conflicting classes.
- * (Exact for <= 20 classes via backtracking; fast greedy clique for larger sets.)
  */
 function maxPairwiseConflictingCount(
   classInvariantSets: readonly (readonly InvariantRecord[])[]
 ): number {
-  const n = classInvariantSets.length;
+  if (classInvariantSets.length <= 1) return classInvariantSets.length;
+
+  // Deduplicate identical invariant signatures (identical sets can never conflict with each other)
+  const seenSig = new Set<string>();
+  const uniqueSets: (readonly InvariantRecord[])[] = [];
+  for (const invs of classInvariantSets) {
+    const sig = invariantSetSignature(invs);
+    if (!seenSig.has(sig)) {
+      seenSig.add(sig);
+      uniqueSets.push(invs);
+    }
+  }
+
+  const n = uniqueSets.length;
   if (n <= 1) return n;
 
-  // Build conflict adjacency matrix: conflicts[i][j] = true iff classes i and j cannot be isomorphic
+  // Build conflict adjacency matrix: adj[i][j] = true iff classes i and j cannot be isomorphic
   const adj: boolean[][] = Array.from({ length: n }, () =>
     new Array<boolean>(n).fill(false)
   );
   let anyConflict = false;
+  let allConflict = true;
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      if (detectInvariantConflicts(classInvariantSets[i], classInvariantSets[j]).length > 0) {
+      if (detectInvariantConflicts(uniqueSets[i], uniqueSets[j]).length > 0) {
         adj[i][j] = true;
         adj[j][i] = true;
         anyConflict = true;
+      } else {
+        allConflict = false;
       }
     }
   }
   if (!anyConflict) return 1;
+  if (allConflict) return n;
 
-  // Greedy clique seeded from highest conflict-degree vertex (always a sound lower bound!)
+  // Greedy clique seeded from every vertex (always a sound lower bound!)
   let best = 1;
   for (let start = 0; start < n; start++) {
     const clique = [start];
@@ -250,7 +274,10 @@ export async function computeSampleStatistics(
 
   const abelianizationDistribution = Array.from(abCounts.entries())
     .map(([label, count]) => ({ label, count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+    .sort(
+      (a, b) =>
+        b.count - a.count || (a.label < b.label ? -1 : a.label > b.label ? 1 : 0)
+    );
 
   const sizeHist = new Map<number, number>();
   const mergedClassesInSample: SampleEfficiencyStats['mergedClassesInSample'] = [];

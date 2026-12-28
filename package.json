@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "precompute": "tsx scripts/precompute-buckets.ts"
+    "precompute": "tsx scripts/precompute-buckets.ts",
+    "identify": "tsx scripts/identify-presentations.ts"
   },
   "dependencies": {
     "react": "^19.0.0",

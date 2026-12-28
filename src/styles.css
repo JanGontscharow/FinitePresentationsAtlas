@@ -695,4 +695,27 @@ pre.code-block {
   margin-bottom: 0;
 }
 
+.invariant-value {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-size: 0.88rem;
+}
+
+.invariant-details > summary {
+  font-weight: 450;
+  color: var(--text);
+}
+
+.invariant-value-full {
+  margin-top: 0.4rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 6px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
 

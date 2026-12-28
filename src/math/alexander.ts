@@ -171,6 +171,14 @@ export function laurentGcd(p1: readonly bigint[], p2: readonly bigint[]): bigint
   return c === 1n ? unitStripped : unitStripped.map((x) => x * c);
 }
 
+function compareNormalizedPolys(a: readonly bigint[], b: readonly bigint[]): number {
+  if (a.length !== b.length) return a.length - b.length;
+  for (let i = a.length - 1; i >= 0; i--) {
+    if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  }
+  return 0;
+}
+
 /**
  * Canonicalizes a polynomial in Z[t, t^-1] up to units +-t^n AND
  * the Aut(Z) = {+-1} inversion symmetry t <-> t^-1.
@@ -179,14 +187,23 @@ export function canonicalizeAlexanderPoly(poly: readonly bigint[]): bigint[] {
   const p = normalizePositiveLeading(stripPowerOfT(poly));
   if (p.length === 0) return [];
   const rev = normalizePositiveLeading(p.slice().reverse());
+  return compareNormalizedPolys(p, rev) <= 0 ? p : rev;
+}
 
-  // Compare p vs rev lexicographically from highest degree down
-  for (let i = p.length - 1; i >= 0; i--) {
-    if (p[i] !== rev[i]) {
-      return p[i] < rev[i] ? p : rev;
-    }
+/**
+ * Canonicalizes a tuple of Alexander polynomials (Delta_1, Delta_2, ...)
+ * simultaneously under the single Aut(Z) = {+-1} orientation flip t <-> t^-1.
+ */
+function canonicalizeAlexanderTuple(polys: readonly (readonly bigint[])[]): bigint[][] {
+  const fwd = polys.map((p) => normalizePositiveLeading(stripPowerOfT(p)));
+  const rev = fwd.map((p) =>
+    p.length === 0 ? [] : normalizePositiveLeading(p.slice().reverse())
+  );
+  for (let i = 0; i < fwd.length; i++) {
+    const cmp = compareNormalizedPolys(fwd[i], rev[i]);
+    if (cmp !== 0) return cmp < 0 ? fwd : rev;
   }
-  return p;
+  return fwd;
 }
 
 export function formatAlexanderPoly(poly: readonly bigint[]): string {
@@ -379,11 +396,11 @@ export function computeAlexanderPolynomials(
   const m = flat.relators.length;
   const J = computeFoxJacobian(rank, flat.relators, epsilon);
 
-  const deltas: string[] = [];
+  const rawDeltas: bigint[][] = [];
   for (let k = 1; k < rank; k++) {
     const minorSize = rank - k;
     if (minorSize > m) {
-      deltas.push('0');
+      rawDeltas.push([]);
       continue;
     }
     if (minorSize > 5) return null;
@@ -405,14 +422,19 @@ export function computeAlexanderPolynomials(
       }
     }
 
-    const canon = canonicalizeAlexanderPoly(gcdPoly);
-    deltas.push(formatAlexanderPoly(canon));
+    rawDeltas.push(normalizePositiveLeading(stripPowerOfT(gcdPoly)));
   }
 
   // Drop trailing '1's (keeping at least Delta_1) for presentation-rank independence
-  while (deltas.length > 1 && deltas[deltas.length - 1] === '1') {
-    deltas.pop();
+  while (
+    rawDeltas.length > 1 &&
+    rawDeltas[rawDeltas.length - 1].length === 1 &&
+    rawDeltas[rawDeltas.length - 1][0] === 1n
+  ) {
+    rawDeltas.pop();
   }
+
+  const deltas = canonicalizeAlexanderTuple(rawDeltas).map(formatAlexanderPoly);
 
   const formatted =
     deltas.length === 1

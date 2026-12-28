@@ -110,17 +110,44 @@ function subgroupClosure(
 
 function findMinimalGeneratingPair(
   order: number,
-  mul: Uint8Array
+  mul: Uint8Array,
+  elemOrder: Uint8Array
 ): [number, number] {
-  for (let a = 1; a < order; a++) {
-    for (let b = a + 1; b < order; b++) {
+  const orderCounts = new Int32Array(order + 1);
+  for (let x = 1; x < order; x++) orderCounts[elemOrder[x]]++;
+
+  // Pick a generating pair (a, b) minimizing candidate pairs |C(ord a)| * |C(ord b)|
+  // so computeAutomorphisms stays fast even for order 168 (PSL(2,7)).
+  let bestPair: [number, number] | null = null;
+  let bestCost = Number.MAX_SAFE_INTEGER;
+
+  // Test one representative per element order for the first generator (or iterate sorted by count)
+  const elems = Array.from({ length: order - 1 }, (_, i) => i + 1).sort(
+    (x, y) => orderCounts[elemOrder[x]] - orderCounts[elemOrder[y]]
+  );
+
+  for (let i = 0; i < elems.length; i++) {
+    const a = elems[i];
+    const ca = orderCounts[elemOrder[a]];
+    if (ca * ca >= bestCost) break;
+    for (let j = i + 1; j < elems.length; j++) {
+      const b = elems[j];
+      const cost = ca * orderCounts[elemOrder[b]];
+      if (cost >= bestCost) break;
       const closed = subgroupClosure(order, mul, [a, b]);
       let count = 0;
       for (let x = 0; x < order; x++) count += closed[x];
-      if (count === order) return [a, b];
+      if (count === order) {
+        bestCost = cost;
+        bestPair = [a, b];
+        break;
+      }
     }
   }
-  throw new Error('Reference finite group is not 2-generated');
+  if (!bestPair) {
+    throw new Error('Reference finite group is not 2-generated');
+  }
+  return bestPair;
 }
 
 function computeAutomorphisms(
@@ -128,8 +155,8 @@ function computeAutomorphisms(
   mul: Uint8Array,
   elemOrder: Uint8Array
 ): Uint8Array[] {
-  // All our reference groups (non-abelian up to A_5) are 2-generated!
-  const [g1, g2] = findMinimalGeneratingPair(order, mul);
+  // All our reference groups (non-abelian up to PSL(2,7)) are 2-generated!
+  const [g1, g2] = findMinimalGeneratingPair(order, mul, elemOrder);
   const ord1 = elemOrder[g1];
   const ord2 = elemOrder[g2];
   const cand1: number[] = [];
@@ -383,6 +410,64 @@ function generateSL2F3(): FiniteGroup {
   );
 }
 
+function generatePSL2F7(): FiniteGroup {
+  // PSL(2, 7) = SL(2, F_7) / {±I}, simple group of order 168.
+  // Canonicalize ±M by requiring the first non-zero entry among (a, b, c, d) to lie in {1, 2, 3}.
+  const canonicalize = (
+    a: number,
+    b: number,
+    c: number,
+    d: number
+  ): [number, number, number, number] => {
+    const first = a !== 0 ? a : b !== 0 ? b : c !== 0 ? c : d;
+    if (first > 3) {
+      return [(7 - a) % 7, (7 - b) % 7, (7 - c) % 7, (7 - d) % 7];
+    }
+    return [a, b, c, d];
+  };
+
+  const mats: [number, number, number, number][] = [];
+  const indexTable = new Int16Array(2401).fill(-1);
+  const keyOf = (a: number, b: number, c: number, d: number): number =>
+    ((a * 7 + b) * 7 + c) * 7 + d;
+
+  // Put identity [1, 0, 0, 1] at index 0
+  mats.push([1, 0, 0, 1]);
+  indexTable[keyOf(1, 0, 0, 1)] = 0;
+
+  for (let a = 0; a < 7; a++) {
+    for (let b = 0; b < 7; b++) {
+      for (let c = 0; c < 7; c++) {
+        for (let d = 0; d < 7; d++) {
+          if (((a * d - b * c) % 7 + 7) % 7 !== 1) continue;
+          const [ca, cb, cc, cd] = canonicalize(a, b, c, d);
+          const k = keyOf(ca, cb, cc, cd);
+          if (indexTable[k] === -1) {
+            indexTable[k] = mats.length;
+            mats.push([ca, cb, cc, cd]);
+          }
+        }
+      }
+    }
+  }
+
+  return buildGroupFromTable(
+    'PSL2_7',
+    mats.length,
+    (i, j) => {
+      const [a1, b1, c1, d1] = mats[i];
+      const [a2, b2, c2, d2] = mats[j];
+      const a = (a1 * a2 + b1 * c2) % 7;
+      const b = (a1 * b2 + b1 * d2) % 7;
+      const c = (c1 * a2 + d1 * c2) % 7;
+      const d = (c1 * b2 + d1 * d2) % 7;
+      const [ca, cb, cc, cd] = canonicalize(a, b, c, d);
+      return indexTable[keyOf(ca, cb, cc, cd)];
+    },
+    { isNilpotent: false, isSolvable: false }
+  );
+}
+
 let cachedLibrary: Map<string, FiniteGroup> | null = null;
 
 function initLibrary(): Map<string, FiniteGroup> {
@@ -400,6 +485,7 @@ function initLibrary(): Map<string, FiniteGroup> {
     generateSymmetricGroup(4, false, 'S4', true),
     generateSL2F3(),
     generateSymmetricGroup(5, true, 'A5', false),
+    generatePSL2F7(),
   ];
   cachedLibrary = new Map<string, FiniteGroup>();
   for (const g of groups) cachedLibrary.set(g.name, g);
@@ -432,6 +518,7 @@ export function getReferenceGroupsForRank(rank: number): FiniteGroup[] {
       lib.get('S4')!,
       lib.get('SL2_3')!,
       lib.get('A5')!,
+      lib.get('PSL2_7')!,
     ];
   }
   if (rank === 3) {
@@ -477,11 +564,11 @@ function compileRelatorsForSearch(
   rank: number,
   relators: readonly SignedWord[]
 ): CompiledRelators {
-  const relMasks: number[] = [];
+  const relMasks: bigint[] = [];
   for (const rel of relators) {
-    let mask = 0;
+    let mask = 0n;
     for (let i = 0; i < rel.length; i++) {
-      mask |= 1 << (Math.abs(rel[i]) - 1);
+      mask |= 1n << BigInt(Math.abs(rel[i]) - 1);
     }
     relMasks.push(mask);
   }
@@ -489,21 +576,22 @@ function compileRelatorsForSearch(
   // Greedily pick next generator to complete shortest relators as early as possible
   const genOrder: number[] = [];
   const chosen = new Uint8Array(rank);
-  let assignedMask = 0;
+  let assignedMask = 0n;
 
   for (let d = 0; d < rank; d++) {
     let bestGen = -1;
     let bestScore = -1;
     for (let g = 0; g < rank; g++) {
       if (chosen[g]) continue;
-      const nextMask = assignedMask | (1 << g);
+      const gBit = 1n << BigInt(g);
+      const nextMask = assignedMask | gBit;
       let score = 0;
       for (let r = 0; r < relators.length; r++) {
         if ((relMasks[r] & assignedMask) === relMasks[r]) continue;
         if ((relMasks[r] & nextMask) === relMasks[r]) {
           // Completing a relator early is huge!
           score += 10_000 + Math.max(0, 100 - relators[r].length);
-        } else if ((relMasks[r] & (1 << g)) !== 0) {
+        } else if ((relMasks[r] & gBit) !== 0n) {
           // Appearing in short relators is also good
           score += Math.max(1, 50 - relators[r].length);
         }
@@ -522,7 +610,7 @@ function compileRelatorsForSearch(
       }
     }
     chosen[bestGen] = 1;
-    assignedMask |= 1 << bestGen;
+    assignedMask |= 1n << BigInt(bestGen);
     genOrder.push(bestGen);
   }
 
@@ -570,11 +658,13 @@ function generatesFullGroup(
   assigned: Uint8Array,
   rank: number,
   mul: Uint8Array,
+  elemOrder: Uint8Array,
   order: number,
   seenBuf: Uint8Array,
   queueBuf: Uint8Array
 ): boolean {
-  if (rank < 2) return false;
+  if (rank === 0) return order === 1;
+  if (rank === 1) return elemOrder[assigned[0]] === order;
   seenBuf.fill(0);
   seenBuf[0] = 1;
   queueBuf[0] = 0;
@@ -612,7 +702,7 @@ export function countHomomorphisms(
   }
 
   const { relatorsByDepth } = compileRelatorsForSearch(rank, flat.relators);
-  const { order, mul, inv, automorphisms } = group;
+  const { order, mul, inv, elemOrder, automorphisms } = group;
   const assigned = new Uint8Array(rank);
   const seenBuf = new Uint8Array(order);
   const queueBuf = new Uint8Array(order);
@@ -638,7 +728,15 @@ export function countHomomorphisms(
         if (isLast) {
           homCount += weight;
           if (
-            generatesFullGroup(assigned, rank, mul, order, seenBuf, queueBuf)
+            generatesFullGroup(
+              assigned,
+              rank,
+              mul,
+              elemOrder,
+              order,
+              seenBuf,
+              queueBuf
+            )
           ) {
             epiCount += weight;
           }
@@ -674,7 +772,15 @@ export function countHomomorphisms(
       if (isLast) {
         homCount += nextWeight;
         if (
-          generatesFullGroup(assigned, rank, mul, order, seenBuf, queueBuf)
+          generatesFullGroup(
+            assigned,
+            rank,
+            mul,
+            elemOrder,
+            order,
+            seenBuf,
+            queueBuf
+          )
         ) {
           epiCount += nextWeight;
         }

@@ -74,8 +74,10 @@ export function smithNormalFormWithTransform(
           bestVal = val;
           bestR = i;
           bestC = j;
+          if (bestVal === 1n) break;
         }
       }
+      if (bestVal === 1n) break;
     }
 
     if (bestR === -1) break;
@@ -100,8 +102,11 @@ export function smithNormalFormWithTransform(
       for (let i = row + 1; i < m; i++) {
         if (A[i][col] !== 0n) {
           const q = A[i][col] / pivot;
+          const rowA = A[row];
+          const curA = A[i];
           for (let j = col; j < n; j++) {
-            A[i][j] -= q * A[row][j];
+            const rv = rowA[j];
+            if (rv !== 0n) curA[j] -= q * rv;
           }
           if (A[i][col] !== 0n) {
             const tmp = A[row];
@@ -121,10 +126,12 @@ export function smithNormalFormWithTransform(
         if (A[row][j] !== 0n) {
           const q = A[row][j] / pivot;
           for (let i = row; i < m; i++) {
-            A[i][j] -= q * A[i][col];
+            const cVal = A[i][col];
+            if (cVal !== 0n) A[i][j] -= q * cVal;
           }
           for (let i = 0; i < n; i++) {
-            V[i][j] -= q * V[i][col];
+            const vVal = V[i][col];
+            if (vVal !== 0n) V[i][j] -= q * vVal;
           }
           if (A[row][j] !== 0n) {
             swapCols(col, j);
@@ -138,14 +145,16 @@ export function smithNormalFormWithTransform(
       }
       if (changed) continue;
 
-      outer: for (let i = row + 1; i < m; i++) {
-        for (let j = col + 1; j < n; j++) {
-          if (A[i][j] % pivot !== 0n) {
-            for (let k = col; k < n; k++) {
-              A[row][k] += A[i][k];
+      if (pivot > 1n) {
+        outer: for (let i = row + 1; i < m; i++) {
+          for (let j = col + 1; j < n; j++) {
+            if (A[i][j] % pivot !== 0n) {
+              for (let k = col; k < n; k++) {
+                A[row][k] += A[i][k];
+              }
+              changed = true;
+              break outer;
             }
-            changed = true;
-            break outer;
           }
         }
       }
@@ -185,8 +194,10 @@ export function smithNormalFormDiagonal(matrix: bigint[][]): bigint[] {
           bestVal = val;
           bestR = i;
           bestC = j;
+          if (bestVal === 1n) break;
         }
       }
+      if (bestVal === 1n) break;
     }
 
     if (bestR === -1) break;
@@ -215,8 +226,11 @@ export function smithNormalFormDiagonal(matrix: bigint[][]): bigint[] {
       for (let i = row + 1; i < m; i++) {
         if (A[i][col] !== 0n) {
           const q = A[i][col] / pivot;
+          const rowA = A[row];
+          const curA = A[i];
           for (let j = col; j < n; j++) {
-            A[i][j] -= q * A[row][j];
+            const rv = rowA[j];
+            if (rv !== 0n) curA[j] -= q * rv;
           }
           if (A[i][col] !== 0n) {
             const tmp = A[row];
@@ -236,7 +250,8 @@ export function smithNormalFormDiagonal(matrix: bigint[][]): bigint[] {
         if (A[row][j] !== 0n) {
           const q = A[row][j] / pivot;
           for (let i = row; i < m; i++) {
-            A[i][j] -= q * A[i][col];
+            const cVal = A[i][col];
+            if (cVal !== 0n) A[i][j] -= q * cVal;
           }
           if (A[row][j] !== 0n) {
             for (let i = 0; i < m; i++) {
@@ -254,14 +269,16 @@ export function smithNormalFormDiagonal(matrix: bigint[][]): bigint[] {
       }
       if (changed) continue;
 
-      outer: for (let i = row + 1; i < m; i++) {
-        for (let j = col + 1; j < n; j++) {
-          if (A[i][j] % pivot !== 0n) {
-            for (let k = col; k < n; k++) {
-              A[row][k] += A[i][k];
+      if (pivot > 1n) {
+        outer: for (let i = row + 1; i < m; i++) {
+          for (let j = col + 1; j < n; j++) {
+            if (A[i][j] % pivot !== 0n) {
+              for (let k = col; k < n; k++) {
+                A[row][k] += A[i][k];
+              }
+              changed = true;
+              break outer;
             }
-            changed = true;
-            break outer;
           }
         }
       }

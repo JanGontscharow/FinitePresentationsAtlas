@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { autoProveIsomorphism } from '../src/math/autoProver';
 import { flattenCanonicalPresentation } from '../src/math/canonicalId';
@@ -13,6 +13,7 @@ import { parseGeneratorMap, parsePresentation } from '../src/math/parser';
 import {
   serializeCertificate,
   type ConnectionsFileSchema,
+  type SerializedEdge,
 } from '../src/storage/staticJsonStore';
 
 /**
@@ -226,15 +227,40 @@ const starterInvariants: Record<string, InvariantRecord[]> = {
   ],
 };
 
+const connectionsPath = resolve(process.cwd(), 'public/data/connections.json');
+const resetEdges = process.argv.includes('--reset-edges');
+const seedIdSet = new Set(verifiedEdges.map((e) => e.id));
+let preservedEdges: SerializedEdge[] = [];
+
+if (!resetEdges && existsSync(connectionsPath)) {
+  try {
+    const existing = JSON.parse(
+      readFileSync(connectionsPath, 'utf8')
+    ) as ConnectionsFileSchema;
+    preservedEdges = (existing.edges ?? []).filter((e) => !seedIdSet.has(e.id));
+  } catch {
+    preservedEdges = [];
+  }
+}
+
+const allSerializedEdges = [
+  ...verifiedEdges.map(serializeCertificate),
+  ...preservedEdges,
+];
+
 const connections: ConnectionsFileSchema = {
   schemaVersion: 1,
-  edges: verifiedEdges.map(serializeCertificate),
+  edges: allSerializedEdges,
   invariants: starterInvariants,
 };
 
 writeFileSync(
-  resolve(process.cwd(), 'public/data/connections.json'),
-  JSON.stringify(connections, null, 2),
+  connectionsPath,
+  preservedEdges.length > 0
+    ? JSON.stringify(connections)
+    : JSON.stringify(connections, null, 2),
   'utf8'
 );
-console.log(`Wrote public/data/connections.json with ${verifiedEdges.length} verified edges.`);
+console.log(
+  `Wrote public/data/connections.json with ${allSerializedEdges.length} verified edges (${verifiedEdges.length} starter + ${preservedEdges.length} preserved).`
+);

@@ -107,15 +107,15 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
   it('computes lower and upper bounds for infinite groups up to isomorphism', async () => {
     // 1_aa (rank 1 cyclic Z/2Z -> provably finite class, Ab = Z/2Z)
     // 2_abAB (Z^2 -> provably infinite class, Ab = Z^2)
-    // 2_aabb (Z x Z/2Z -> provably infinite class, Ab = Z x Z/2Z)
-    // 2_abab (also Ab = Z x Z/2Z -> provably infinite class, NOT proven non-isomorphic to 2_aabb!)
+    // 2_abaBAB (B_3 -> provably infinite class, Ab = Z)
+    // 2_aaabb (also B_3 -> provably infinite class, isomorphic to 2_abaBAB so indistinguishable by any invariant!)
     // 2_abab_aa_bb (marked finite in store, Ab = Z/2Z x Z/2Z -> distinct finite class from 1_aa)
     // 2_abaB_aaa_bbb (unknown finiteness without stored proof)
     const items = [
       decodeCanonicalId('1_aa'),
       decodeCanonicalId('2_abAB'),
-      decodeCanonicalId('2_aabb'),
-      decodeCanonicalId('2_abab'),
+      decodeCanonicalId('2_abaBAB'),
+      decodeCanonicalId('2_aaabb'),
       decodeCanonicalId('2_abab_aa_bb'),
       decodeCanonicalId('2_abaB_aaa_bbb'),
     ];
@@ -132,11 +132,11 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
 
     const stats = await computeSampleStatistics(items, store, 1);
     expect(stats.sampleSize).toBe(6);
-    expect(stats.knownInfiniteClassCount).toBe(3); // 2_abAB, 2_aabb, 2_abab
+    expect(stats.knownInfiniteClassCount).toBe(3); // 2_abAB, 2_abaBAB, 2_aaabb
     expect(stats.knownFiniteClassCount).toBe(2); // 1_aa, 2_abab_aa_bb
     expect(stats.unknownFinitenessClassCount).toBe(1); // 2_abaB_aaa_bbb
 
-    // Up to isomorphism: 2_aabb and 2_abab share abelianization Z x Z/2Z, so only 2 are provably distinct infinite!
+    // Up to isomorphism: 2_abaBAB and 2_aaabb are unlinked presentations of B_3, so only 2 are provably distinct infinite!
     expect(stats.infiniteGroupCountMin).toBe(2);
     expect(stats.infiniteGroupCountMax).toBe(4); // 3 known infinite + 1 unknown
     expect(stats.finiteGroupCountMin).toBe(2); // Z/2Z vs Z/2Z x Z/2Z
