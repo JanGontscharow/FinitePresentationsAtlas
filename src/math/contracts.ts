@@ -18,8 +18,8 @@ export interface PartitionSpec {
   partition: number[];
 }
 
-export interface CanonicalComponent {
-  /** URL-safe canonical component ID, e.g. "1" (Z) or "2_aabb_aa". */
+export interface StandardComponent {
+  /** URL-safe standard component ID, e.g. "1" (Z) or "2_aabb_aa". */
   id: string;
   /** Number of generators in this connected component (r >= 1). */
   rank: number;
@@ -27,21 +27,21 @@ export interface CanonicalComponent {
   totalLength: number;
   /** Descending (relatorLength, multiplicity) pairs. */
   partition: [number, number][];
-  /** Canonical relators over generators 1..rank. */
+  /** Standard relators over generators 1..rank. */
   relators: SignedWord[];
 }
 
-export interface CanonicalPresentation {
+export interface StandardPresentation {
   /**
-   * Deterministic URL-safe canonical ID:
+   * Deterministic URL-safe standard ID:
    * - "0" for the trivial group
    * - "<compId>" for a single connected component (e.g. "2_abAB" or "1")
-   * - "<c1>~<c2>..." for a free product of sorted canonical components
+   * - "<c1>~<c2>..." for a free product of sorted standard components
    */
   id: string;
   isTrivial: boolean;
   isConnected: boolean;
-  components: CanonicalComponent[];
+  components: StandardComponent[];
   /** Total number of generators across all components. */
   rank: number;
   /** Total relator length across all components. */
@@ -59,18 +59,18 @@ export interface EliminatedAbbreviation {
   replacement: SignedWord;
 }
 
-export interface NormalizationResult {
-  canonical: CanonicalPresentation;
+export interface StandardizationResult {
+  standard: StandardPresentation;
   /**
    * Explicit generator map from the user's input generators to the flattened
-   * canonical presentation's generators (1..canonical.rank).
+   * standard presentation's generators (1..standard.rank).
    */
-  toCanonical: GeneratorMap;
+  toStandard: GeneratorMap;
   /**
-   * Explicit generator map from the flattened canonical presentation's generators
-   * (1..canonical.rank) back to the user's input generators.
+   * Explicit generator map from the flattened standard presentation's generators
+   * (1..standard.rank) back to the user's input generators.
    */
-  fromCanonical: GeneratorMap;
+  fromStandard: GeneratorMap;
   eliminatedAbbreviations: EliminatedAbbreviation[];
 }
 
@@ -145,7 +145,7 @@ export interface InvariantRecord {
 }
 
 export interface EnumerateResult {
-  items: CanonicalPresentation[];
+  items: StandardPresentation[];
   hasMore: boolean;
   estimatedUpperBound: number;
   blockedByGuardrail: boolean;
@@ -161,7 +161,7 @@ export interface VerifyOptions {
  * The 4 strict modular contracts separating UI from mathematical implementations.
  */
 export interface AtlasMathEngine {
-  normalize(presentation: RawPresentation): NormalizationResult;
+  standardize(presentation: RawPresentation): StandardizationResult;
 
   enumerate(
     spec: PartitionSpec,
@@ -170,8 +170,8 @@ export interface AtlasMathEngine {
   ): Promise<EnumerateResult>;
 
   verifyIsomorphism(
-    source: CanonicalPresentation,
-    target: CanonicalPresentation,
+    source: StandardPresentation,
+    target: StandardPresentation,
     phi: GeneratorMap,
     psi: GeneratorMap,
     witnesses?: IsomorphismWitnessBundle,
@@ -179,6 +179,6 @@ export interface AtlasMathEngine {
   ): Promise<VerificationResult>;
 
   computeInvariants(
-    presentation: CanonicalPresentation
+    presentation: StandardPresentation
   ): Promise<InvariantRecord[]>;
 }

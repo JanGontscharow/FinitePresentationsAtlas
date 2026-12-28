@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { letterToString, wordToDisplay } from '../math/alphabet';
-import type { NormalizationResult } from '../math/contracts';
+import type { StandardizationResult } from '../math/contracts';
 import { getMathEngine } from '../math/engine';
 import { parsePresentation } from '../math/parser';
 import { useWorkbench } from '../state/workbenchContext';
@@ -20,31 +20,31 @@ interface PresentationInputProps {
   initialValue?: string;
   buttonText?: string;
   showExamples?: boolean;
-  onNormalized: (result: NormalizationResult, rawInput: string) => void;
+  onStandardized: (result: StandardizationResult, rawInput: string) => void;
 }
 
 export function PresentationInput({
   label = 'Presentation',
   initialValue = '',
-  buttonText = 'Normalize',
+  buttonText = 'Standardize',
   showExamples = true,
-  onNormalized,
+  onStandardized,
 }: PresentationInputProps) {
   const { wordStyle } = useWorkbench();
   const [text, setText] = useState(initialValue);
   const [focused, setFocused] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastResult, setLastResult] = useState<NormalizationResult | null>(null);
+  const [lastResult, setLastResult] = useState<StandardizationResult | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
-  const runNormalize = (raw: string) => {
+  const runStandardize = (raw: string) => {
     setError(null);
     try {
       const parsed = parsePresentation(raw);
-      const res = getMathEngine().normalize(parsed);
+      const res = getMathEngine().standardize(parsed);
       setLastResult(res);
       setFocused(false);
-      onNormalized(res, raw);
+      onStandardized(res, raw);
     } catch (err) {
       setLastResult(null);
       setError(err instanceof Error ? err.message : String(err));
@@ -53,7 +53,7 @@ export function PresentationInput({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    runNormalize(text);
+    runStandardize(text);
   };
 
   const filteredExamples =
@@ -114,7 +114,7 @@ export function PresentationInput({
                 onMouseDown={(e) => {
                   e.preventDefault();
                   setText(ex.value);
-                  runNormalize(ex.value);
+                  runStandardize(ex.value);
                 }}
               >
                 <strong>{ex.label}</strong>: {ex.value}

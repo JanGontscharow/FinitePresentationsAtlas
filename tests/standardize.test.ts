@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodeCanonicalId,
-  flattenCanonicalPresentation,
-} from '../src/math/canonicalId';
+  decodeStandardId,
+  flattenStandardPresentation,
+} from '../src/math/standardId';
 import {
   applySignedPermutation,
   concatWords,
@@ -12,10 +12,10 @@ import {
   substituteWord,
 } from '../src/math/freeGroup';
 import {
-  normalizeComponentBranchAndBound,
-  normalizeComponentBruteForce,
-  normalizePresentation,
-} from '../src/math/normalize';
+  standardizeComponentBranchAndBound,
+  standardizeComponentBruteForce,
+  standardizePresentation,
+} from '../src/math/standardize';
 import { parsePresentation } from '../src/math/parser';
 
 function mulberry32(seed: number): () => number {
@@ -38,35 +38,35 @@ function randomSignedPerm(rank: number, rng: () => number): number[] {
   return arr.map((g) => (rng() < 0.5 ? g : -g));
 }
 
-describe('Presentation Normalization & Canonical IDs', () => {
+describe('Presentation Standardization & Standard IDs', () => {
   it('handles trivial group, free groups, and free-product decomposition', () => {
-    const trivial = normalizePresentation(parsePresentation('a, b | a, b'));
-    expect(trivial.canonical.id).toBe('0');
-    expect(trivial.canonical.isTrivial).toBe(true);
-    expect(decodeCanonicalId('0')).toEqual(trivial.canonical);
+    const trivial = standardizePresentation(parsePresentation('a, b | a, b'));
+    expect(trivial.standard.id).toBe('0');
+    expect(trivial.standard.isTrivial).toBe(true);
+    expect(decodeStandardId('0')).toEqual(trivial.standard);
 
-    const free2 = normalizePresentation(parsePresentation('x, y |'));
-    expect(free2.canonical.id).toBe('1~1');
-    expect(free2.canonical.rank).toBe(2);
-    expect(decodeCanonicalId('1~1')).toEqual(free2.canonical);
+    const free2 = standardizePresentation(parsePresentation('x, y |'));
+    expect(free2.standard.id).toBe('1~1');
+    expect(free2.standard.rank).toBe(2);
+    expect(decodeStandardId('1~1')).toEqual(free2.standard);
 
-    const split = normalizePresentation(parsePresentation('a, b, c | a^2, b^3'));
-    expect(split.canonical.id).toBe('1~1_aa~1_aaa');
-    expect(decodeCanonicalId('1~1_aa~1_aaa')).toEqual(split.canonical);
+    const split = standardizePresentation(parsePresentation('a, b, c | a^2, b^3'));
+    expect(split.standard.id).toBe('1~1_aa~1_aaa');
+    expect(decodeStandardId('1~1_aa~1_aaa')).toEqual(split.standard);
   });
 
   it('fixes the Julia simplify_presentation relabeling-invariance bug (P1 vs P2)', () => {
-    const p1 = normalizePresentation(parsePresentation('a, b, c | abc, b^2c^3'));
-    const p2 = normalizePresentation(parsePresentation('a, b, c | cba, b^2a^3'));
-    const p3 = normalizePresentation(parsePresentation('a, b, c | b^2a^3, a^-1b^-1c^-1'));
+    const p1 = standardizePresentation(parsePresentation('a, b, c | abc, b^2c^3'));
+    const p2 = standardizePresentation(parsePresentation('a, b, c | cba, b^2a^3'));
+    const p3 = standardizePresentation(parsePresentation('a, b, c | b^2a^3, a^-1b^-1c^-1'));
 
-    expect(p1.canonical.id).toBe(p2.canonical.id);
-    expect(p1.canonical.id).toBe(p3.canonical.id);
-    expect(p1.canonical.totalLength).toBe(5);
-    expect(p1.canonical.rank).toBe(2);
+    expect(p1.standard.id).toBe(p2.standard.id);
+    expect(p1.standard.id).toBe(p3.standard.id);
+    expect(p1.standard.totalLength).toBe(5);
+    expect(p1.standard.rank).toBe(2);
   });
 
-  it('agrees 100% between brute-force B_r and branch-and-bound normalizer on random presentations (r=2..5)', () => {
+  it('agrees 100% between brute-force B_r and branch-and-bound standardizer on random presentations (r=2..5)', () => {
     const rng = mulberry32(20261227);
     for (let rank = 2; rank <= 5; rank++) {
       const trials = rank <= 4 ? 120 : 40;
@@ -85,8 +85,8 @@ describe('Presentation Normalization & Canonical IDs', () => {
         }
         if (rels.length === 0) continue;
 
-        const bf = normalizeComponentBruteForce(rank, rels);
-        const bnb = normalizeComponentBranchAndBound(rank, rels);
+        const bf = standardizeComponentBruteForce(rank, rels);
+        const bnb = standardizeComponentBranchAndBound(rank, rels);
         expect(bnb.component).toEqual(bf.component);
       }
     }
@@ -104,12 +104,12 @@ describe('Presentation Normalization & Canonical IDs', () => {
 
     for (const s of samples) {
       const base = parsePresentation(s);
-      const canonBase = normalizePresentation(base);
+      const stdBase = standardizePresentation(base);
       // Idempotence
-      const again = normalizePresentation(
-        flattenCanonicalPresentation(canonBase.canonical)
+      const again = standardizePresentation(
+        flattenStandardPresentation(stdBase.standard)
       );
-      expect(again.canonical.id).toBe(canonBase.canonical.id);
+      expect(again.standard.id).toBe(stdBase.standard.id);
 
       // 25 random syntactic symmetries per sample
       for (let trial = 0; trial < 25; trial++) {
@@ -128,17 +128,17 @@ describe('Presentation Normalization & Canonical IDs', () => {
           const j = Math.floor(rng() * (i + 1));
           [transformed[i], transformed[j]] = [transformed[j], transformed[i]];
         }
-        const res = normalizePresentation({
+        const res = standardizePresentation({
           generators: base.generators,
           relators: transformed,
         });
-        expect(res.canonical.id).toBe(canonBase.canonical.id);
+        expect(res.standard.id).toBe(stdBase.standard.id);
 
-        // Verify returned toCanonical / fromCanonical maps are mutually inverse on active gens
-        const flatCanon = flattenCanonicalPresentation(res.canonical);
-        for (const cg of flatCanon.generators) {
+        // Verify returned toStandard / fromStandard maps are mutually inverse on active gens
+        const flatStd = flattenStandardPresentation(res.standard);
+        for (const cg of flatStd.generators) {
           const roundTrip = freelyReduce(
-            substituteWord(res.fromCanonical[cg], res.toCanonical)
+            substituteWord(res.fromStandard[cg], res.toStandard)
           );
           expect(roundTrip).toEqual([cg]);
         }
@@ -146,15 +146,15 @@ describe('Presentation Normalization & Canonical IDs', () => {
     }
   });
 
-  it('normalizes rank-8 connected presentation fast (< 50 ms)', () => {
+  it('standardizes rank-8 connected presentation fast (< 50 ms)', () => {
     const start = performance.now();
-    const res = normalizePresentation(
+    const res = standardizePresentation(
       parsePresentation(
         'a, b, c, d, e, f, g, h | abAB, bcBC, cdCD, deDE, efEF, fgFG, ghGH, h^3'
       )
     );
     const elapsed = performance.now() - start;
-    expect(res.canonical.rank).toBe(8);
+    expect(res.standard.rank).toBe(8);
     expect(elapsed).toBeLessThan(200);
   });
 });

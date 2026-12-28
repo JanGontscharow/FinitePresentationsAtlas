@@ -1,5 +1,5 @@
 import { letterToString, stringToLetter, wordToAscii } from '../math/alphabet';
-import { decodeCanonicalId } from '../math/canonicalId';
+import { decodeStandardId } from '../math/standardId';
 import type {
   ConjugateProductWitness,
   GeneratorMap,
@@ -138,8 +138,8 @@ export function deserializeCertificate(raw: SerializedEdge): IsomorphismCertific
   };
 }
 
-function compareCanonicalIdSimplicity(a: string, b: string): number {
-  return comparePresentationSimplicity(decodeCanonicalId(a), decodeCanonicalId(b));
+function compareStandardIdSimplicity(a: string, b: string): number {
+  return comparePresentationSimplicity(decodeStandardId(a), decodeStandardId(b));
 }
 
 function getBaseUrl(): string {
@@ -187,8 +187,8 @@ export class StaticJsonGraphStore implements GraphStore {
     for (const rawEdge of data.edges ?? []) {
       const cert = deserializeCertificate(rawEdge);
       // Enforce soundness invariant even when loading static JSON
-      const src = decodeCanonicalId(cert.sourceId);
-      const tgt = decodeCanonicalId(cert.targetId);
+      const src = decodeStandardId(cert.sourceId);
+      const tgt = decodeStandardId(cert.targetId);
       const check = verifyIsomorphismCertificate(
         src,
         tgt,
@@ -212,8 +212,8 @@ export class StaticJsonGraphStore implements GraphStore {
       const verified: IsomorphismCertificate[] = [];
       for (const item of parsed) {
         const cert = deserializeCertificate(item);
-        const src = decodeCanonicalId(cert.sourceId);
-        const tgt = decodeCanonicalId(cert.targetId);
+        const src = decodeStandardId(cert.sourceId);
+        const tgt = decodeStandardId(cert.targetId);
         if (
           verifyIsomorphismCertificate(src, tgt, cert.phi, cert.psi, cert.witnesses)
             .valid
@@ -250,7 +250,7 @@ export class StaticJsonGraphStore implements GraphStore {
     }
     const comps = this.uf.getComponents();
     for (const [root, members] of comps.entries()) {
-      this.componentsByRoot.set(root, members.slice().sort(compareCanonicalIdSimplicity));
+      this.componentsByRoot.set(root, members.slice().sort(compareStandardIdSimplicity));
     }
     for (const edge of allEdges) {
       const root = this.uf.find(edge.sourceId);
@@ -312,9 +312,9 @@ export class StaticJsonGraphStore implements GraphStore {
       }
     };
 
-    // Compute decidable invariants on the canonical simplest representative (minimum rank,
+    // Compute decidable invariants on the simplest standard representative (minimum rank,
     // which yields the richest set of rank-gated invariants and avoids O(|component|) work).
-    for (const rec of computeDecidableInvariants(decodeCanonicalId(memberIds[0]))) {
+    for (const rec of computeDecidableInvariants(decodeStandardId(memberIds[0]))) {
       mergeRecord(rec);
     }
 
@@ -332,28 +332,28 @@ export class StaticJsonGraphStore implements GraphStore {
     return result;
   }
 
-  async getComponent(canonicalId: string): Promise<ComponentView> {
+  async getComponent(standardId: string): Promise<ComponentView> {
     await this.load();
-    const root = this.uf.find(canonicalId);
+    const root = this.uf.find(standardId);
     const cachedMembers = this.componentsByRoot.get(root);
-    const memberIds = cachedMembers ?? [canonicalId];
+    const memberIds = cachedMembers ?? [standardId];
     const componentEdges = this.edgesByRoot.get(root) ?? [];
     const directEdges = componentEdges.filter(
-      (e) => e.sourceId === canonicalId || e.targetId === canonicalId
+      (e) => e.sourceId === standardId || e.targetId === standardId
     );
     const composedMaps =
       componentEdges.length === 0
         ? new Map()
         : composeComponentMaps(
-            canonicalId,
+            standardId,
             componentEdges,
-            (id) => decodeCanonicalId(id).rank
+            (id) => decodeStandardId(id).rank
           );
     const invariants = this.collectComponentInvariants(memberIds);
 
     return {
       componentId: memberIds[0],
-      canonicalRepresentativeId: memberIds[0],
+      standardRepresentativeId: memberIds[0],
       memberIds,
       directEdges,
       composedMaps,
@@ -368,8 +368,8 @@ export class StaticJsonGraphStore implements GraphStore {
     await this.load();
 
     // 1) Mandatory deterministic certificate verification
-    const source = decodeCanonicalId(certificate.sourceId);
-    const target = decodeCanonicalId(certificate.targetId);
+    const source = decodeStandardId(certificate.sourceId);
+    const target = decodeStandardId(certificate.targetId);
     const verification = verifyIsomorphismCertificate(
       source,
       target,
@@ -472,7 +472,7 @@ export class StaticJsonGraphStore implements GraphStore {
 
       const members =
         this.componentsByRoot.get(root) ??
-        (comps.get(root) ?? [id]).slice().sort(compareCanonicalIdSimplicity);
+        (comps.get(root) ?? [id]).slice().sort(compareStandardIdSimplicity);
       const invs = this.collectComponentInvariants(members);
       if (invs.some((r) => r.property === property && r.status === status)) {
         for (const m of members) matching.add(m);

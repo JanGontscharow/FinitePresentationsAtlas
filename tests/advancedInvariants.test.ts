@@ -3,10 +3,10 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { computeAlexanderPolynomials } from '../src/math/alexander';
 import {
-  buildCanonicalPresentation,
-  decodeCanonicalId,
-  flattenCanonicalPresentation,
-} from '../src/math/canonicalId';
+  buildStandardPresentation,
+  decodeStandardId,
+  flattenStandardPresentation,
+} from '../src/math/standardId';
 import { generateGlobalEnumeration } from '../src/math/enumerate';
 import {
   countHomomorphisms,
@@ -23,7 +23,7 @@ import {
   computeLcsFactor2,
   isPrimitiveInF2,
 } from '../src/math/nilpotentQuotient';
-import { normalizePresentation } from '../src/math/normalize';
+import { standardizePresentation } from '../src/math/standardize';
 import { parsePresentation } from '../src/math/parser';
 import { computeSampleStatistics } from '../src/math/statistics';
 import {
@@ -38,7 +38,7 @@ import {
 } from '../src/storage/staticJsonStore';
 
 function norm(expr: string) {
-  return normalizePresentation(parsePresentation(expr)).canonical;
+  return standardizePresentation(parsePresentation(expr)).standard;
 }
 
 /**
@@ -50,7 +50,7 @@ function bruteForceHomCount(
   group: FiniteGroup
 ): { homCount: number; epiCount: number } {
   const cp = norm(expr);
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const r = flat.generators.length;
   const { order, mul, inv } = group;
   const assigned = new Uint8Array(r);
@@ -187,7 +187,7 @@ describe('Reference Finite Groups & Homomorphism Counts', () => {
 
   it('breaks the perfect-group blind spot (distinguishes A_5 from trivial group)', () => {
     const a5 = norm('a, b | a^2, b^3, (ab)^5');
-    const triv = decodeCanonicalId('0');
+    const triv = decodeStandardId('0');
 
     const invA5 = computeDecidableInvariants(a5);
     const invTriv = computeDecidableInvariants(triv);
@@ -216,8 +216,8 @@ describe('Reference Finite Groups & Homomorphism Counts', () => {
     const psl = getReferenceFiniteGroup('PSL2_7');
     const tri237 = norm('a, b | a^2, b^3, (ab)^7');
     const a5 = norm('a, b | a^2, b^3, (ab)^5');
-    const f2 = decodeCanonicalId('1~1');
-    const triv = decodeCanonicalId('0');
+    const f2 = decodeStandardId('1~1');
+    const triv = decodeStandardId('0');
 
     expect(countHomomorphisms(tri237, psl)).toMatchObject({
       homCount: 337,
@@ -279,9 +279,9 @@ describe('Reference Finite Groups & Homomorphism Counts', () => {
 
 describe('Lower Central Series (γ₂/γ₃) & Lower Exponent-p Central Series (p=2,3,5)', () => {
   it('computes exact γ₂(G)/γ₃(G) across classic nilpotent, metabelian, and free groups', () => {
-    expect(computeLcsFactor2(decodeCanonicalId('0'))?.formatted).toBe('0');
-    expect(computeLcsFactor2(decodeCanonicalId('1'))?.formatted).toBe('0');
-    expect(computeLcsFactor2(decodeCanonicalId('1~1'))?.formatted).toBe('Z');
+    expect(computeLcsFactor2(decodeStandardId('0'))?.formatted).toBe('0');
+    expect(computeLcsFactor2(decodeStandardId('1'))?.formatted).toBe('0');
+    expect(computeLcsFactor2(decodeStandardId('1~1'))?.formatted).toBe('Z');
     expect(computeLcsFactor2(norm('a, b, c |'))?.formatted).toBe('Z^3');
     expect(computeLcsFactor2(norm('a, b | abAB'))?.formatted).toBe('0');
     expect(
@@ -319,13 +319,13 @@ describe('Lower Central Series (γ₂/γ₃) & Lower Exponent-p Central Series (
   });
 
   it('computes exact lower exponent-p central series (p=2,3,5) and distinguishes beyond Ab + γ₂/γ₃', () => {
-    expect(computeExponentPCentralSeries(decodeCanonicalId('0'))?.formatted).toBe(
+    expect(computeExponentPCentralSeries(decodeStandardId('0'))?.formatted).toBe(
       'p=2:(0,0); p=3:(0,0); p=5:(0,0)'
     );
-    expect(computeExponentPCentralSeries(decodeCanonicalId('1'))?.formatted).toBe(
+    expect(computeExponentPCentralSeries(decodeStandardId('1'))?.formatted).toBe(
       'p=2:(1,1); p=3:(1,1); p=5:(1,1)'
     );
-    expect(computeExponentPCentralSeries(decodeCanonicalId('1~1'))?.formatted).toBe(
+    expect(computeExponentPCentralSeries(decodeStandardId('1~1'))?.formatted).toBe(
       'p=2:(2,3); p=3:(2,3); p=5:(2,3)'
     );
     expect(computeExponentPCentralSeries(norm('a, b | abAB'))?.formatted).toBe(
@@ -363,14 +363,14 @@ describe('Lower Central Series (γ₂/γ₃) & Lower Exponent-p Central Series (
   });
 
   it('respects high-rank guardrails and rejects non-prime moduli cleanly', () => {
-    const highRank = decodeCanonicalId(
+    const highRank = decodeStandardId(
       Array.from({ length: 21 }, () => '1').join('~')
     );
     expect(computeLcsFactor2(highRank)).toBeNull();
     expect(computeExponentPCentralSeriesForPrime(highRank, 2)).toBeNull();
     expect(computeExponentPCentralSeries(highRank)).toBeNull();
 
-    const z = decodeCanonicalId('1');
+    const z = decodeStandardId('1');
     expect(() => computeExponentPCentralSeriesForPrime(z, 1)).toThrow(RangeError);
     expect(() => computeExponentPCentralSeriesForPrime(z, 4)).toThrow(RangeError);
     expect(() => computeExponentPCentralSeriesForPrime(z, -2)).toThrow(RangeError);
@@ -380,7 +380,7 @@ describe('Lower Central Series (γ₂/γ₃) & Lower Exponent-p Central Series (
     // Direct BFS normal-closure oracle inside the finite group E = F / P_2(F)
     const oracleP2 = (expr: string, p: number): [number, number] => {
       const cp = norm(expr);
-      const flat = flattenCanonicalPresentation(cp);
+      const flat = flattenStandardPresentation(cp);
       const r = flat.generators.length;
       const numPairs = (r * (r - 1)) / 2;
       const p2 = p * p;
@@ -525,8 +525,8 @@ describe('Lower Central Series (γ₂/γ₃) & Lower Exponent-p Central Series (
 
     // Baumslag-Gersten group 2_aabaBAbAB has G^ab = Z, Delta(t) = 1, all finite quotients cyclic,
     // yet Whitehead primitivity proves it is NON-ABELIAN and thus non-isomorphic to Z!
-    const z = decodeCanonicalId('1');
-    const bg = decodeCanonicalId('2_aabaBAbAB');
+    const z = decodeStandardId('1');
+    const bg = decodeStandardId('2_aabaBAbAB');
     const invZ = computeDecidableInvariants(z);
     const invBg = computeDecidableInvariants(bg);
 
@@ -552,7 +552,7 @@ describe('Lower Central Series (γ₂/γ₃) & Lower Exponent-p Central Series (
 describe('Alexander Polynomials (Fox Calculus)', () => {
   it('computes exact canonical Alexander polynomials for knots, BS(m,n), and surfaces', () => {
     // Z
-    expect(computeAlexanderPolynomials(decodeCanonicalId('1'))?.formatted).toBe('1');
+    expect(computeAlexanderPolynomials(decodeStandardId('1'))?.formatted).toBe('1');
     // Trefoil / B_3 in both presentations
     expect(computeAlexanderPolynomials(norm('a, b | aba = bab'))?.formatted).toBe(
       't^2 - t + 1'
@@ -584,16 +584,16 @@ describe('Alexander Polynomials (Fox Calculus)', () => {
     ).toBe(true);
 
     // Klein bottle vs Z * C_2 (both Ab = Z x Z/2Z!)
-    expect(computeAlexanderPolynomials(decodeCanonicalId('2_aabb'))?.formatted).toBe(
+    expect(computeAlexanderPolynomials(decodeStandardId('2_aabb'))?.formatted).toBe(
       't + 1'
     );
-    expect(computeAlexanderPolynomials(decodeCanonicalId('2_abab'))?.formatted).toBe(
+    expect(computeAlexanderPolynomials(decodeStandardId('2_abab'))?.formatted).toBe(
       '2'
     );
 
     // Returns null when b_1 != 1
-    expect(computeAlexanderPolynomials(decodeCanonicalId('2_abAB'))).toBeNull();
-    expect(computeAlexanderPolynomials(decodeCanonicalId('1_aa'))).toBeNull();
+    expect(computeAlexanderPolynomials(decodeStandardId('2_abAB'))).toBeNull();
+    expect(computeAlexanderPolynomials(decodeStandardId('1_aa'))).toBeNull();
 
     // Multi-polynomial (Delta_1, Delta_2): simultaneous t <-> t^-1 & rank independence
     const multi1 = norm('a, b, c | a b A B^2, a c A C^2');
@@ -655,7 +655,7 @@ describe('Low-Index Subgroup Abelianizations & Metabelian Quotients', () => {
   });
 
   it('classifies rank-1 presentations completely (Z, finite cyclic, and rank-1 trivial)', () => {
-    const invZ = computeDecidableInvariants(decodeCanonicalId('1'));
+    const invZ = computeDecidableInvariants(decodeStandardId('1'));
     expect(invZ.find((r) => r.property === 'abelian')?.status).toBe('ProvenTrue');
     expect(invZ.find((r) => r.property === 'nilpotent')?.status).toBe('ProvenTrue');
     expect(invZ.find((r) => r.property === 'solvable')?.status).toBe('ProvenTrue');
@@ -667,7 +667,7 @@ describe('Low-Index Subgroup Abelianizations & Metabelian Quotients', () => {
     expect(invTriv1.find((r) => r.property === 'has_finite_index_subgroup')?.status).toBe('ProvenFalse');
     expect(invTriv1.find((r) => r.property === 'finite_exponent')?.status).toBe('ProvenTrue');
 
-    const invC2 = computeDecidableInvariants(decodeCanonicalId('1_aa'));
+    const invC2 = computeDecidableInvariants(decodeStandardId('1_aa'));
     expect(invC2.find((r) => r.property === 'finite')?.value).toBe('2');
     expect(invC2.find((r) => r.property === 'finite_exponent')?.status).toBe('ProvenTrue');
   });
@@ -709,8 +709,8 @@ describe('Soundness & First-1000 Efficiency Uncertainty Goal', () => {
 
     for (const raw of data.edges) {
       const cert = deserializeCertificate(raw);
-      const srcInv = computeDecidableInvariants(decodeCanonicalId(cert.sourceId));
-      const tgtInv = computeDecidableInvariants(decodeCanonicalId(cert.targetId));
+      const srcInv = computeDecidableInvariants(decodeStandardId(cert.sourceId));
+      const tgtInv = computeDecidableInvariants(decodeStandardId(cert.targetId));
       const conflicts = detectInvariantConflicts(srcInv, tgtInv);
       expect(
         conflicts,
@@ -730,7 +730,7 @@ describe('Soundness & First-1000 Efficiency Uncertainty Goal', () => {
 
     const items = [];
     for (const comp of generateGlobalEnumeration(2)) {
-      items.push(buildCanonicalPresentation([comp]));
+      items.push(buildStandardPresentation([comp]));
       if (items.length >= 1000) break;
     }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCanonicalId } from '../src/math/canonicalId';
+import { decodeStandardId } from '../src/math/standardId';
 import type { IsomorphismCertificate, IsomorphismWitnessBundle } from '../src/math/contracts';
 import { parseGeneratorMap } from '../src/math/parser';
 import {
@@ -9,7 +9,7 @@ import {
 
 describe('Deterministic Conjugate-Product Verifier & Map Composition', () => {
   it('verifies a valid change-of-basis automorphism on Z^2', () => {
-    const z2 = decodeCanonicalId('2_abAB');
+    const z2 = decodeStandardId('2_abAB');
     // phi: a -> ab, b -> b; psi: a -> aB, b -> b
     const phi = parseGeneratorMap('a -> ab, b -> b');
     const psi = parseGeneratorMap('a -> aB, b -> b');
@@ -30,7 +30,7 @@ describe('Deterministic Conjugate-Product Verifier & Map Composition', () => {
   });
 
   it('rejects tampered sign, wrong conjugator, non-inverse maps, and unkilled relators', () => {
-    const z2 = decodeCanonicalId('2_abAB');
+    const z2 = decodeStandardId('2_abAB');
     const phi = parseGeneratorMap('a -> ab, b -> b');
     const psi = parseGeneratorMap('a -> aB, b -> b');
 

@@ -1,11 +1,11 @@
 import { autoProveIsomorphism } from '../math/autoProver';
-import { buildCanonicalPresentation } from '../math/canonicalId';
+import { buildStandardPresentation } from '../math/standardId';
 import type {
-  CanonicalComponent,
-  CanonicalPresentation,
   EnumerateResult,
   GeneratorMap,
   PartitionSpec,
+  StandardComponent,
+  StandardPresentation,
   VerificationResult,
   VerifyOptions,
 } from '../math/contracts';
@@ -36,12 +36,12 @@ export interface BrowseFilterSpec {
   mode: BrowseFilterMode;
   /** Used when mode === 'abelianization_match' (case-insensitive substring or exact match). */
   abelianizationQuery?: string;
-  /** Set of canonical IDs matching known-graph filters (passed from GraphStore). */
+  /** Set of standard IDs matching known-graph filters (passed from GraphStore). */
   knownMatchIds?: string[];
 }
 
 export interface FilteredChunkResult {
-  items: Array<{ presentation: CanonicalPresentation; index: number; abelianization: string }>;
+  items: Array<{ presentation: StandardPresentation; index: number; abelianization: string }>;
   nextCursorIndex: number;
   scannedCount: number;
   hasMore: boolean;
@@ -57,7 +57,7 @@ export type SampleRangeScope =
   | 'partition';
 
 export interface RangeSampleResult {
-  items: CanonicalPresentation[];
+  items: StandardPresentation[];
   hasMore: boolean;
   elapsedMs: number;
   blockedByGuardrail: boolean;
@@ -101,9 +101,15 @@ export type WorkerRequest =
     }
   | {
       id: number;
+      type: 'countBucket';
+      spec: PartitionSpec;
+      maxCount?: number;
+    }
+  | {
+      id: number;
       type: 'autoProve';
-      source: CanonicalPresentation;
-      target: CanonicalPresentation;
+      source: StandardPresentation;
+      target: StandardPresentation;
       phi: GeneratorMap;
       psi: GeneratorMap;
       options?: VerifyOptions;
@@ -112,15 +118,24 @@ export type WorkerRequest =
 export type WorkerResponse =
   | { id: number; ok: true; type: 'enumerate'; result: EnumerateResult }
   | { id: number; ok: true; type: 'enumerateFiltered'; result: FilteredChunkResult }
+  | {
+      id: number;
+      ok: true;
+      type: 'progress';
+      scannedCount: number;
+      matchedCount: number;
+      elapsedMs: number;
+    }
   | { id: number; ok: true; type: 'sampleRange'; result: RangeSampleResult }
   | { id: number; ok: true; type: 'locate'; index: number | null; scanned: number }
+  | { id: number; ok: true; type: 'countBucket'; count: number | null }
   | { id: number; ok: true; type: 'autoProve'; result: VerificationResult }
   | { id: number; ok: false; error: string };
 
 interface CursorState {
   key: string;
-  gen: Generator<CanonicalComponent, void, void>;
-  buffer: CanonicalPresentation[];
+  gen: Generator<StandardComponent, void, void>;
+  buffer: StandardPresentation[];
   done: boolean;
 }
 
@@ -152,12 +167,12 @@ function advanceCursor(cursor: CursorState, targetCount: number): void {
       cursor.done = true;
       break;
     }
-    cursor.buffer.push(buildCanonicalPresentation([next.value]));
+    cursor.buffer.push(buildStandardPresentation([next.value]));
   }
 }
 
 function matchesFilter(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   filter: BrowseFilterSpec,
   knownSet: Set<string> | null
 ): { pass: boolean; abelianization: string } {
@@ -260,6 +275,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       const items: FilteredChunkResult['items'] = [];
       let idx = req.startIndex;
       let scanned = 0;
+      let lastProgressMs = t0;
 
       while (items.length < req.limit && scanned < maxScan) {
         advanceCursor(cursor, idx + 1);
@@ -271,6 +287,21 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         }
         idx++;
         scanned++;
+
+        if (scanned % 25 === 0) {
+          const now = performance.now();
+          if (now - lastProgressMs >= 220) {
+            lastProgressMs = now;
+            self.postMessage({
+              id: req.id,
+              ok: true,
+              type: 'progress',
+              scannedCount: scanned,
+              matchedCount: items.length,
+              elapsedMs: now - t0,
+            } satisfies WorkerResponse);
+          }
+        }
       }
 
       // Peek one more item to determine if cursor has remaining unvisited items
@@ -347,7 +378,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
               ? generatePresentationsOrderlyByPartition(req.partition, req.maxgen ?? 1)
               : generatePresentationsOrderly(req.totalLength ?? 4, req.maxgen ?? 1);
 
-      const items: CanonicalPresentation[] = [];
+      const items: StandardPresentation[] = [];
       let idx = 0;
       let hasMore = false;
       for (const comp of gen) {
@@ -356,7 +387,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
           continue;
         }
         if (items.length < req.count) {
-          items.push(buildCanonicalPresentation([comp]));
+          items.push(buildStandardPresentation([comp]));
           idx++;
         } else {
           hasMore = true;
@@ -414,6 +445,43 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         type: 'locate',
         index: null,
         scanned: idx,
+      } satisfies WorkerResponse);
+      return;
+    }
+
+    if (req.type === 'countBucket') {
+      const check = checkPartitionGuardrail(req.spec);
+      if (check.blocked) {
+        self.postMessage({
+          id: req.id,
+          ok: true,
+          type: 'countBucket',
+          count: null,
+        } satisfies WorkerResponse);
+        return;
+      }
+      const maxCount = req.maxCount ?? 20000;
+      let count = 0;
+      for (const _ of generatePresentationsOrderlyByPartition(
+        req.spec.partition,
+        req.spec.maxgen
+      )) {
+        count++;
+        if (count > maxCount) {
+          self.postMessage({
+            id: req.id,
+            ok: true,
+            type: 'countBucket',
+            count: null,
+          } satisfies WorkerResponse);
+          return;
+        }
+      }
+      self.postMessage({
+        id: req.id,
+        ok: true,
+        type: 'countBucket',
+        count,
       } satisfies WorkerResponse);
       return;
     }

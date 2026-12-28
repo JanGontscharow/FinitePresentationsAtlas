@@ -1,13 +1,13 @@
 import {
-  buildCanonicalComponent,
-  buildCanonicalPresentation,
-} from './canonicalId';
+  buildStandardComponent,
+  buildStandardPresentation,
+} from './standardId';
 import type {
-  CanonicalComponent,
   GeneratorMap,
-  NormalizationResult,
   RawPresentation,
   SignedWord,
+  StandardComponent,
+  StandardizationResult,
 } from './contracts';
 import {
   applySignedPermutation,
@@ -129,7 +129,7 @@ function orderlyBlocks(relators: readonly SignedWord[]): number[][][] {
   return lengths.map((len) => grouped.get(len)!.sort(compareWordsLenLex));
 }
 
-function normalizeBlockWithPerm(
+function standardizeBlockWithPerm(
   block: readonly SignedWord[],
   perm: readonly number[]
 ): number[][] {
@@ -139,23 +139,23 @@ function normalizeBlockWithPerm(
 }
 
 /**
- * Exact brute-force B_r normalizer (matches Julia `normalize_component` 1-to-1).
+ * Exact brute-force B_r standardizer (matches Julia `normalize_component` 1-to-1).
  * Fast for rank <= 5 (|B_5| = 3840); also exported for differential testing against
- * the branch-and-bound normalizer!
+ * the branch-and-bound standardizer!
  */
-export function normalizeComponentBruteForce(
+export function standardizeComponentBruteForce(
   rank: number,
   relators: readonly SignedWord[]
-): { component: CanonicalComponent; permutation: number[] } {
+): { component: StandardComponent; permutation: number[] } {
   if (relators.length === 0) {
     const idPerm = Array.from({ length: rank }, (_, i) => i + 1);
-    return { component: buildCanonicalComponent(rank, []), permutation: idPerm };
+    return { component: buildStandardComponent(rank, []), permutation: idPerm };
   }
 
   const blocks = orderlyBlocks(relators);
   let stabilizer = generateHyperoctahedralGroup(rank);
 
-  // Track cumulative permutation from original component generators -> canonical generators
+  // Track cumulative permutation from original component generators -> standard generators
   let cumulativePerm = Array.from({ length: rank }, (_, i) => i + 1);
 
   for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
@@ -165,7 +165,7 @@ export function normalizeComponentBruteForce(
 
     for (let p = 0; p < stabilizer.length; p++) {
       const perm = stabilizer[p];
-      const img = normalizeBlockWithPerm(currentBlock, perm);
+      const img = standardizeBlockWithPerm(currentBlock, perm);
       if (tupleLess(img, bestBlock)) {
         bestBlock = img;
         bestPerm = perm;
@@ -179,34 +179,34 @@ export function normalizeComponentBruteForce(
     });
 
     for (let i = 0; i < blocks.length; i++) {
-      blocks[i] = normalizeBlockWithPerm(blocks[i], bestPerm);
+      blocks[i] = standardizeBlockWithPerm(blocks[i], bestPerm);
     }
     stabilizer = stabilizer.filter((perm) =>
-      wordTuplesEqual(normalizeBlockWithPerm(bestBlock, perm), bestBlock)
+      wordTuplesEqual(standardizeBlockWithPerm(bestBlock, perm), bestBlock)
     );
   }
 
   const finalRelators = blocks.flat();
   return {
-    component: buildCanonicalComponent(rank, finalRelators),
+    component: buildStandardComponent(rank, finalRelators),
     permutation: cumulativePerm,
   };
 }
 
 /**
- * Exact branch-and-bound B_r normalizer scaling cleanly to arbitrary rank r >= 6.
+ * Exact branch-and-bound B_r standardizer scaling cleanly to arbitrary rank r >= 6.
  *
  * Computes the 100% mathematically identical global minimum over the hyperoctahedral
  * group B_r by sequentially fixing the lexicographically smallest word in each
- * descending-length block via canonical relabeling of oriented rotations.
+ * descending-length block via standard relabeling of oriented rotations.
  */
-export function normalizeComponentBranchAndBound(
+export function standardizeComponentBranchAndBound(
   rank: number,
   relators: readonly SignedWord[]
-): { component: CanonicalComponent; permutation: number[] } {
+): { component: StandardComponent; permutation: number[] } {
   if (relators.length === 0) {
     const idPerm = Array.from({ length: rank }, (_, i) => i + 1);
-    return { component: buildCanonicalComponent(rank, []), permutation: idPerm };
+    return { component: buildStandardComponent(rank, []), permutation: idPerm };
   }
 
   const blocks = orderlyBlocks(relators);
@@ -469,28 +469,28 @@ export function normalizeComponentBranchAndBound(
   search(0, initialUsed, 0, initialAssign, 1, true);
 
   return {
-    component: buildCanonicalComponent(rank, bestFullTuple ?? []),
+    component: buildStandardComponent(rank, bestFullTuple ?? []),
     permutation: bestPerm ?? Array.from({ length: rank }, (_, i) => i + 1),
   };
 }
 
 /**
- * Normalizes a single connected component using brute-force for small ranks (<= 4)
+ * Standardizes a single connected component using brute-force for small ranks (<= 4)
  * and exact branch-and-bound for larger ranks (>= 5).
  */
-export function normalizeComponent(
+export function standardizeComponent(
   rank: number,
   relators: readonly SignedWord[]
-): { component: CanonicalComponent; permutation: number[] } {
+): { component: StandardComponent; permutation: number[] } {
   if (rank <= 4) {
-    return normalizeComponentBruteForce(rank, relators);
+    return standardizeComponentBruteForce(rank, relators);
   }
-  return normalizeComponentBranchAndBound(rank, relators);
+  return standardizeComponentBranchAndBound(rank, relators);
 }
 
-export function compareCanonicalComponents(
-  left: CanonicalComponent,
-  right: CanonicalComponent
+export function compareStandardComponents(
+  left: StandardComponent,
+  right: StandardComponent
 ): number {
   if (left.rank !== right.rank) return left.rank < right.rank ? -1 : 1;
   if (left.totalLength !== right.totalLength) {
@@ -509,26 +509,26 @@ export function compareCanonicalComponents(
   return compareWordTuples(left.relators, right.relators);
 }
 
-function canonicalKeyWithoutSimplify(
+function standardKeyWithoutSimplify(
   activeGens: readonly number[],
   relators: readonly SignedWord[]
 ): string {
   const comps = decomposeFreeComponents(activeGens, relators)
-    .map((c) => normalizeComponent(c.rank, c.relators).component)
-    .sort(compareCanonicalComponents);
-  return buildCanonicalPresentation(comps).id;
+    .map((c) => standardizeComponent(c.rank, c.relators).component)
+    .sort(compareStandardComponents);
+  return buildStandardPresentation(comps).id;
 }
 
 /**
- * Full presentation normalizer:
+ * Full presentation standardizer:
  * 1. Re-indexes arbitrary user generators to 1..rank.
  * 2. Eliminates abbreviations via relabeling-invariant Tietze simplification.
  * 3. Decomposes into connected free-product components.
- * 4. Canonicalizes each component under cyclic rotation, relator inversion,
+ * 4. Standardizes each component under cyclic rotation, relator inversion,
  *    relator reordering, and the full hyperoctahedral group B_r.
- * 5. Sorts components canonically and builds exact toCanonical / fromCanonical maps.
+ * 5. Sorts components in standard order and builds exact toStandard / fromStandard maps.
  */
-export function normalizePresentation(input: RawPresentation): NormalizationResult {
+export function standardizePresentation(input: RawPresentation): StandardizationResult {
   const uniqueGens: number[] = [];
   const genToLocal = new Map<number, number>();
   for (const g of input.generators) {
@@ -561,59 +561,59 @@ export function normalizePresentation(input: RawPresentation): NormalizationResu
   const simplified = simplifyPresentation(
     localRank,
     localRelators,
-    canonicalKeyWithoutSimplify
+    standardKeyWithoutSimplify
   );
 
-  // Step 2 & 3: Decompose into free-product components and normalize each
+  // Step 2 & 3: Decompose into free-product components and standardize each
   const decomposed = decomposeFreeComponents(
     simplified.activeGens,
     simplified.relators
   );
 
-  const normalizedEntries = decomposed.map((dec) => {
-    const { component, permutation } = normalizeComponent(dec.rank, dec.relators);
+  const standardizedEntries = decomposed.map((dec) => {
+    const { component, permutation } = standardizeComponent(dec.rank, dec.relators);
     return { dec, component, permutation };
   });
 
-  // Sort components canonically
-  normalizedEntries.sort((a, b) =>
-    compareCanonicalComponents(a.component, b.component)
+  // Sort components in standard order
+  standardizedEntries.sort((a, b) =>
+    compareStandardComponents(a.component, b.component)
   );
 
-  const canonical = buildCanonicalPresentation(
-    normalizedEntries.map((e) => e.component)
+  const standard = buildStandardPresentation(
+    standardizedEntries.map((e) => e.component)
   );
 
-  // Build maps: local active gen -> flattened canonical gen (1..canonical.rank)
-  const activeToFlatCanon: GeneratorMap = {};
-  const fromCanonical: GeneratorMap = {};
+  // Build maps: local active gen -> flattened standard gen (1..standard.rank)
+  const activeToFlatStd: GeneratorMap = {};
+  const fromStandard: GeneratorMap = {};
   let offset = 0;
 
-  for (const entry of normalizedEntries) {
+  for (const entry of standardizedEntries) {
     const { dec, permutation } = entry;
     for (let compLocalIdx = 1; compLocalIdx <= dec.rank; compLocalIdx++) {
       const activeLocalGen = dec.origActiveGens[compLocalIdx - 1];
-      const signedCanonInComp = permutation[compLocalIdx - 1];
-      const absCanonInComp = Math.abs(signedCanonInComp);
-      const flatCanonGen = offset + absCanonInComp;
-      const signedFlat = signedCanonInComp > 0 ? flatCanonGen : -flatCanonGen;
+      const signedStdInComp = permutation[compLocalIdx - 1];
+      const absStdInComp = Math.abs(signedStdInComp);
+      const flatStdGen = offset + absStdInComp;
+      const signedFlat = signedStdInComp > 0 ? flatStdGen : -flatStdGen;
 
-      activeToFlatCanon[activeLocalGen] = [signedFlat];
+      activeToFlatStd[activeLocalGen] = [signedFlat];
       const origUserGen = uniqueGens[activeLocalGen - 1];
-      fromCanonical[flatCanonGen] = [
-        signedCanonInComp > 0 ? origUserGen : -origUserGen,
+      fromStandard[flatStdGen] = [
+        signedStdInComp > 0 ? origUserGen : -origUserGen,
       ];
     }
     offset += dec.rank;
   }
 
-  // Compose user input generator -> local -> active -> flat canonical
-  const toCanonical: GeneratorMap = {};
+  // Compose user input generator -> local -> active -> flat standard
+  const toStandard: GeneratorMap = {};
   for (let localIdx = 1; localIdx <= localRank; localIdx++) {
     const origUserGen = uniqueGens[localIdx - 1];
     const wordInActive = simplified.origToActive[localIdx];
-    toCanonical[origUserGen] = freelyReduce(
-      substituteWord(wordInActive, activeToFlatCanon)
+    toStandard[origUserGen] = freelyReduce(
+      substituteWord(wordInActive, activeToFlatStd)
     );
   }
 
@@ -627,9 +627,9 @@ export function normalizePresentation(input: RawPresentation): NormalizationResu
   }));
 
   return {
-    canonical,
-    toCanonical,
-    fromCanonical,
+    standard,
+    toStandard,
+    fromStandard,
     eliminatedAbbreviations,
   };
 }

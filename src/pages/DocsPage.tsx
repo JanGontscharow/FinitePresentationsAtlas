@@ -77,30 +77,30 @@ export function DocsPage() {
         <p className="muted" style={{ margin: 0 }}>
           Because the isomorphism problem for finitely presented groups is formally
           undecidable (Novikov–Boone Theorem), the Atlas separates{' '}
-          <strong>procedural canonical enumeration</strong> from{' '}
+          <strong>procedural standard enumeration</strong> from{' '}
           <strong>machine-verified isomorphism certificates</strong>.
         </p>
       </section>
 
       <section className="card">
-        <h2 className="card-title">1. Canonical Normalization &amp; ID Grammar</h2>
+        <h2 className="card-title">1. Presentation Standardization &amp; Standard ID Grammar</h2>
         <p>
-          Every user-supplied presentation <code>⟨X | R⟩</code> is normalized in four
+          Every user-supplied presentation <code>⟨X | R⟩</code> is standardized in four
           deterministic stages (ported from <code>FinitePresentations.jl</code>):
         </p>
         <ol>
           <li>
             <strong>Relabeling-invariant abbreviation elimination</strong>: any
             generator occurring once in a relator is solved and substituted out;
-            ties break by resulting total relator length and canonical key so
-            relabeling input generators never changes the canonical output.
+            ties break by resulting total relator length and standard key so
+            relabeling input generators never changes the standard output.
           </li>
           <li>
             <strong>Free-product decomposition</strong>: relators are partitioned
             into connected components sharing generators.
           </li>
           <li>
-            <strong>Hyperoctahedral canonicalization (Bᵣ)</strong>: each connected
+            <strong>Hyperoctahedral standardization (Bᵣ)</strong>: each connected
             component is minimized under cyclic rotation, relator inversion
             (<code>r ↔ r⁻¹</code>), relator reordering (descending length blocks),
             and signed generator permutations using an exact branch-and-bound search.

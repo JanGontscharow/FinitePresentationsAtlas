@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { formatCanonicalPresentation } from '../math/canonicalId';
-import type { CanonicalPresentation } from '../math/contracts';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatStandardPresentation } from '../math/standardId';
+import type { StandardPresentation } from '../math/contracts';
 import {
   getSelectablePartitionsForLengthRank,
   getValidRanksForLength,
@@ -18,7 +18,8 @@ import {
 } from '../workers/workerClient';
 
 const TOTAL_LENGTHS = Array.from({ length: 19 }, (_, i) => i + 2); // 2..20
-const MAX_SAMPLE_COUNT = 5000;
+const MAX_SAMPLE_COUNT = 20000;
+const WARN_SAMPLE_COUNT = 5000;
 
 interface StatisticsPageProps {
   initialRank?: number;
@@ -78,13 +79,18 @@ export function StatisticsPage({
 
   const [rangeStart, setRangeStart] = useState(1);
   const [rangeEnd, setRangeEnd] = useState(100);
+  const [rangeStartDraft, setRangeStartDraft] = useState('1');
+  const [rangeEndDraft, setRangeEndDraft] = useState('100');
 
   const [busy, setBusy] = useState(false);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
+  const [clampedNotice, setClampedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sampleItems, setSampleItems] = useState<CanonicalPresentation[]>([]);
+  const [sampleItems, setSampleItems] = useState<StandardPresentation[]>([]);
   const [sampleHasMore, setSampleHasMore] = useState(false);
   const [stats, setStats] = useState<SampleEfficiencyStats | null>(null);
   const [appliedStartOffset, setAppliedStartOffset] = useState(0);
+  const analysisSeqRef = useRef(0);
 
   const validRanks = useMemo(
     () => getValidRanksForLength(totalLength),
@@ -119,16 +125,54 @@ export function StatisticsPage({
     if (nextParts.length > 0) setPartKey(nextParts[0].join('-'));
   };
 
-  const runAnalysis = async () => {
+  const parsePositiveInt = (raw: string, fallback: number): number => {
+    const trimmed = raw.trim();
+    if (!trimmed) return fallback;
+    const parsed = Number.parseInt(trimmed, 10);
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : fallback;
+  };
+
+  const commitDraftRange = (): { start: number; end: number } => {
+    const nextStart = parsePositiveInt(rangeStartDraft, rangeStart);
+    const parsedEnd = parsePositiveInt(rangeEndDraft, rangeEnd);
+    const nextEnd = Math.max(nextStart, parsedEnd);
+    setRangeStart(nextStart);
+    setRangeEnd(nextEnd);
+    setRangeStartDraft(String(nextStart));
+    setRangeEndDraft(String(nextEnd));
+    return { start: nextStart, end: nextEnd };
+  };
+
+  const pendingIntervalCount = useMemo(() => {
+    if (scopeMode !== 'global') return 0;
+    const s = parsePositiveInt(rangeStartDraft, rangeStart);
+    const e = parsePositiveInt(rangeEndDraft, rangeEnd);
+    return Math.max(1, e - s + 1);
+  }, [scopeMode, rangeStartDraft, rangeEndDraft, rangeStart, rangeEnd]);
+
+  const runAnalysis = async (overrideRange?: { start: number; end: number }) => {
+    const seq = ++analysisSeqRef.current;
     setBusy(true);
     setError(null);
+    setClampedNotice(null);
+    setStatusNote('Enumerating presentations…');
     try {
-      const startIndex =
-        scopeMode === 'global' ? Math.max(0, rangeStart - 1) : 0;
-      const count =
+      const { start, end } =
         scopeMode === 'global'
-          ? Math.max(1, Math.min(MAX_SAMPLE_COUNT, rangeEnd - rangeStart + 1))
-          : MAX_SAMPLE_COUNT;
+          ? overrideRange ?? commitDraftRange()
+          : { start: 1, end: MAX_SAMPLE_COUNT };
+
+      const startIndex = scopeMode === 'global' ? Math.max(0, start - 1) : 0;
+      const requestedCount =
+        scopeMode === 'global' ? Math.max(1, end - start + 1) : MAX_SAMPLE_COUNT;
+      const count = Math.min(MAX_SAMPLE_COUNT, requestedCount);
+
+      if (scopeMode === 'global' && requestedCount > MAX_SAMPLE_COUNT) {
+        const effectiveEnd = start + count - 1;
+        setClampedNotice(
+          `Requested ${requestedCount.toLocaleString()} entries (${start.toLocaleString()}–${end.toLocaleString()}), capped to the first ${MAX_SAMPLE_COUNT.toLocaleString()} (${start.toLocaleString()}–${effectiveEnd.toLocaleString()}).`
+        );
+      }
 
       const res = await samplePresentationRange({
         scope: scopeMode,
@@ -142,6 +186,7 @@ export function StatisticsPage({
         startIndex,
         count,
       });
+      if (seq !== analysisSeqRef.current) return;
 
       if (res.blockedByGuardrail) {
         setError(res.guardrailReason ?? 'Scope exceeds limits');
@@ -150,21 +195,45 @@ export function StatisticsPage({
         return;
       }
 
-      const computed = await computeSampleStatistics(res.items, store, res.elapsedMs);
+      if (scopeMode !== 'global' && res.hasMore && res.items.length >= MAX_SAMPLE_COUNT) {
+        setClampedNotice(
+          `This scope contains more than ${MAX_SAMPLE_COUNT.toLocaleString()} presentations; statistics below cover the first ${res.items.length.toLocaleString()}.`
+        );
+      }
+
+      setStatusNote(
+        `Computing invariants across ${res.items.length.toLocaleString()} presentations…`
+      );
+      const computed = await computeSampleStatistics(res.items, store, res.elapsedMs, {
+        shouldAbort: () => seq !== analysisSeqRef.current,
+        onProgress: (processed, total) => {
+          if (seq === analysisSeqRef.current) {
+            setStatusNote(
+              `Computing invariants: ${processed.toLocaleString()} / ${total.toLocaleString()} presentations…`
+            );
+          }
+        },
+      });
+      if (seq !== analysisSeqRef.current) return;
+
       setSampleItems(res.items);
       setSampleHasMore(res.hasMore);
       setAppliedStartOffset(startIndex);
       setStats(computed);
     } catch (err) {
+      if (seq !== analysisSeqRef.current) return;
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      if (seq === analysisSeqRef.current) {
+        setBusy(false);
+        setStatusNote(null);
+      }
     }
   };
 
   // Run automatically on initial mount or graph updates
   useEffect(() => {
-    void runAnalysis();
+    void runAnalysis({ start: rangeStart, end: rangeEnd });
   }, [graphVersion]);
 
   const browseJumpHref = useMemo(() => {
@@ -211,31 +280,50 @@ export function StatisticsPage({
               <label className="selector-field muted">
                 <span>From</span>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   className="input"
-                  style={{ width: 88 }}
-                  min={1}
-                  value={rangeStart}
+                  style={{ width: 96 }}
+                  value={rangeStartDraft}
                   onChange={(e) => {
-                    const nextStart = Math.max(1, Number(e.target.value) || 1);
-                    setRangeStart(nextStart);
-                    if (rangeEnd < nextStart) setRangeEnd(nextStart);
+                    const digits = e.target.value.replace(/[^\d]/g, '');
+                    setRangeStartDraft(digits);
+                  }}
+                  onBlur={() => {
+                    commitDraftRange();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !busy) {
+                      void runAnalysis();
+                    }
                   }}
                 />
               </label>
               <label className="selector-field muted">
                 <span>To</span>
                 <input
-                  type="number"
+                  type="text"
+                  inputMode="numeric"
                   className="input"
-                  style={{ width: 88 }}
-                  min={rangeStart}
-                  value={rangeEnd}
-                  onChange={(e) =>
-                    setRangeEnd(Math.max(rangeStart, Number(e.target.value) || rangeStart))
-                  }
+                  style={{ width: 96 }}
+                  value={rangeEndDraft}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/[^\d]/g, '');
+                    setRangeEndDraft(digits);
+                  }}
+                  onBlur={() => {
+                    commitDraftRange();
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !busy) {
+                      void runAnalysis();
+                    }
+                  }}
                 />
               </label>
+              <span className="muted" style={{ fontSize: '0.82rem' }}>
+                Max {MAX_SAMPLE_COUNT.toLocaleString()} per run
+              </span>
             </>
           ) : (
             <>
@@ -310,15 +398,34 @@ export function StatisticsPage({
               type="button"
               className="btn btn-danger btn-sm"
               onClick={() => {
+                analysisSeqRef.current++;
                 cancelActiveMathWorker();
                 setBusy(false);
+                setStatusNote(null);
               }}
             >
               Cancel
             </button>
           )}
         </div>
+
+        {scopeMode === 'global' && pendingIntervalCount > WARN_SAMPLE_COUNT && (
+          <div className="alert alert-warning" style={{ marginTop: '0.75rem', marginBottom: 0 }}>
+            <strong>Large interval ({pendingIntervalCount.toLocaleString()} entries):</strong>{' '}
+            {pendingIntervalCount > MAX_SAMPLE_COUNT
+              ? `Intervals above ${MAX_SAMPLE_COUNT.toLocaleString()} are capped to ${MAX_SAMPLE_COUNT.toLocaleString()} per run. Analysis above ${WARN_SAMPLE_COUNT.toLocaleString()} entries may take several seconds; you can cancel at any time.`
+              : `Analyzing more than ${WARN_SAMPLE_COUNT.toLocaleString()} presentations may take several seconds; you can use Cancel at any time.`}
+          </div>
+        )}
+
+        {busy && statusNote && (
+          <div className="muted" style={{ marginTop: '0.6rem', fontSize: '0.86rem' }}>
+            {statusNote}
+          </div>
+        )}
       </section>
+
+      {clampedNotice && <div className="alert alert-info">{clampedNotice}</div>}
 
       {error && <div className="alert alert-error">{error}</div>}
 
@@ -535,7 +642,7 @@ export function StatisticsPage({
                       #{appliedStartOffset + i + 1} · {cp.id}
                     </span>
                     <div className="math-expr" style={{ fontSize: '0.9rem' }}>
-                      {formatCanonicalPresentation(cp, wordStyle)}
+                      {formatStandardPresentation(cp, wordStyle)}
                     </div>
                   </a>
                 ))}

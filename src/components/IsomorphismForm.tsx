@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { letterToString, wordToAscii, wordToDisplay } from '../math/alphabet';
 import {
-  decodeCanonicalId,
-  flattenCanonicalPresentation,
-} from '../math/canonicalId';
+  decodeStandardId,
+  flattenStandardPresentation,
+} from '../math/standardId';
 import type {
-  CanonicalPresentation,
   ConjugateProductWitness,
   GeneratorMap,
   IsomorphismCertificate,
   IsomorphismWitnessBundle,
+  StandardPresentation,
   VerificationResult,
 } from '../math/contracts';
 import { getMathEngine } from '../math/engine';
@@ -61,23 +61,23 @@ export function IsomorphismForm({
   lockSource = false,
   onSaved,
 }: IsomorphismFormProps) {
-  const { store, bumpGraphVersion, wordStyle, lastNormalized } = useWorkbench();
+  const { store, bumpGraphVersion, wordStyle, lastStandardized } = useWorkbench();
 
-  const [source, setSource] = useState<CanonicalPresentation | null>(() => {
+  const [source, setSource] = useState<StandardPresentation | null>(() => {
     if (initialSourceId) {
       try {
-        return decodeCanonicalId(initialSourceId);
+        return decodeStandardId(initialSourceId);
       } catch {
         return null;
       }
     }
-    return lastNormalized?.result.canonical ?? null;
+    return lastStandardized?.result.standard ?? null;
   });
 
-  const [target, setTarget] = useState<CanonicalPresentation | null>(() => {
+  const [target, setTarget] = useState<StandardPresentation | null>(() => {
     if (initialTargetId) {
       try {
-        return decodeCanonicalId(initialTargetId);
+        return decodeStandardId(initialTargetId);
       } catch {
         return null;
       }
@@ -145,7 +145,7 @@ export function IsomorphismForm({
   useEffect(() => {
     if (initialSourceId) {
       try {
-        setSource(decodeCanonicalId(initialSourceId));
+        setSource(decodeStandardId(initialSourceId));
       } catch {
         // ignore invalid id
       }
@@ -155,7 +155,7 @@ export function IsomorphismForm({
   useEffect(() => {
     if (initialTargetId) {
       try {
-        setTarget(decodeCanonicalId(initialTargetId));
+        setTarget(decodeStandardId(initialTargetId));
       } catch {
         // ignore invalid id
       }
@@ -349,8 +349,8 @@ export function IsomorphismForm({
     onSaved?.(cert);
   };
 
-  const flatSource = source ? flattenCanonicalPresentation(source) : null;
-  const flatTarget = target ? flattenCanonicalPresentation(target) : null;
+  const flatSource = source ? flattenStandardPresentation(source) : null;
+  const flatTarget = target ? flattenStandardPresentation(target) : null;
 
   const addFactor = (key: string) => {
     setManualDrafts((prev) => ({
@@ -437,14 +437,14 @@ export function IsomorphismForm({
               <PresentationDisplay presentation={source} showFactors={false} />
             </div>
           ) : (
-            <p className="muted">Normalize a source presentation below.</p>
+            <p className="muted">Standardize a source presentation below.</p>
           )}
           {!lockSource && (
             <PresentationInput
               label=""
               buttonText="Set Source"
               showExamples={false}
-              onNormalized={(res) => setSource(res.canonical)}
+              onStandardized={(res) => setSource(res.standard)}
             />
           )}
         </div>
@@ -459,14 +459,14 @@ export function IsomorphismForm({
             </div>
           ) : (
             <p className="muted">
-              Enter and normalize any target presentation inline (no retyping needed).
+              Enter and standardize any target presentation inline (no retyping needed).
             </p>
           )}
           <PresentationInput
             label=""
-            buttonText="Normalize Target"
+            buttonText="Standardize Target"
             showExamples={false}
-            onNormalized={(res) => setTarget(res.canonical)}
+            onStandardized={(res) => setTarget(res.standard)}
           />
         </div>
       </div>

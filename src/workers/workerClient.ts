@@ -1,35 +1,39 @@
 import { autoProveIsomorphism } from '../math/autoProver';
 import {
-  buildCanonicalPresentation,
-  decodeCanonicalId,
-} from '../math/canonicalId';
+  buildStandardPresentation,
+  decodeStandardId,
+} from '../math/standardId';
 import type {
   AtlasMathEngine,
-  CanonicalPresentation,
   EnumerateResult,
   GeneratorMap,
   InvariantRecord,
   IsomorphismWitnessBundle,
-  NormalizationResult,
   PartitionSpec,
   RawPresentation,
+  StandardizationResult,
+  StandardPresentation,
   VerificationResult,
   VerifyOptions,
 } from '../math/contracts';
 import {
   checkPartitionGuardrail,
   enumeratePartitionSlice,
+  estimateCombinatorialUpperBound,
   generateGlobalEnumeration,
   generatePresentationsByTotalLength,
   generatePresentationsOrderly,
   generatePresentationsOrderlyByPartition,
+  getFeasiblePartitionsForLengthRank,
+  getValidRanksForLength,
+  isPartitionKnownEmpty,
   parseMultiplicities,
 } from '../math/enumerate';
 import {
   computeAbelianization,
   computeDecidableInvariants,
 } from '../math/invariants';
-import { normalizePresentation } from '../math/normalize';
+import { standardizePresentation } from '../math/standardize';
 import { verifyIsomorphismCertificate } from '../math/verifyCertificate';
 import type {
   BrowseFilterSpec,
@@ -54,6 +58,19 @@ interface PrecomputedBucketManifest {
 
 let manifestPromise: Promise<PrecomputedBucketManifest | null> | null = null;
 const precomputedCache = new Map<string, string[]>();
+const bucketCountCache = new Map<string, number>();
+
+export interface WorkerProgressEvent {
+  scannedCount: number;
+  matchedCount: number;
+  elapsedMs: number;
+}
+
+export interface GlobalBucketOffsetResult {
+  /** Exact 0-based global enumeration offset, or null if prior buckets exceed fast-counting limits. */
+  globalOffset: number | null;
+  reason?: string;
+}
 
 function bucketKey(spec: PartitionSpec): string {
   const parts = parseMultiplicities(spec.partition)
@@ -111,7 +128,11 @@ class MathWorkerClient {
   private nextId = 1;
   private pending = new Map<
     number,
-    { resolve: (res: WorkerResponse) => void; reject: (err: Error) => void }
+    {
+      resolve: (res: WorkerResponse) => void;
+      reject: (err: Error) => void;
+      onProgress?: (ev: WorkerProgressEvent) => void;
+    }
   >();
 
   private ensureWorker(): Worker | null {
@@ -124,6 +145,14 @@ class MathWorkerClient {
         const msg = e.data;
         const p = this.pending.get(msg.id);
         if (!p) return;
+        if (msg.ok && msg.type === 'progress') {
+          p.onProgress?.({
+            scannedCount: msg.scannedCount,
+            matchedCount: msg.matchedCount,
+            elapsedMs: msg.elapsedMs,
+          });
+          return;
+        }
         this.pending.delete(msg.id);
         if (msg.ok) p.resolve(msg);
         else p.reject(new Error(msg.error));
@@ -138,14 +167,17 @@ class MathWorkerClient {
     return this.worker;
   }
 
-  request(payload: WorkerRequestPayload): Promise<WorkerResponse> {
+  request(
+    payload: WorkerRequestPayload,
+    onProgress?: (ev: WorkerProgressEvent) => void
+  ): Promise<WorkerResponse> {
     const w = this.ensureWorker();
     if (!w) {
       return Promise.reject(new Error('Web Workers unavailable'));
     }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      this.pending.set(id, { resolve, reject, onProgress });
       w.postMessage({ ...payload, id } as WorkerRequest);
     });
   }
@@ -169,7 +201,7 @@ export function cancelActiveMathWorker(): void {
 }
 
 function matchesFilterSync(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   filter: BrowseFilterSpec,
   knownSet: Set<string> | null
 ): { pass: boolean; abelianization: string } {
@@ -203,6 +235,114 @@ function matchesFilterSync(
 }
 
 /**
+ * Computes the exact 0-based global enumeration offset of a starting bucket
+ * `(totalLength, rank, partition)` by summing precomputed manifest counts
+ * (and fast-counting small non-precomputed buckets within a strict budget).
+ * Returns `globalOffset: null` for very deep jumps so Browse can fall back
+ * cleanly to relative numbering without stalling.
+ */
+export async function computeGlobalBucketOffset(target: {
+  totalLength: number;
+  rank: number;
+  partition: readonly number[];
+}): Promise<GlobalBucketOffsetResult> {
+  if (target.totalLength < 2) {
+    return { globalOffset: 0 };
+  }
+
+  const targetKey = parseMultiplicities(target.partition)
+    .flatMap(([len, count]) => Array<number>(count).fill(len))
+    .join('-');
+
+  const manifest = await loadManifest();
+  let offset = 0;
+  let dynamicallyCounted = 0;
+  const MAX_DYNAMIC_COUNT_BUDGET = 12000;
+  const MAX_UPPER_BOUND_FOR_DYNAMIC = 250000;
+
+  for (let len = 2; len <= target.totalLength; len++) {
+    const validRanks = getValidRanksForLength(len);
+    for (const r of validRanks) {
+      if (len === target.totalLength && r > target.rank) break;
+      const parts = getFeasiblePartitionsForLengthRank(len, r);
+      for (const part of parts) {
+        const pKey = part.join('-');
+        if (len === target.totalLength && r === target.rank && pKey === targetKey) {
+          return { globalOffset: offset };
+        }
+        if (isPartitionKnownEmpty(r, part)) continue;
+
+        const spec: PartitionSpec = { maxgen: r, partition: part };
+        const bKey = bucketKey(spec);
+
+        const manifestEntry = manifest?.buckets?.[bKey];
+        if (manifestEntry) {
+          offset += manifestEntry.count;
+          continue;
+        }
+
+        const cached = bucketCountCache.get(bKey);
+        if (cached !== undefined) {
+          offset += cached;
+          continue;
+        }
+
+        // Fast-count small un-manifested buckets (e.g. L=8, r=4) within strict budget
+        if (len > 9) {
+          return {
+            globalOffset: null,
+            reason: `Global index is not precomputed past Length 8 (jumped to Length ${target.totalLength}).`,
+          };
+        }
+        const upper = estimateCombinatorialUpperBound(spec);
+        const remainingBudget = MAX_DYNAMIC_COUNT_BUDGET - dynamicallyCounted;
+        if (upper > MAX_UPPER_BOUND_FOR_DYNAMIC || remainingBudget <= 0) {
+          return {
+            globalOffset: null,
+            reason: `Global index is not precomputed for earlier large buckets before Length ${target.totalLength}.`,
+          };
+        }
+
+        let count: number | null = null;
+        try {
+          const resp = await workerClient.request({
+            type: 'countBucket',
+            spec,
+            maxCount: remainingBudget,
+          });
+          if (resp.ok && resp.type === 'countBucket') {
+            count = resp.count;
+          }
+        } catch {
+          // Synchronous fallback when Workers are unavailable (e.g. unit tests)
+          let c = 0;
+          for (const _ of generatePresentationsOrderlyByPartition(part, r)) {
+            c++;
+            if (c > remainingBudget) {
+              c = -1;
+              break;
+            }
+          }
+          count = c >= 0 ? c : null;
+        }
+
+        if (count === null) {
+          return {
+            globalOffset: null,
+            reason: `Global index is not precomputed for earlier large buckets before Length ${target.totalLength}.`,
+          };
+        }
+        bucketCountCache.set(bKey, count);
+        dynamicallyCounted += count;
+        offset += count;
+      }
+    }
+  }
+
+  return { globalOffset: offset };
+}
+
+/**
  * Streams a filtered chunk starting from `startIndex`, using precomputed static buckets
  * when available or the Web Worker cursor otherwise.
  */
@@ -211,7 +351,8 @@ export async function enumerateFilteredChunk(
   startIndex: number,
   limit: number,
   filter: BrowseFilterSpec,
-  maxScanPerChunk = 4000
+  maxScanPerChunk = 4000,
+  onProgress?: (ev: WorkerProgressEvent) => void
 ): Promise<FilteredChunkResult> {
   const t0 = performance.now();
   const precomputed = await tryLoadPrecomputedBucket(spec);
@@ -221,7 +362,7 @@ export async function enumerateFilteredChunk(
     let idx = startIndex;
     let scanned = 0;
     while (idx < precomputed.length && items.length < limit && scanned < maxScanPerChunk) {
-      const cp = decodeCanonicalId(precomputed[idx]);
+      const cp = decodeStandardId(precomputed[idx]);
       const m = matchesFilterSync(cp, filter, knownSet);
       if (m.pass) {
         items.push({ presentation: cp, index: idx, abelianization: m.abelianization });
@@ -240,19 +381,25 @@ export async function enumerateFilteredChunk(
   }
 
   try {
-    const resp = await workerClient.request({
-      type: 'enumerateFiltered',
-      spec,
-      startIndex,
-      limit,
-      filter,
-      maxScanPerChunk,
-    });
+    const resp = await workerClient.request(
+      {
+        type: 'enumerateFiltered',
+        spec,
+        startIndex,
+        limit,
+        filter,
+        maxScanPerChunk,
+      },
+      onProgress
+    );
     if (resp.ok && resp.type === 'enumerateFiltered') {
       return resp.result;
     }
-  } catch {
-    // Fallback synchronously
+  } catch (err) {
+    if (err instanceof Error && err.message === 'Cancelled by user') {
+      throw err;
+    }
+    // Fallback synchronously only when Web Workers are unavailable
   }
 
   const check = checkPartitionGuardrail(spec);
@@ -282,7 +429,7 @@ export async function enumerateFilteredChunk(
       hasMore = true;
       break;
     }
-    const cp = buildCanonicalPresentation([comp]);
+    const cp = buildStandardPresentation([comp]);
     const m = matchesFilterSync(cp, filter, knownSet);
     if (m.pass) {
       items.push({ presentation: cp, index: idx, abelianization: m.abelianization });
@@ -329,7 +476,7 @@ export async function samplePresentationRange(params: {
     if (precomputed) {
       const slice = precomputed
         .slice(params.startIndex, params.startIndex + params.count)
-        .map(decodeCanonicalId);
+        .map(decodeStandardId);
       return {
         items: slice,
         hasMore: params.startIndex + params.count < precomputed.length,
@@ -348,7 +495,10 @@ export async function samplePresentationRange(params: {
     if (resp.ok && resp.type === 'sampleRange') {
       return resp.result;
     }
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.message === 'Cancelled by user') {
+      throw err;
+    }
     // Fallback synchronously
   }
 
@@ -361,7 +511,7 @@ export async function samplePresentationRange(params: {
           ? generatePresentationsOrderlyByPartition(params.partition, params.maxgen ?? 1)
           : generatePresentationsOrderly(params.totalLength ?? 4, params.maxgen ?? 1);
 
-  const items: CanonicalPresentation[] = [];
+  const items: StandardPresentation[] = [];
   let idx = 0;
   let hasMore = false;
   for (const comp of gen) {
@@ -370,7 +520,7 @@ export async function samplePresentationRange(params: {
       continue;
     }
     if (items.length < params.count) {
-      items.push(buildCanonicalPresentation([comp]));
+      items.push(buildStandardPresentation([comp]));
       idx++;
     } else {
       hasMore = true;
@@ -414,8 +564,8 @@ export async function locateInPartition(
 }
 
 export const browserMathEngine: AtlasMathEngine = {
-  normalize(presentation: RawPresentation): NormalizationResult {
-    return normalizePresentation(presentation);
+  standardize(presentation: RawPresentation): StandardizationResult {
+    return standardizePresentation(presentation);
   },
 
   async enumerate(
@@ -425,7 +575,7 @@ export const browserMathEngine: AtlasMathEngine = {
   ): Promise<EnumerateResult> {
     const precomputed = await tryLoadPrecomputedBucket(spec);
     if (precomputed) {
-      const slice = precomputed.slice(offset, offset + limit).map(decodeCanonicalId);
+      const slice = precomputed.slice(offset, offset + limit).map(decodeStandardId);
       return {
         items: slice,
         hasMore: offset + limit < precomputed.length,
@@ -462,8 +612,8 @@ export const browserMathEngine: AtlasMathEngine = {
   },
 
   async verifyIsomorphism(
-    source: CanonicalPresentation,
-    target: CanonicalPresentation,
+    source: StandardPresentation,
+    target: StandardPresentation,
     phi: GeneratorMap,
     psi: GeneratorMap,
     witnesses?: IsomorphismWitnessBundle,
@@ -491,7 +641,7 @@ export const browserMathEngine: AtlasMathEngine = {
   },
 
   async computeInvariants(
-    presentation: CanonicalPresentation
+    presentation: StandardPresentation
   ): Promise<InvariantRecord[]> {
     return computeDecidableInvariants(presentation);
   },

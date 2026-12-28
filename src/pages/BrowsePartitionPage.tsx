@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatCanonicalPresentation } from '../math/canonicalId';
-import type { CanonicalPresentation } from '../math/contracts';
+import { formatStandardPresentation } from '../math/standardId';
+import type { StandardPresentation } from '../math/contracts';
 import {
   getNextFeasibleBucket,
   getSelectablePartitionsForLengthRank,
@@ -19,18 +19,19 @@ import {
 import { useWorkbench } from '../state/workbenchContext';
 import {
   cancelActiveMathWorker,
+  computeGlobalBucketOffset,
   enumerateFilteredChunk,
   type BrowseFilterMode,
 } from '../workers/workerClient';
 
 const CHUNK_SIZE = 50;
-const MAX_BUCKETS_PER_LOAD = 20;
 const BASE_LENGTHS = Array.from({ length: 19 }, (_, i) => i + 2); // 2..20
 
 interface BrowseRow {
-  presentation: CanonicalPresentation;
-  index: number;
-  abelianization: string;
+  presentation: StandardPresentation;
+  /** 1-based global enumeration index (or 1-based relative index when isRelativeNumber is true). */
+  displayNumber: number;
+  isRelativeNumber: boolean;
 }
 
 type ChangeKind = 'start' | 'length' | 'rank' | 'partition';
@@ -52,8 +53,21 @@ interface StreamCursor {
   rank: number;
   partition: number[];
   offsetInBucket: number;
+  /** Exact 0-based global offset of startBucket, or null when using relative numbering. */
+  globalBaseOffset: number | null;
+  /** Total presentations scanned from startBucket across all previous chunks & buckets. */
+  relativeOffset: number;
   changeKind: ChangeKind;
   exhausted: boolean;
+}
+
+interface BrowseStreamProgress {
+  rank: number;
+  partition: number[];
+  scanned: number;
+  skipped: number;
+  matched: number;
+  elapsedMs: number;
 }
 
 interface BrowsePartitionPageProps {
@@ -84,7 +98,7 @@ export function BrowsePartitionPage({
   partition,
   locateId,
 }: BrowsePartitionPageProps) {
-  const { store, wordStyle, graphVersion } = useWorkbench();
+  const { store, storeReady, wordStyle, graphVersion } = useWorkbench();
 
   const normalizedPart = useMemo(
     () =>
@@ -158,6 +172,8 @@ export function BrowsePartitionPage({
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(true);
   const [lastChunkMs, setLastChunkMs] = useState<number | null>(null);
+  const [streamProgress, setStreamProgress] = useState<BrowseStreamProgress | null>(null);
+  const [relativeIndexNote, setRelativeIndexNote] = useState<string | null>(null);
 
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const requestSeqRef = useRef(0);
@@ -166,6 +182,8 @@ export function BrowsePartitionPage({
     rank: startBucket.rank,
     partition: startBucket.partition,
     offsetInBucket: 0,
+    globalBaseOffset: 0,
+    relativeOffset: 0,
     changeKind: 'start',
     exhausted: false,
   });
@@ -181,7 +199,7 @@ export function BrowsePartitionPage({
       return store.listIdsWithProvenInvariant('finite', 'ProvenTrue');
     }
     return undefined;
-  }, [filterMode, store, graphVersion]);
+  }, [filterMode, store, storeReady, graphVersion]);
 
   const activeFilter = useMemo(
     () => ({
@@ -198,43 +216,81 @@ export function BrowsePartitionPage({
       setLoading(true);
 
       const t0 = performance.now();
-      let cursor: StreamCursor = reset
-        ? {
-            totalLength: startBucket.totalLength,
-            rank: startBucket.rank,
-            partition: startBucket.partition,
-            offsetInBucket: 0,
-            changeKind: 'start',
-            exhausted: false,
-          }
-        : { ...cursorRef.current };
+      let cursor: StreamCursor;
 
-      const batchUpdates = new Map<string, StreamSection>();
-      const batchOrder: string[] = [];
+      if (reset) {
+        setStreamProgress({
+          rank: startBucket.rank,
+          partition: startBucket.partition,
+          scanned: 0,
+          skipped: 0,
+          matched: 0,
+          elapsedMs: 0,
+        });
+        const offsetInfo = await computeGlobalBucketOffset(startBucket);
+        if (seq !== requestSeqRef.current) return;
+        setRelativeIndexNote(
+          offsetInfo.globalOffset === null
+            ? offsetInfo.reason ??
+                'Using relative numbering (+1, +2, …) from this jump point.'
+            : null
+        );
+        cursor = {
+          totalLength: startBucket.totalLength,
+          rank: startBucket.rank,
+          partition: startBucket.partition,
+          offsetInBucket: 0,
+          globalBaseOffset: offsetInfo.globalOffset,
+          relativeOffset: 0,
+          changeKind: 'start',
+          exhausted: false,
+        };
+        cursorRef.current = cursor;
+      } else {
+        cursor = { ...cursorRef.current };
+      }
+
       let collected = 0;
       let scannedInBatch = 0;
-      let bucketsVisited = 0;
 
-      const ensureBatchSection = (
-        c: StreamCursor
-      ): StreamSection => {
-        const key = makeBucketKey(c.totalLength, c.rank, c.partition);
-        let existing = batchUpdates.get(key);
-        if (!existing) {
-          existing = {
-            bucketKey: key,
-            totalLength: c.totalLength,
-            rank: c.rank,
-            partition: c.partition,
-            changeKind: c.changeKind,
-            rows: [],
-            isNonTrivialEmpty: false,
-            finished: false,
-          };
-          batchUpdates.set(key, existing);
-          batchOrder.push(key);
+      const appendSectionUpdate = (
+        c: StreamCursor,
+        newRows: BrowseRow[],
+        opts?: {
+          isNonTrivialEmpty?: boolean;
+          finished?: boolean;
+          guardrailError?: string;
         }
-        return existing;
+      ) => {
+        const key = makeBucketKey(c.totalLength, c.rank, c.partition);
+        setSections((prev) => {
+          const next = prev.slice();
+          const idx = next.findIndex((s) => s.bucketKey === key);
+          if (idx !== -1) {
+            const existing = next[idx];
+            next[idx] = {
+              ...existing,
+              rows: newRows.length > 0 ? [...existing.rows, ...newRows] : existing.rows,
+              isNonTrivialEmpty:
+                existing.isNonTrivialEmpty || Boolean(opts?.isNonTrivialEmpty),
+              finished: existing.finished || Boolean(opts?.finished),
+              guardrailError: opts?.guardrailError ?? existing.guardrailError,
+            };
+          } else {
+            next.push({
+              bucketKey: key,
+              totalLength: c.totalLength,
+              rank: c.rank,
+              partition: c.partition,
+              changeKind: c.changeKind,
+              rows: newRows,
+              isNonTrivialEmpty: Boolean(opts?.isNonTrivialEmpty),
+              finished: Boolean(opts?.finished),
+              guardrailError: opts?.guardrailError,
+            });
+          }
+          return next;
+        });
       };
 
       const advanceToNextBucket = (c: StreamCursor): StreamCursor => {
@@ -251,6 +307,8 @@ export function BrowsePartitionPage({
           rank: next.rank,
           partition: next.partition,
           offsetInBucket: 0,
+          globalBaseOffset: c.globalBaseOffset,
+          relativeOffset: c.relativeOffset,
           changeKind: next.changedLength
             ? 'length'
             : next.changedRank
@@ -261,13 +319,7 @@ export function BrowsePartitionPage({
       };
 
       try {
-        while (
-          !cursor.exhausted &&
-          collected < CHUNK_SIZE &&
-          bucketsVisited < MAX_BUCKETS_PER_LOAD
-        ) {
-          bucketsVisited++;
-
+        while (!cursor.exhausted && collected < CHUNK_SIZE) {
           // Fast path: non-trivially feasible partition known to have 0 presentations
           if (
             cursor.offsetInBucket === 0 &&
@@ -275,65 +327,123 @@ export function BrowsePartitionPage({
             isPartitionKnownEmpty(cursor.rank, cursor.partition)
           ) {
             if (activeFilter.mode === 'all') {
-              const sec = ensureBatchSection(cursor);
-              sec.isNonTrivialEmpty = true;
-              sec.finished = true;
+              appendSectionUpdate(cursor, [], {
+                isNonTrivialEmpty: true,
+                finished: true,
+              });
             }
             cursor = advanceToNextBucket(cursor);
+            cursorRef.current = cursor;
             continue;
           }
+
+          setStreamProgress({
+            rank: cursor.rank,
+            partition: cursor.partition,
+            scanned: scannedInBatch,
+            skipped: Math.max(0, scannedInBatch - collected),
+            matched: collected,
+            elapsedMs: performance.now() - t0,
+          });
+
+          const scannedBeforeChunk = scannedInBatch;
+          const matchedBeforeChunk = collected;
+          const activeRank = cursor.rank;
+          const activePartition = cursor.partition;
 
           const res = await enumerateFilteredChunk(
             { maxgen: cursor.rank, partition: cursor.partition },
             cursor.offsetInBucket,
             CHUNK_SIZE - collected,
-            activeFilter
+            activeFilter,
+            4000,
+            (ev) => {
+              if (seq !== requestSeqRef.current) return;
+              const liveScanned = scannedBeforeChunk + ev.scannedCount;
+              const liveMatched = matchedBeforeChunk + ev.matchedCount;
+              setStreamProgress({
+                rank: activeRank,
+                partition: activePartition,
+                scanned: liveScanned,
+                skipped: Math.max(0, liveScanned - liveMatched),
+                matched: liveMatched,
+                elapsedMs: performance.now() - t0,
+              });
+            }
           );
           if (seq !== requestSeqRef.current) return;
 
           if (res.blockedByGuardrail) {
-            const sec = ensureBatchSection(cursor);
-            sec.guardrailError = res.guardrailReason ?? 'Interactive limit reached';
-            sec.finished = true;
+            appendSectionUpdate(cursor, [], {
+              guardrailError: res.guardrailReason ?? 'Interactive limit reached',
+              finished: true,
+            });
             cursor = { ...cursor, exhausted: true };
+            cursorRef.current = cursor;
             break;
           }
 
+          const isRelativeNumber = cursor.globalBaseOffset === null;
+          const mappedRows: BrowseRow[] = res.items.map((item) => {
+            const offsetFromStart =
+              cursor.relativeOffset + (item.index - cursor.offsetInBucket);
+            const displayNumber =
+              cursor.globalBaseOffset !== null
+                ? cursor.globalBaseOffset + offsetFromStart + 1
+                : offsetFromStart + 1;
+            return {
+              presentation: item.presentation,
+              displayNumber,
+              isRelativeNumber,
+            };
+          });
+
+          cursor = {
+            ...cursor,
+            relativeOffset: cursor.relativeOffset + res.scannedCount,
+          };
           scannedInBatch += res.scannedCount;
+          setTotalScanned((prev) => prev + res.scannedCount);
 
           const bucketTrulyEmpty =
             cursor.offsetInBucket === 0 &&
             !res.hasMore &&
             res.scannedCount === 0 &&
-            res.items.length === 0;
+            mappedRows.length === 0;
 
           if (bucketTrulyEmpty) {
             if (activeFilter.mode === 'all') {
-              const sec = ensureBatchSection(cursor);
-              sec.isNonTrivialEmpty = true;
-              sec.finished = true;
+              appendSectionUpdate(cursor, [], {
+                isNonTrivialEmpty: true,
+                finished: true,
+              });
             }
             cursor = advanceToNextBucket(cursor);
+            cursorRef.current = cursor;
             continue;
           }
 
-          if (res.items.length > 0) {
-            const sec = ensureBatchSection(cursor);
-            sec.rows.push(...res.items);
-            collected += res.items.length;
+          if (mappedRows.length > 0) {
+            appendSectionUpdate(cursor, mappedRows, { finished: !res.hasMore });
+            collected += mappedRows.length;
+            setTotalShown((prev) => prev + mappedRows.length);
           }
+
+          setStreamProgress({
+            rank: activeRank,
+            partition: activePartition,
+            scanned: scannedInBatch,
+            skipped: Math.max(0, scannedInBatch - collected),
+            matched: collected,
+            elapsedMs: performance.now() - t0,
+          });
 
           if (res.hasMore) {
             cursor = { ...cursor, offsetInBucket: res.nextCursorIndex };
-            // Stop this batch if we filled our chunk or scanned a large filter window
-            if (collected >= CHUNK_SIZE || scannedInBatch >= 4000) {
-              break;
-            }
+            cursorRef.current = cursor;
           } else {
-            const key = makeBucketKey(cursor.totalLength, cursor.rank, cursor.partition);
-            const sec = batchUpdates.get(key);
-            if (sec) sec.finished = true;
             cursor = advanceToNextBucket(cursor);
+            cursorRef.current = cursor;
           }
         }
 
@@ -342,36 +452,12 @@ export function BrowsePartitionPage({
         cursorRef.current = cursor;
         setLastChunkMs(performance.now() - t0);
         setHasMore(!cursor.exhausted);
-        setTotalShown((prev) => (reset ? collected : prev + collected));
-        setTotalScanned((prev) => (reset ? scannedInBatch : prev + scannedInBatch));
-
-        setSections((prev) => {
-          const base = reset ? [] : prev.map((s) => ({ ...s, rows: s.rows.slice() }));
-          const byKey = new Map<string, number>();
-          base.forEach((s, i) => byKey.set(s.bucketKey, i));
-
-          for (const key of batchOrder) {
-            const incoming = batchUpdates.get(key)!;
-            const existingIdx = byKey.get(key);
-            if (existingIdx !== undefined) {
-              base[existingIdx].rows.push(...incoming.rows);
-              base[existingIdx].finished =
-                base[existingIdx].finished || incoming.finished;
-              if (incoming.guardrailError) {
-                base[existingIdx].guardrailError = incoming.guardrailError;
-              }
-            } else {
-              byKey.set(key, base.length);
-              base.push(incoming);
-            }
-          }
-          return base;
-        });
       } catch {
         // Cancelled by user or route change
       } finally {
         if (seq === requestSeqRef.current) {
           setLoading(false);
+          setStreamProgress(null);
         }
       }
     },
@@ -385,6 +471,10 @@ export function BrowsePartitionPage({
     setTotalScanned(0);
     setHasMore(true);
     void loadNextBatch(true);
+    return () => {
+      requestSeqRef.current++;
+      cancelActiveMathWorker();
+    };
   }, [loadNextBatch]);
 
   // Endless scroll via IntersectionObserver
@@ -438,14 +528,8 @@ export function BrowsePartitionPage({
     return (
       <>
         <span>
-          Length {sec.totalLength} · Rank {sec.rank} · {partText}
+          Rank {sec.rank} · {partText}
         </span>
-        {sec.changeKind === 'length' && (
-          <span className="badge badge-info">Length ↑</span>
-        )}
-        {sec.changeKind === 'rank' && (
-          <span className="badge badge-info">Rank ↑</span>
-        )}
         {sec.isNonTrivialEmpty && (
           <span className="stream-empty-label">empty</span>
         )}
@@ -560,8 +644,10 @@ export function BrowsePartitionPage({
               type="button"
               className="btn btn-sm btn-danger"
               onClick={() => {
+                requestSeqRef.current++;
                 cancelActiveMathWorker();
                 setLoading(false);
+                setStreamProgress(null);
               }}
             >
               Cancel
@@ -583,15 +669,24 @@ export function BrowsePartitionPage({
       <div className="card">
         <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
           <div className="muted">
-            Showing <strong>{totalShown}</strong>
-            {filterMode !== 'all' && ` matching (scanned ${totalScanned})`}
+            Showing <strong>{totalShown.toLocaleString()}</strong>
+            {filterMode !== 'all' &&
+              ` matching (${totalScanned.toLocaleString()} scanned, ${Math.max(
+                0,
+                totalScanned - totalShown
+              ).toLocaleString()} skipped)`}
             {hasMore ? '+' : ''}
           </div>
+          {relativeIndexNote && (
+            <div className="muted" style={{ fontSize: '0.8rem' }}>
+              {relativeIndexNote}
+            </div>
+          )}
         </div>
 
         {!loading && sections.length === 0 ? (
           <div className="alert alert-info">
-            No matching presentations in the scanned window
+            No matching presentations found
             {hasMore ? ' yet — scroll or click Load More to continue.' : '.'}
           </div>
         ) : (
@@ -601,9 +696,7 @@ export function BrowsePartitionPage({
                 className={
                   sec.isNonTrivialEmpty
                     ? 'stream-divider stream-divider-empty'
-                    : sec.changeKind === 'length' || sec.changeKind === 'rank'
-                      ? 'stream-divider stream-divider-major'
-                      : 'stream-divider'
+                    : 'stream-divider'
                 }
               >
                 {renderSectionTitle(sec)}
@@ -623,14 +716,13 @@ export function BrowsePartitionPage({
                         href={buildGroupHref(row.presentation.id)}
                         className={`browse-item ${isTarget ? 'highlighted' : ''}`}
                       >
-                        <div className="flex-between">
-                          <span className="math-id">#{row.index + 1}</span>
-                          <span className="badge" style={{ fontSize: '0.72rem' }}>
-                            {row.abelianization}
-                          </span>
-                        </div>
+                        <span className="math-id">
+                          {row.isRelativeNumber
+                            ? `+${row.displayNumber}`
+                            : `#${row.displayNumber}`}
+                        </span>
                         <div className="math-expr" style={{ fontSize: '0.96rem' }}>
-                          {formatCanonicalPresentation(row.presentation, wordStyle)}
+                          {formatStandardPresentation(row.presentation, wordStyle)}
                         </div>
                         <span className="math-id">{row.presentation.id}</span>
                       </a>
@@ -643,8 +735,47 @@ export function BrowsePartitionPage({
         )}
 
         {loading && (
-          <div className="muted" style={{ marginTop: '1rem', textAlign: 'center' }}>
-            Streaming…
+          <div className="stream-progress-bar">
+            <div className="muted">
+              {streamProgress ? (
+                <>
+                  Scanning{' '}
+                  <strong>
+                    Rank {streamProgress.rank} · (
+                    {streamProgress.partition.length > 0
+                      ? streamProgress.partition.join(', ')
+                      : '∅'}
+                    )
+                  </strong>
+                  {' — '}
+                  {streamProgress.scanned.toLocaleString()} scanned
+                  {filterMode !== 'all' && (
+                    <>
+                      {' · '}
+                      {streamProgress.skipped.toLocaleString()} skipped
+                      {' · '}
+                      {streamProgress.matched.toLocaleString()} matched
+                    </>
+                  )}
+                  {' · '}
+                  {(streamProgress.elapsedMs / 1000).toFixed(1)}s
+                </>
+              ) : (
+                'Streaming…'
+              )}
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-danger"
+              onClick={() => {
+                requestSeqRef.current++;
+                cancelActiveMathWorker();
+                setLoading(false);
+                setStreamProgress(null);
+              }}
+            >
+              Cancel
+            </button>
           </div>
         )}
 

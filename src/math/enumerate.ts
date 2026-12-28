@@ -1,12 +1,12 @@
 import {
-  buildCanonicalComponent,
-  buildCanonicalPresentation,
-} from './canonicalId';
+  buildStandardComponent,
+  buildStandardPresentation,
+} from './standardId';
 import type {
-  CanonicalComponent,
   EnumerateResult,
   PartitionSpec,
   SignedWord,
+  StandardComponent,
 } from './contracts';
 import {
   applySignedPermutation,
@@ -16,7 +16,7 @@ import {
   tupleLess,
   wordTuplesEqual,
 } from './freeGroup';
-import { normalizeComponentBranchAndBound } from './normalize';
+import { standardizeComponentBranchAndBound } from './standardize';
 import { rep, streamRepresentativeRelatorsNoAbbr } from './representativeRelator';
 import { RelatorUnionFind } from './unionFind';
 
@@ -28,7 +28,7 @@ export interface GuardrailConfig {
 
 /**
  * Relaxed latency-oriented guardrails: because enumeration now streams relators
- * lazily and uses exact branch-and-bound canonicality for rank >= 6, total bucket
+ * lazily and uses exact branch-and-bound standardization for rank >= 6, total bucket
  * cardinality no longer blocks lazy browsing.
  */
 export const DEFAULT_GUARDRAIL: GuardrailConfig = {
@@ -148,7 +148,7 @@ export function isPartitionKnownEmpty(
 
 /**
  * Returns all partitions of `totalLength` that pass the non-trivial feasibility
- * bound for `rank` (in canonical orderly enumeration order).
+ * bound for `rank` (in standard orderly enumeration order).
  */
 export function getFeasiblePartitionsForLengthRank(
   totalLength: number,
@@ -183,7 +183,7 @@ export interface NextFeasibleBucket {
 
 /**
  * Advances to the next non-trivially feasible `(totalLength, rank, partition)`
- * bucket in canonical global order: totalLength ↑, then rank ↑, then partition order.
+ * bucket in standard global order: totalLength ↑, then rank ↑, then partition order.
  */
 export function getNextFeasibleBucket(
   current: { totalLength: number; rank: number; partition: readonly number[] },
@@ -291,21 +291,21 @@ export function checkPartitionGuardrail(
     return {
       blocked: true,
       estimatedUpperBound,
-      reason: `Rank ${spec.maxgen} exceeds the interactive browse limit (max rank ${config.maxRank}). Use the Normalizer to look up specific presentations directly.`,
+      reason: `Rank ${spec.maxgen} exceeds the interactive browse limit (max rank ${config.maxRank}). Use the Standardizer to look up specific presentations directly.`,
     };
   }
   if (totalLength > config.maxTotalLength) {
     return {
       blocked: true,
       estimatedUpperBound,
-      reason: `Total relator length ${totalLength} exceeds the interactive browse limit (max total length ${config.maxTotalLength}). Use the Normalizer to jump directly to a presentation.`,
+      reason: `Total relator length ${totalLength} exceeds the interactive browse limit (max total length ${config.maxTotalLength}). Use the Standardizer to jump directly to a presentation.`,
     };
   }
   if (maxPart > config.maxSingleRelatorLength) {
     return {
       blocked: true,
       estimatedUpperBound,
-      reason: `Single relator length ${maxPart} exceeds the interactive streaming limit (max ${config.maxSingleRelatorLength}). Use the Normalizer for direct lookup.`,
+      reason: `Single relator length ${maxPart} exceeds the interactive streaming limit (max ${config.maxSingleRelatorLength}). Use the Standardizer for direct lookup.`,
     };
   }
   return { blocked: false, estimatedUpperBound };
@@ -352,17 +352,17 @@ class LazyRelatorStream {
  *
  * - Relators of each length are streamed lazily on demand (no upfront collection!).
  * - For rank <= 5, uses exact hyperoctahedral stabilizer refinement.
- * - For rank >= 6, uses exact branch-and-bound canonicality checking so B_r (size 2^r r!)
+ * - For rank >= 6, uses exact branch-and-bound standardization checking so B_r (size 2^r r!)
  *   is never materialized in memory.
  */
 export function* generatePresentationsOrderlyByPartition(
   partition: readonly number[],
   maxgen: number
-): Generator<CanonicalComponent, void, void> {
+): Generator<StandardComponent, void, void> {
   const partmult = parseMultiplicities(partition);
   if (partmult.length === 0) {
     if (maxgen === 1) {
-      yield buildCanonicalComponent(1, []);
+      yield buildStandardComponent(1, []);
     }
     return;
   }
@@ -427,9 +427,9 @@ export function* generatePresentationsOrderlyByPartition(
     currentStab: number[][],
     blockStartStab: number[][],
     blockWords: SignedWord[]
-  ): Generator<CanonicalComponent, void, void> {
+  ): Generator<StandardComponent, void, void> {
     if (lengthIndex >= partmult.length) {
-      yield buildCanonicalComponent(maxgen, relators.slice());
+      yield buildStandardComponent(maxgen, relators.slice());
       return;
     }
 
@@ -465,7 +465,7 @@ export function* generatePresentationsOrderlyByPartition(
 
       const candidateBlock = [...activeBlockWords, word];
       let nextStab: number[][] = [];
-      let isCanonical = true;
+      let isStandard = true;
 
       if (useExactStabilizer) {
         for (let p = 0; p < activeBlockStab.length; p++) {
@@ -474,7 +474,7 @@ export function* generatePresentationsOrderlyByPartition(
             .map((rel) => rep(applySignedPermutation(rel, perm)))
             .sort(compareWordsLenLex);
           if (tupleLess(imageBlock, candidateBlock)) {
-            isCanonical = false;
+            isStandard = false;
             break;
           }
           if (wordTuplesEqual(imageBlock, candidateBlock)) {
@@ -482,13 +482,13 @@ export function* generatePresentationsOrderlyByPartition(
           }
         }
       } else {
-        // High-rank exact branch-and-bound canonicality check (no 2^r r! allocation)
+        // High-rank exact branch-and-bound standardization check (no 2^r r! allocation)
         const candidateAll = [...relators, word];
-        const { component } = normalizeComponentBranchAndBound(maxgen, candidateAll);
-        isCanonical = wordTuplesEqual(component.relators, candidateAll);
+        const { component } = standardizeComponentBranchAndBound(maxgen, candidateAll);
+        isStandard = wordTuplesEqual(component.relators, candidateAll);
       }
 
-      if (isCanonical) {
+      if (isStandard) {
         relators.push(word);
         const finishingBlock = subIndex === partmult[lengthIndex][1];
         const nextLengthIndex = finishingBlock ? lengthIndex + 1 : lengthIndex;
@@ -517,13 +517,13 @@ export function* generatePresentationsOrderlyByPartition(
 }
 
 /**
- * Generates all connected, abbreviation-free canonical presentations of exact
+ * Generates all connected, abbreviation-free standard presentations of exact
  * `totalLength` and `maxgen`, matching FinitePresentations.jl `generate_presentations_orderly`.
  */
 export function* generatePresentationsOrderly(
   totalLength: number,
   maxgen: number
-): Generator<CanonicalComponent, void, void> {
+): Generator<StandardComponent, void, void> {
   for (const partition of integerPartitions(totalLength)) {
     yield* generatePresentationsOrderlyByPartition(partition, maxgen);
   }
@@ -536,21 +536,21 @@ export function* generatePresentationsOrderly(
 export function* generatePresentationsByTotalLength(
   totalLength: number,
   maxRank: number = DEFAULT_GUARDRAIL.maxRank
-): Generator<CanonicalComponent, void, void> {
+): Generator<StandardComponent, void, void> {
   for (const rank of getValidRanksForLength(totalLength, maxRank)) {
     yield* generatePresentationsOrderly(totalLength, rank);
   }
 }
 
 /**
- * Generates the global enumeration in canonical priority order:
+ * Generates the global enumeration in standard priority order:
  * totalLength L ↑, then rank r ↑ (1 .. floor(L/2)), then partition order.
  */
 export function* generateGlobalEnumeration(
   startLength = 2,
   maxTotalLength: number = DEFAULT_GUARDRAIL.maxTotalLength,
   maxRank: number = DEFAULT_GUARDRAIL.maxRank
-): Generator<CanonicalComponent, void, void> {
+): Generator<StandardComponent, void, void> {
   for (let len = Math.max(2, startLength); len <= maxTotalLength; len++) {
     yield* generatePresentationsByTotalLength(len, maxRank);
   }
@@ -586,7 +586,7 @@ export function enumeratePartitionSlice(
       continue;
     }
     if (items.length < limit) {
-      items.push(buildCanonicalPresentation([comp]));
+      items.push(buildStandardPresentation([comp]));
       idx++;
     } else {
       hasMore = true;

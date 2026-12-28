@@ -1,5 +1,5 @@
-import { flattenCanonicalPresentation } from './canonicalId';
-import type { CanonicalPresentation, SignedWord } from './contracts';
+import { flattenStandardPresentation } from './standardId';
+import type { SignedWord, StandardPresentation } from './contracts';
 import { bigAbs, bigGcd, smithNormalFormWithTransform } from './snf';
 
 /**
@@ -361,9 +361,9 @@ export interface AlexanderResult {
  * Returns null if b_1 != 1 or if the minor count exceeds safety limits.
  */
 export function computeAlexanderPolynomials(
-  cp: CanonicalPresentation
+  cp: StandardPresentation
 ): AlexanderResult | null {
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const rank = flat.generators.length;
   if (rank === 0) return null;
 

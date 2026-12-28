@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { formatCanonicalPresentation } from '../math/canonicalId';
-import type { CanonicalPresentation } from '../math/contracts';
+import { formatStandardPresentation } from '../math/standardId';
+import type { StandardPresentation } from '../math/contracts';
 import { buildGroupHref } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 
 interface PresentationDisplayProps {
-  presentation: CanonicalPresentation;
+  presentation: StandardPresentation;
   showFactors?: boolean;
   showCopyId?: boolean;
 }
@@ -18,7 +18,7 @@ export function PresentationDisplay({
   const { wordStyle } = useWorkbench();
   const [copied, setCopied] = useState(false);
 
-  const formatted = formatCanonicalPresentation(presentation, wordStyle);
+  const formatted = formatStandardPresentation(presentation, wordStyle);
 
   const handleCopy = async () => {
     try {
@@ -32,7 +32,7 @@ export function PresentationDisplay({
 
   return (
     <div>
-      <div className="flex-row" style={{ gap: '0.65rem', marginBottom: '0.4rem' }}>
+      <div className="flex-row" style={{ gap: '0.65rem' }}>
         <span className="math-expr" style={{ fontSize: '1.15rem' }}>
           {formatted}
         </span>
@@ -41,24 +41,10 @@ export function PresentationDisplay({
             type="button"
             className="btn btn-sm"
             onClick={handleCopy}
-            title="Copy canonical ID"
+            title="Copy standard ID"
           >
             {copied ? 'Copied!' : `ID: ${presentation.id}`}
           </button>
-        )}
-      </div>
-
-      <div className="flex-row" style={{ gap: '0.4rem' }}>
-        <span className="badge">Rank: {presentation.rank}</span>
-        <span className="badge">Total length: {presentation.totalLength}</span>
-        {presentation.isTrivial ? (
-          <span className="badge badge-true">Trivial Group</span>
-        ) : presentation.isConnected ? (
-          <span className="badge badge-info">Connected</span>
-        ) : (
-          <span className="badge badge-warn">
-            Free Product ({presentation.components.length} factors)
-          </span>
         )}
       </div>
 
@@ -71,7 +57,7 @@ export function PresentationDisplay({
               <a href={buildGroupHref(comp.id)} className="math-expr" style={{ fontSize: '0.88rem' }}>
                 {comp.rank === 1 && comp.relators.length === 0
                   ? 'ℤ'
-                  : formatCanonicalPresentation(
+                  : formatStandardPresentation(
                       {
                         id: comp.id,
                         isTrivial: false,

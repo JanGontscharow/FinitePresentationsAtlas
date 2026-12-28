@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCanonicalId } from '../src/math/canonicalId';
-import { enumeratePartitionSlice } from '../src/math/enumerate';
+import { decodeStandardId } from '../src/math/standardId';
 import {
+  enumeratePartitionSlice,
+  generateGlobalEnumeration,
+} from '../src/math/enumerate';
+import {
+  formatCertificateProofGroups,
   formatCertificateProofs,
   formatWitnessExpression,
 } from '../src/math/formatWitness';
+import { computeGlobalBucketOffset } from '../src/workers/workerClient';
 import {
   buildFullInvariantRows,
   computeDecidableInvariants,
@@ -58,10 +63,67 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     expect(formatted.length).toBe(6);
     expect(formatted[0].lhsExpr).toBe('Φ(r₁)');
     expect(formatted[0].witnessExpr).toBe('s₁');
+
+    const groups = formatCertificateProofGroups(cert, 'case');
+    expect(groups.map((g) => g.kind)).toEqual([
+      'phi_relators',
+      'psi_relators',
+      'psi_phi_id',
+      'phi_psi_id',
+    ]);
+    expect(groups[0].rows[0].testedLabel).toBe('Relator r₁');
+    expect(groups[0].rows[0].testedExpr).toBe('abAB');
+    expect(groups[0].rows[0].inlineLhsExpr).toBe('Φ(abAB)');
+    expect(groups[2].rows.map((r) => r.testedLabel)).toEqual([
+      'Generator a',
+      'Generator b',
+    ]);
+  });
+
+  it('computes exact global bucket offsets matching global enumeration and falls back on deep jumps', async () => {
+    const globalIds: string[] = [];
+    for (const comp of generateGlobalEnumeration(2)) {
+      globalIds.push(comp.id);
+      if (globalIds.length >= 250) break;
+    }
+
+    const offStart = await computeGlobalBucketOffset({
+      totalLength: 2,
+      rank: 1,
+      partition: [2],
+    });
+    expect(offStart.globalOffset).toBe(0);
+
+    const offL4R2 = await computeGlobalBucketOffset({
+      totalLength: 4,
+      rank: 2,
+      partition: [4],
+    });
+    expect(offL4R2.globalOffset).toBe(3);
+    expect(globalIds[offL4R2.globalOffset!]).toBe(
+      enumeratePartitionSlice({ maxgen: 2, partition: [4] }, 0, 1).items[0].id
+    );
+
+    const offL6R2 = await computeGlobalBucketOffset({
+      totalLength: 6,
+      rank: 2,
+      partition: [6],
+    });
+    expect(offL6R2.globalOffset).not.toBeNull();
+    expect(globalIds[offL6R2.globalOffset!]).toBe(
+      enumeratePartitionSlice({ maxgen: 2, partition: [6] }, 0, 1).items[0].id
+    );
+
+    const offDeep = await computeGlobalBucketOffset({
+      totalLength: 12,
+      rank: 3,
+      partition: [12],
+    });
+    expect(offDeep.globalOffset).toBeNull();
   });
 
   it('splits known vs unknown invariants cleanly for Entry Page toggle', () => {
-    const z2 = decodeCanonicalId('2_abAB');
+    const z2 = decodeStandardId('2_abAB');
     const decidable = computeDecidableInvariants(z2);
     const { known, unknown } = buildFullInvariantRows(decidable);
 
@@ -112,12 +174,12 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     // 2_abab_aa_bb (marked finite in store, Ab = Z/2Z x Z/2Z -> distinct finite class from 1_aa)
     // 2_abaB_aaa_bbb (unknown finiteness without stored proof)
     const items = [
-      decodeCanonicalId('1_aa'),
-      decodeCanonicalId('2_abAB'),
-      decodeCanonicalId('2_abaBAB'),
-      decodeCanonicalId('2_aaabb'),
-      decodeCanonicalId('2_abab_aa_bb'),
-      decodeCanonicalId('2_abaB_aaa_bbb'),
+      decodeStandardId('1_aa'),
+      decodeStandardId('2_abAB'),
+      decodeStandardId('2_abaBAB'),
+      decodeStandardId('2_aaabb'),
+      decodeStandardId('2_abab_aa_bb'),
+      decodeStandardId('2_abaB_aaa_bbb'),
     ];
     const store = new StaticJsonGraphStore({
       initialData: {

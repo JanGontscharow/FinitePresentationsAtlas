@@ -1,15 +1,15 @@
 # Changes to Original `FinitePresentations.jl` Algorithms
 
-This document records every algorithmic change, bug fix, and optimization introduced when porting and evolving the original `FinitePresentations.jl` enumeration, normalization, and related algorithms in this repository.
+This document records every algorithmic change, bug fix, and optimization introduced when porting and evolving the original `FinitePresentations.jl` enumeration, standardization, and related algorithms in this repository.
 
-All enumeration changes preserve **100% golden parity** (exact same canonical presentations and exact same order) with `scripts/julia-cross-check/presentations_orderly_output.txt` and `scripts/julia-cross-check/representative_relators_noabbr.txt`.
+All enumeration changes preserve **100% golden parity** (exact same standard presentations and exact same order) with `scripts/julia-cross-check/presentations_orderly_output.txt` and `scripts/julia-cross-check/representative_relators_noabbr.txt`.
 
 ---
 
 ## 1. Representative Relator Generation (`src/math/representativeRelator.ts`)
 
 ### 1.1 Lazy Streaming Generator (`streamRepresentativeRelatorsNoAbbr`)
-* **Original:** Eagerly collected all canonical, cyclically reduced, abbreviation-free relators of a given length into a `Vector` before presentation enumeration could start.
+* **Original:** Eagerly collected all standard, cyclically reduced, abbreviation-free relators of a given length into a `Vector` before presentation enumeration could start.
 * **Change:** Converted into a lazy `function*` backtracking generator yielding words one at a time in exact `lenlex` order with $O(\ell)$ working memory and near-instant time-to-first-item. (An eager wrapper `generateRepresentativeRelatorsNoAbbr` remains for compatibility/tests.)
 
 ### 1.2 Minimum Distinct-Generator Pruning (`minDistinctGens`)
@@ -25,13 +25,13 @@ All enumeration changes preserve **100% golden parity** (exact same canonical pr
 
 ### 2.1 Resumable Generator + `LazyRelatorStream`
 * **Original:** Materialized every relator block up front and collected all presentations of a partition before returning.
-* **Change:** Converted `generatePresentationsOrderlyByPartition` into a resumable `function*` generator backed by `LazyRelatorStream` (prefix-memoizing lazy wrapper around `streamRepresentativeRelatorsNoAbbr`). Each `.next()` call computes only until the next canonical presentation is found.
+* **Change:** Converted `generatePresentationsOrderlyByPartition` into a resumable `function*` generator backed by `LazyRelatorStream` (prefix-memoizing lazy wrapper around `streamRepresentativeRelatorsNoAbbr`). Each `.next()` call computes only until the next standard presentation is found.
 
-### 2.2 Exact Branch-and-Bound Canonicality Check for Rank $r \ge 6$
+### 2.2 Exact Branch-and-Bound Standardization Check for Rank $r \ge 6$
 * **Original:** Generated the entire hyperoctahedral group $B_r$ (size $2^r r!$) and refined stabilizers explicitly. This becomes memory- and time-prohibitive at $r \ge 6$ ($|B_6| = 46{,}080$, $|B_8| = 10{,}321{,}920$).
 * **Change:**
   * For $r \le 5$: Retains exact hyperoctahedral stabilizer refinement over $B_r$.
-  * For $r \ge 6$: Skips materializing $B_r$ and checks canonicality of each partial candidate tuple via `normalizeComponentBranchAndBound(maxgen, candidateAll)`, checking whether the normalized tuple equals `candidateAll`.
+  * For $r \ge 6$: Skips materializing $B_r$ and checks standard form of each partial candidate tuple via `standardizeComponentBranchAndBound(maxgen, candidateAll)`, checking whether the standardized tuple equals `candidateAll`.
 
 ### 2.3 Tighter Hypergraph-Connectivity Pruning (`minDistinct` and `checkTopology`)
 * **Original / Early Port:**
@@ -50,7 +50,7 @@ All enumeration changes preserve **100% golden parity** (exact same canonical pr
 * **`isPartitionFeasible(r, partition)`:** Exact connectivity + no-abbreviation bound: all parts $\ell_i \ge 2$ and $\sum \lfloor \ell_i / 2 \rfloor \ge r + k - 1$ (which also implies $2r \le L$). Used to exclude trivially empty combinations.
 * **`getValidRanksForLength(L)`:** Restricts ranks to $1 \le r \le \lfloor L / 2 \rfloor$.
 * **`isPartitionKnownEmpty(r, partition)`:** Fast $O(k)$ sufficient check for partitions that pass `isPartitionFeasible` yet always produce 0 presentations:
-  * Rank $r = 1$: any repeated part (only one canonical relator $a^\ell$ exists per length $\ell$).
+  * Rank $r = 1$: any repeated part (only one standard relator $a^\ell$ exists per length $\ell$).
   * Rank $r \ge 2$: part length $2$ or $3$ with multiplicity $> r$ (only $r$ abbreviation-free relators $x^2$ or $x^3$ exist).
 * **`getFeasiblePartitionsForLengthRank` vs. `getSelectablePartitionsForLengthRank`:** UI selectors hide known-empty partitions, while the continuous stream still visits non-trivially feasible buckets to emit italicized *empty* dividers.
 
@@ -68,30 +68,30 @@ All enumeration changes preserve **100% golden parity** (exact same canonical pr
 ## 3. Abbreviation Elimination / Simplification (`src/math/simplify.ts`)
 
 ### 3.1 Relabeling-Invariant Tie-Breaking (Bug Fix vs. `FinitePresentations.jl`)
-* **Original:** In `FinitePresentations.jl`'s `simplify_presentation`, when multiple minimum-length abbreviation eliminations existed, the first one found in loop order was eliminated. Because that order depended on generator numbering and relator order, relabeling input generators could lead to different canonical outputs.
+* **Original:** In `FinitePresentations.jl`'s `simplify_presentation`, when multiple minimum-length abbreviation eliminations existed, the first one found in loop order was eliminated. Because that order depended on generator numbering and relator order, relabeling input generators could lead to different standard outputs.
 * **Change:** Evaluates **all** minimum-length abbreviation candidates at each step and breaks ties deterministically by:
   1. Minimum resulting total relator length (after cyclic reduction),
   2. Minimum resulting number of relators,
-  3. Lexicographically smallest canonical ID (`canonicalKeyWithoutSimplify`) of the resulting presentation.
-* **Effect:** Guarantees true relabeling invariance and idempotence (`normalize(normalize(P)) == normalize(P)`).
+  3. Lexicographically smallest standard ID (`standardKeyWithoutSimplify`) of the resulting presentation.
+* **Effect:** Guarantees true relabeling invariance and idempotence (`standardize(standardize(P)) == standardize(P)`).
 
 ### 3.2 Exact Morphism Tracking During Simplification
-* **Change:** Tracks exact substitution maps (`origToActive`, `activeToOrig`, and `eliminated`) across all elimination steps so `normalizePresentation` can return exact `toCanonical` and `fromCanonical` generator maps.
+* **Change:** Tracks exact substitution maps (`origToActive`, `activeToOrig`, and `eliminated`) across all elimination steps so `standardizePresentation` can return exact `toStandard` and `fromStandard` generator maps.
 
 ---
 
-## 4. Component Canonicalization / Normalization (`src/math/normalize.ts`)
+## 4. Component Standardization (`src/math/standardize.ts`)
 
-### 4.1 Exact Branch-and-Bound $B_r$ Normalizer (`normalizeComponentBranchAndBound`)
+### 4.1 Exact Branch-and-Bound $B_r$ Standardizer (`standardizeComponentBranchAndBound`)
 * **Original:** `normalize_component` iterated over all $2^r r!$ signed permutations in $B_r$, which does not scale past $r \approx 5$.
-* **Change:** Retained brute-force `normalizeComponentBruteForce` for $r \le 4$ (and differential verification) and introduced an exact branch-and-bound normalizer for $r \ge 5$:
+* **Change:** Retained brute-force `standardizeComponentBruteForce` for $r \le 4$ (and differential verification) and introduced an exact branch-and-bound standardizer for $r \ge 5$:
   * Precomputes all $2\ell$ oriented rotations (rotations of $w$ and $w^{-1}$) for each relator in each descending-length block.
   * Picks relators sequentially within each block, greedily assigning newly encountered generators to `+(nextFree++)` along each candidate orientation.
   * Prunes against the incumbent `bestFullTuple`, verifies `isExactRep` (chosen orientation is the true `rep()` under the assignment), rejects assignments where another remaining relator in the same block is already fully assigned and strictly smaller, and deduplicates identical `(relIdx, newAssign)` branches.
-* **Verification:** Differentially tested in `tests/normalize.test.ts` to agree 100% with brute-force $B_r$ across randomized presentations for $r = 2 \dots 5$.
+* **Verification:** Differentially tested in `tests/standardize.test.ts` to agree 100% with brute-force $B_r$ across randomized presentations for $r = 2 \dots 5$.
 
-### 4.2 Exact Canonical Permutation & Free-Product Assembly
-* Tracks the cumulative signed permutation for each connected component and composes it with simplification maps and canonical component sorting (`compareCanonicalComponents`) to produce full `toCanonical` / `fromCanonical` isomorphism maps.
+### 4.2 Exact Standard Permutation & Free-Product Assembly
+* Tracks the cumulative signed permutation for each connected component and composes it with simplification maps and standard component sorting (`compareStandardComponents`) to produce full `toStandard` / `fromStandard` isomorphism maps.
 
 ---
 
@@ -99,7 +99,7 @@ All enumeration changes preserve **100% golden parity** (exact same canonical pr
 
 These were newly added for the Atlas web application rather than ported directly:
 
-* **Lossless Canonical ID Codec (`src/math/canonicalId.ts`):** Compact URL-safe grammar (`0`, `1`, `r_w1_w2`, and `~`-joined free products) allowing direct lookup without enumerating buckets.
+* **Lossless Standard ID Codec (`src/math/standardId.ts`):** Compact URL-safe grammar (`0`, `1`, `r_w1_w2`, and `~`-joined free products) allowing direct lookup without enumerating buckets.
 * **Decidable Invariants via BigInt Smith Normal Form (`src/math/invariants.ts`):** Exact client-side abelianization $G/[G,G]$, perfection check, rank-1 cyclic classification, and $\beta_1 > 0 \implies$ infinite proof.
 * **Enumeration Statistics & Bounds (`src/math/statistics.ts`):**
   * Enumeration efficiency bounds $\eta \in [I/N, C/N]$ using abelianization + greedy pairwise-conflict clique lower bounds over proven invariants.

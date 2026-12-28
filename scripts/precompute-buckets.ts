@@ -1,14 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { autoProveIsomorphism } from '../src/math/autoProver';
-import { flattenCanonicalPresentation } from '../src/math/canonicalId';
+import { flattenStandardPresentation } from '../src/math/standardId';
 import type { GeneratorMap, InvariantRecord, IsomorphismCertificate } from '../src/math/contracts';
 import {
   generatePresentationsOrderlyByPartition,
   integerPartitions,
 } from '../src/math/enumerate';
 import { freelyReduce, substituteWord } from '../src/math/freeGroup';
-import { normalizePresentation } from '../src/math/normalize';
+import { standardizePresentation } from '../src/math/standardize';
 import { parseGeneratorMap, parsePresentation } from '../src/math/parser';
 import {
   serializeCertificate,
@@ -152,32 +152,32 @@ const seeds: SeedSpec[] = [
 const verifiedEdges: IsomorphismCertificate[] = [];
 
 for (const seed of seeds) {
-  const normS = normalizePresentation(parsePresentation(seed.source));
-  const normT = normalizePresentation(parsePresentation(seed.target));
+  const stdS = standardizePresentation(parsePresentation(seed.source));
+  const stdT = standardizePresentation(parsePresentation(seed.target));
   const rawPhi = parseGeneratorMap(seed.phi);
   const rawPsi = parseGeneratorMap(seed.psi);
 
-  const flatS = flattenCanonicalPresentation(normS.canonical);
-  const flatT = flattenCanonicalPresentation(normT.canonical);
+  const flatS = flattenStandardPresentation(stdS.standard);
+  const flatT = flattenStandardPresentation(stdT.standard);
 
-  const canonPhi: GeneratorMap = {};
+  const stdPhi: GeneratorMap = {};
   for (const cg of flatS.generators) {
-    canonPhi[cg] = freelyReduce(
-      substituteWord(substituteWord(normS.fromCanonical[cg], rawPhi), normT.toCanonical)
+    stdPhi[cg] = freelyReduce(
+      substituteWord(substituteWord(stdS.fromStandard[cg], rawPhi), stdT.toStandard)
     );
   }
-  const canonPsi: GeneratorMap = {};
+  const stdPsi: GeneratorMap = {};
   for (const cg of flatT.generators) {
-    canonPsi[cg] = freelyReduce(
-      substituteWord(substituteWord(normT.fromCanonical[cg], rawPsi), normS.toCanonical)
+    stdPsi[cg] = freelyReduce(
+      substituteWord(substituteWord(stdT.fromStandard[cg], rawPsi), stdS.toStandard)
     );
   }
 
   const res = autoProveIsomorphism(
-    normS.canonical,
-    normT.canonical,
-    canonPhi,
-    canonPsi,
+    stdS.standard,
+    stdT.standard,
+    stdPhi,
+    stdPsi,
     { timeoutMs: 12000, maxRules: 10000 }
   );
   if (!res.valid || !res.witnesses) {
@@ -186,43 +186,43 @@ for (const seed of seeds) {
 
   verifiedEdges.push({
     id: seed.id,
-    sourceId: normS.canonical.id,
-    targetId: normT.canonical.id,
-    phi: canonPhi,
-    psi: canonPsi,
+    sourceId: stdS.standard.id,
+    targetId: stdT.standard.id,
+    phi: stdPhi,
+    psi: stdPsi,
     witnesses: res.witnesses,
     verifiedBy: 'proof-kb-v1',
     createdAt: '2026-12-27T20:00:00Z',
     note: seed.note,
   });
-  console.log(`  Verified ${seed.id}: ${normS.canonical.id} ≅ ${normT.canonical.id}`);
+  console.log(`  Verified ${seed.id}: ${stdS.standard.id} ≅ ${stdT.standard.id}`);
 }
 
 const starterInvariants: Record<string, InvariantRecord[]> = {
-  [normalizePresentation(parsePresentation('r, s | r^3, s^2, srsr')).canonical.id]: [
+  [standardizePresentation(parsePresentation('r, s | r^3, s^2, srsr')).standard.id]: [
     { property: 'finite', status: 'ProvenTrue', value: '6 (S₃)', proofMethod: 'classical_seed' },
     { property: 'abelian', status: 'ProvenFalse', value: 'Non-abelian', proofMethod: 'classical_seed' },
   ],
-  [normalizePresentation(parsePresentation('r, s | r^4, s^2, srsr')).canonical.id]: [
+  [standardizePresentation(parsePresentation('r, s | r^4, s^2, srsr')).standard.id]: [
     { property: 'finite', status: 'ProvenTrue', value: '8 (D₄)', proofMethod: 'classical_seed' },
     { property: 'abelian', status: 'ProvenFalse', value: 'Non-abelian', proofMethod: 'classical_seed' },
   ],
-  [normalizePresentation(parsePresentation('i, j | i^4, i^2J^2, jiJi')).canonical.id]: [
+  [standardizePresentation(parsePresentation('i, j | i^4, i^2J^2, jiJi')).standard.id]: [
     { property: 'finite', status: 'ProvenTrue', value: '8 (Q₈)', proofMethod: 'classical_seed' },
     { property: 'abelian', status: 'ProvenFalse', value: 'Non-abelian', proofMethod: 'classical_seed' },
   ],
-  [normalizePresentation(parsePresentation('a | a^6')).canonical.id]: [
+  [standardizePresentation(parsePresentation('a | a^6')).standard.id]: [
     { property: 'finite', status: 'ProvenTrue', value: '6 (C₆)', proofMethod: 'classical_seed' },
     { property: 'abelian', status: 'ProvenTrue', value: 'Cyclic', proofMethod: 'classical_seed' },
   ],
-  [normalizePresentation(parsePresentation('a, b | a^2, b^2, abAB')).canonical.id]: [
+  [standardizePresentation(parsePresentation('a, b | a^2, b^2, abAB')).standard.id]: [
     { property: 'finite', status: 'ProvenTrue', value: '4 (V₄)', proofMethod: 'classical_seed' },
     { property: 'abelian', status: 'ProvenTrue', value: 'Abelian', proofMethod: 'classical_seed' },
   ],
-  [normalizePresentation(parsePresentation('a, b | abAB')).canonical.id]: [
+  [standardizePresentation(parsePresentation('a, b | abAB')).standard.id]: [
     { property: 'abelian', status: 'ProvenTrue', value: 'Free abelian ℤ²', proofMethod: 'classical_seed' },
   ],
-  [normalizePresentation(parsePresentation('a, b | aba = bab')).canonical.id]: [
+  [standardizePresentation(parsePresentation('a, b | aba = bab')).standard.id]: [
     { property: 'abelian', status: 'ProvenFalse', value: 'Braid group B₃', proofMethod: 'classical_seed' },
   ],
 };

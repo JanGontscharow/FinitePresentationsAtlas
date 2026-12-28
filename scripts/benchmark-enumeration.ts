@@ -1,8 +1,8 @@
 import { performance } from 'node:perf_hooks';
-import { buildCanonicalPresentation } from '../src/math/canonicalId';
+import { buildStandardPresentation } from '../src/math/standardId';
 import { generatePresentationsOrderlyByPartition } from '../src/math/enumerate';
 import { computeAbelianization } from '../src/math/invariants';
-import { normalizePresentation } from '../src/math/normalize';
+import { standardizePresentation } from '../src/math/standardize';
 import { parsePresentation } from '../src/math/parser';
 
 interface CaseSpec {
@@ -39,7 +39,7 @@ for (const c of cases) {
 
   for (const comp of gen) {
     if (count === 0) tFirst = performance.now() - t0;
-    const cp = buildCanonicalPresentation([comp]);
+    const cp = buildStandardPresentation([comp]);
     const tSnf0 = performance.now();
     const ab = computeAbelianization(cp);
     snfTotalMs += performance.now() - tSnf0;
@@ -58,18 +58,18 @@ for (const c of cases) {
   );
 }
 
-console.log('\n=== Normalization Latency Benchmark (ranks 2..10) ===');
-const normCases = [
+console.log('\n=== Standardization Latency Benchmark (ranks 2..10) ===');
+const stdCases = [
   { label: 'r=2, len=6 (B3)', expr: 'a, b | aba = bab' },
   { label: 'r=3, len=12', expr: 'a, b, c | aabbcc, abcbC, a^2' },
   { label: 'r=5, len=20', expr: 'a, b, c, d, e | abAB, bcBC, cdCD, deDE, eaEA' },
   { label: 'r=8, len=31', expr: 'a, b, c, d, e, f, g, h | abAB, bcBC, cdCD, deDE, efEF, fgFG, ghGH, h^3' },
   { label: 'r=10, len=39', expr: 'a, b, c, d, e, f, g, h, i, j | abAB, bcBC, cdCD, deDE, efEF, fgFG, ghGH, hiHI, ijIJ, j^3' },
 ];
-for (const nc of normCases) {
-  const parsed = parsePresentation(nc.expr);
+for (const sc of stdCases) {
+  const parsed = parsePresentation(sc.expr);
   const t0 = performance.now();
-  const res = normalizePresentation(parsed);
+  const res = standardizePresentation(parsed);
   const dt = performance.now() - t0;
-  console.log(`${nc.label.padEnd(18)} | ${dt.toFixed(2).padStart(7)}ms | id=${res.canonical.id}`);
+  console.log(`${sc.label.padEnd(18)} | ${dt.toFixed(2).padStart(7)}ms | id=${res.standard.id}`);
 }

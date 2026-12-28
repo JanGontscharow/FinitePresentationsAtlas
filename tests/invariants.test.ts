@@ -4,13 +4,13 @@ import {
   computeDecidableInvariants,
   detectInvariantConflicts,
 } from '../src/math/invariants';
-import { normalizePresentation } from '../src/math/normalize';
+import { standardizePresentation } from '../src/math/standardize';
 import { parsePresentation } from '../src/math/parser';
 
 describe('Decidable Invariants (Smith Normal Form Abelianization & Conflict Guard)', () => {
   it('computes exact abelianizations for standard groups', () => {
     const ab = (s: string) =>
-      computeAbelianization(normalizePresentation(parsePresentation(s)).canonical);
+      computeAbelianization(standardizePresentation(parsePresentation(s)).standard);
 
     expect(ab('|').formatted).toBe('0');
     expect(ab('a |').formatted).toBe('Z');
@@ -26,8 +26,8 @@ describe('Decidable Invariants (Smith Normal Form Abelianization & Conflict Guar
   });
 
   it('detects conflicts between non-isomorphic presentations', () => {
-    const s3 = normalizePresentation(parsePresentation('r, s | r^3, s^2, srsr')).canonical;
-    const z2 = normalizePresentation(parsePresentation('a, b | abAB')).canonical;
+    const s3 = standardizePresentation(parsePresentation('r, s | r^3, s^2, srsr')).standard;
+    const z2 = standardizePresentation(parsePresentation('a, b | abAB')).standard;
     const invS3 = computeDecidableInvariants(s3);
     const invZ2 = computeDecidableInvariants(z2);
 
@@ -36,8 +36,8 @@ describe('Decidable Invariants (Smith Normal Form Abelianization & Conflict Guar
   });
 
   it('reports zero conflicts for isomorphic presentations', () => {
-    const b3a = normalizePresentation(parsePresentation('a, b | aba = bab')).canonical;
-    const b3b = normalizePresentation(parsePresentation('u, v | u^2 = v^3')).canonical;
+    const b3a = standardizePresentation(parsePresentation('a, b | aba = bab')).standard;
+    const b3b = standardizePresentation(parsePresentation('u, v | u^2 = v^3')).standard;
     const conflicts = detectInvariantConflicts(
       computeDecidableInvariants(b3a),
       computeDecidableInvariants(b3b)

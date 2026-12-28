@@ -1,5 +1,5 @@
-import { flattenCanonicalPresentation } from './canonicalId';
-import type { CanonicalPresentation, SignedWord } from './contracts';
+import { flattenStandardPresentation } from './standardId';
+import type { SignedWord, StandardPresentation } from './contracts';
 import { enumerateTransitiveActionOrbits } from './finiteGroups';
 import {
   formatAbelianGroup,
@@ -180,9 +180,9 @@ function formatSubgroupMultiset(counts: Map<string, number>): string {
  * Computes exact abelianizations of ALL index-2 subgroups of G (when dim_F2(G^ab/2) <= 5).
  */
 export function computeIndex2SubgroupInvariants(
-  cp: CanonicalPresentation
+  cp: StandardPresentation
 ): LowIndexSubgroupSummary | null {
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const rank = flat.generators.length;
   if (rank === 0) {
     return {
@@ -252,10 +252,10 @@ export function computeIndex2SubgroupInvariants(
  * subgroups of G via S_n-conjugation orbits of transitive homomorphisms G -> S_n.
  */
 export function computeLowIndexSnSubgroupInvariants(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   index: 3 | 4
 ): LowIndexSubgroupSummary | null {
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const rank = flat.generators.length;
   if (rank === 0) {
     return {
@@ -306,11 +306,11 @@ export function computeLowIndexSnSubgroupInvariants(
  * action of G on G^ab.
  */
 export function computeMetabelianQuotient(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   maxOrder = 64,
   maxSchreierCols = 200
 ): MetabelianQuotientResult | null {
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const rank = flat.generators.length;
   if (rank === 0) return null;
 

@@ -1,6 +1,6 @@
 # Agent Execution Guidelines
 
-This repository deals with combinatorial enumeration, canonicalization, and group-presentation algorithms whose runtime and memory can grow exponentially with input size. All agents working in this workspace must follow these rules.
+This repository deals with combinatorial enumeration, presentation standardization, and group-presentation algorithms whose runtime and memory can grow exponentially with input size. All agents working in this workspace must follow these rules.
 
 ## 1. Scale Incrementally
 

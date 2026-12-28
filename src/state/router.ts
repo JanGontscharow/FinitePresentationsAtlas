@@ -82,8 +82,8 @@ export function parseHashRoute(hash: string): AtlasRoute {
   return { page: 'home' };
 }
 
-export function buildGroupHref(canonicalId: string): string {
-  return `#/group/${encodeURIComponent(canonicalId)}`;
+export function buildGroupHref(standardId: string): string {
+  return `#/group/${encodeURIComponent(standardId)}`;
 }
 
 export function buildIsoHref(sourceId: string, targetId: string): string {

@@ -2,13 +2,13 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { autoProveIsomorphism } from '../src/math/autoProver';
 import {
-  buildCanonicalPresentation,
-  decodeCanonicalId,
-} from '../src/math/canonicalId';
+  buildStandardPresentation,
+  decodeStandardId,
+} from '../src/math/standardId';
 import type {
-  CanonicalPresentation,
   GeneratorMap,
   IsomorphismCertificate,
+  StandardPresentation,
 } from '../src/math/contracts';
 import { generateGlobalEnumeration } from '../src/math/enumerate';
 import {
@@ -35,7 +35,7 @@ import {
 
 /**
  * Discovers, auto-proves, and deterministically verifies isomorphism certificates
- * across the first N canonical presentations in the global enumeration using
+ * across the first N standard presentations in the global enumeration using
  * Havas substring-search + Nielsen/Tietze simplification and meet-in-the-middle
  * matching inside invariant buckets.
  */
@@ -82,9 +82,9 @@ async function main(): Promise<void> {
 
   // 2) Enumerate first TARGET_COUNT presentations
   const tEnum0 = performance.now();
-  const items: CanonicalPresentation[] = [];
+  const items: StandardPresentation[] = [];
   for (const comp of generateGlobalEnumeration(2)) {
-    items.push(buildCanonicalPresentation([comp]));
+    items.push(buildStandardPresentation([comp]));
     if (items.length >= TARGET_COUNT) break;
   }
   console.log(
@@ -100,8 +100,8 @@ async function main(): Promise<void> {
   let totalFactors = 0;
 
   const tryAddVerifiedEdge = (
-    src: CanonicalPresentation,
-    tgt: CanonicalPresentation,
+    src: StandardPresentation,
+    tgt: StandardPresentation,
     phi: GeneratorMap,
     psi: GeneratorMap,
     note: string,
@@ -195,8 +195,8 @@ async function main(): Promise<void> {
   const tPass2 = performance.now();
 
   // Map each sampled item to its current component's simplest known representative
-  const getCompReps = (): Map<string, CanonicalPresentation> => {
-    const compBest = new Map<string, CanonicalPresentation>();
+  const getCompReps = (): Map<string, StandardPresentation> => {
+    const compBest = new Map<string, StandardPresentation>();
     for (const cp of items) {
       uf.ensure(cp.id);
       const root = uf.find(cp.id);
@@ -211,7 +211,7 @@ async function main(): Promise<void> {
       if (!compBest.has(root)) continue;
       let best = compBest.get(root)!;
       for (const m of members) {
-        const mcp = decodeCanonicalId(m);
+        const mcp = decodeStandardId(m);
         if (comparePresentationSimplicity(mcp, best) < 0) best = mcp;
       }
       compBest.set(root, best);
@@ -223,7 +223,7 @@ async function main(): Promise<void> {
   // Group representatives by abelianization, then partition each abelianization
   // group into connected components of the non-conflict relation (so classes with
   // differing ranks/rank-gated invariants that do not conflict are still paired).
-  const byAb = new Map<string, CanonicalPresentation[]>();
+  const byAb = new Map<string, StandardPresentation[]>();
   for (const rep of compReps.values()) {
     const ab = computeAbelianization(rep).formatted;
     let list = byAb.get(ab);
@@ -234,7 +234,7 @@ async function main(): Promise<void> {
     list.push(rep);
   }
 
-  const ambiguousBuckets: CanonicalPresentation[][] = [];
+  const ambiguousBuckets: StandardPresentation[][] = [];
   for (const group of byAb.values()) {
     if (group.length < 2) continue;
     const invs = group.map((cp) => computeDecidableInvariants(cp));
@@ -267,10 +267,10 @@ async function main(): Promise<void> {
     // Run wider search (length + 1, maxStates 180) on each representative in this ambiguous bucket
     const seenTargetToOwner = new Map<
       string,
-      { owner: CanonicalPresentation; entry: TietzeReachableEntry }
+      { owner: StandardPresentation; entry: TietzeReachableEntry }
     >();
     const bucketSimResults: Array<{
-      rep: CanonicalPresentation;
+      rep: StandardPresentation;
       visited: Map<string, TietzeReachableEntry>;
     }> = [];
 
@@ -329,19 +329,19 @@ async function main(): Promise<void> {
     if (distinctRoots.size >= 2) {
       for (const { rep, visited } of bucketSimResults) {
         const topVisited = Array.from(visited.values())
-          .sort((a, b) => comparePresentationSimplicity(a.canonical, b.canonical))
+          .sort((a, b) => comparePresentationSimplicity(a.standard, b.standard))
           .slice(0, 40);
 
         for (const base of topVisited) {
-          const swaps = findTietzeSubwordSwaps(base.canonical, {
+          const swaps = findTietzeSubwordSwaps(base.standard, {
             maxSubwordLength: 4,
             maxLengthIncrease: 2,
           });
           for (const [swapId, sw] of swaps.entries()) {
             const compEntry: TietzeReachableEntry = {
-              canonical: sw.canonical,
+              standard: sw.standard,
               phi: composeGeneratorMaps(base.phi, sw.phi, rep.rank),
-              psi: composeGeneratorMaps(sw.psi, base.psi, sw.canonical.rank),
+              psi: composeGeneratorMaps(sw.psi, base.psi, sw.standard.rank),
               depth: base.depth + 1,
             };
 
@@ -415,8 +415,8 @@ async function main(): Promise<void> {
   for (const raw of parsed.edges) {
     const cert = deserializeCertificate(raw);
     const conflicts = detectInvariantConflicts(
-      computeDecidableInvariants(decodeCanonicalId(cert.sourceId)),
-      computeDecidableInvariants(decodeCanonicalId(cert.targetId))
+      computeDecidableInvariants(decodeStandardId(cert.sourceId)),
+      computeDecidableInvariants(decodeStandardId(cert.targetId))
     );
     if (conflicts.length > 0) {
       throw new Error(

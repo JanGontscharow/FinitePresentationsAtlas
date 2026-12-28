@@ -1,12 +1,12 @@
-import { flattenCanonicalPresentation } from './canonicalId';
+import { flattenStandardPresentation } from './standardId';
 import type {
-  CanonicalPresentation,
   ConjugateProductWitness,
   GeneratorMap,
   IsomorphismCertificate,
   IsomorphismWitnessBundle,
   ObligationKind,
   SignedWord,
+  StandardPresentation,
   VerificationResult,
 } from './contracts';
 import {
@@ -97,8 +97,8 @@ export function validateGeneratorMap(
  * Builds the exact |R| + |S| + |X| + |Y| word triviality obligations for (phi, psi).
  */
 export function buildIsomorphismObligations(
-  source: CanonicalPresentation,
-  target: CanonicalPresentation,
+  source: StandardPresentation,
+  target: StandardPresentation,
   phi: GeneratorMap,
   psi: GeneratorMap
 ): {
@@ -107,8 +107,8 @@ export function buildIsomorphismObligations(
   psiPhiIds: VerificationObligation[];
   phiPsiIds: VerificationObligation[];
 } {
-  const flatSource = flattenCanonicalPresentation(source);
-  const flatTarget = flattenCanonicalPresentation(target);
+  const flatSource = flattenStandardPresentation(source);
+  const flatTarget = flattenStandardPresentation(target);
 
   const phiRelators: VerificationObligation[] = flatSource.relators.map((r, i) => ({
     kind: 'phi_relator',
@@ -152,8 +152,8 @@ export function buildIsomorphismObligations(
  * conjugate-product identities in the free group. Zero search.
  */
 export function verifyIsomorphismCertificate(
-  source: CanonicalPresentation,
-  target: CanonicalPresentation,
+  source: StandardPresentation,
+  target: StandardPresentation,
   phi: GeneratorMap,
   psi: GeneratorMap,
   witnesses: IsomorphismWitnessBundle

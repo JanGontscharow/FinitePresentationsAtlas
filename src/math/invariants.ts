@@ -1,6 +1,6 @@
 import { computeAlexanderPolynomials } from './alexander';
-import { flattenCanonicalPresentation } from './canonicalId';
-import type { CanonicalPresentation, InvariantRecord } from './contracts';
+import { flattenStandardPresentation } from './standardId';
+import type { InvariantRecord, StandardPresentation } from './contracts';
 import {
   countHomomorphisms,
   getReferenceGroupsForRank,
@@ -165,9 +165,9 @@ export const CLASSIFICATION_NOTICES: Record<string, ClassificationNotice> = {
   },
   trivial: {
     family: 'Trivial Group',
-    title: 'Unique Up to Isomorphism (Canonical Entry: 0)',
+    title: 'Unique Up to Isomorphism (Standard Entry: 0)',
     explanation:
-      'There is only one trivial group up to isomorphism (represented canonically by ID 0 = ⟨ | ⟩). Recognizing whether an arbitrary presentation defines the trivial group is undecidable (Adian–Rabin), so only presentations already proven trivial appear under a "known trivial" filter.',
+      'There is only one trivial group up to isomorphism (represented by standard ID 0 = ⟨ | ⟩). Recognizing whether an arbitrary presentation defines the trivial group is undecidable (Adian–Rabin), so only presentations already proven trivial appear under a "known trivial" filter.',
     classification: 'G ≅ {1}   (unique isomorphism class)',
   },
   cyclic_rank1: {
@@ -187,9 +187,9 @@ export interface AbelianizationResult {
 }
 
 export function computeAbelianization(
-  cp: CanonicalPresentation
+  cp: StandardPresentation
 ): AbelianizationResult {
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const rank = flat.generators.length;
 
   if (rank === 0) {
@@ -272,7 +272,7 @@ const MAX_INVARIANT_CACHE_SIZE = 4096;
  * - Homomorphism & epimorphism counts |Hom(G, Q)| / |Epi(G, Q)| into small finite groups (up to PSL(2,7))
  */
 export function computeDecidableInvariants(
-  cp: CanonicalPresentation
+  cp: StandardPresentation
 ): InvariantRecord[] {
   const cached = DECIDABLE_INVARIANT_CACHE.get(cp.id);
   if (cached) {
@@ -474,7 +474,7 @@ export function computeDecidableInvariants(
   // By Magnus's normal-closure theorem + Whitehead's theorem, <a, b | w> with G^ab ≅ ℤ
   // is abelian (equivalently ≅ ℤ) if and only if w is primitive in F_2.
   if (cp.rank === 2 && ab.freeRank === 1 && ab.torsionFactors.length === 0) {
-    const flat2 = flattenCanonicalPresentation(cp);
+    const flat2 = flattenStandardPresentation(cp);
     if (flat2.relators.length === 1) {
       if (isPrimitiveInF2(flat2.relators[0])) {
         setRec({

@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { IsomorphismForm } from '../components/IsomorphismForm';
 import { PresentationDisplay } from '../components/PresentationDisplay';
 import {
-  decodeCanonicalId,
-  formatCanonicalPresentation,
-} from '../math/canonicalId';
-import type { CanonicalPresentation } from '../math/contracts';
+  decodeStandardId,
+  formatStandardPresentation,
+} from '../math/standardId';
+import type { StandardPresentation } from '../math/contracts';
 import { buildFullInvariantRows } from '../math/invariants';
 import type { ComponentView } from '../storage/graphStore';
 import {
@@ -21,7 +21,7 @@ export function GroupEntryPage({ id }: { id: string }) {
   const { store, graphVersion, wordStyle, recordRecentId } = useWorkbench();
 
   const [parseError, setParseError] = useState<string | null>(null);
-  const [presentation, setPresentation] = useState<CanonicalPresentation | null>(
+  const [presentation, setPresentation] = useState<StandardPresentation | null>(
     null
   );
   const [component, setComponent] = useState<ComponentView | null>(null);
@@ -34,7 +34,7 @@ export function GroupEntryPage({ id }: { id: string }) {
 
   useEffect(() => {
     try {
-      const cp = decodeCanonicalId(id);
+      const cp = decodeStandardId(id);
       setPresentation(cp);
       setParseError(null);
       recordRecentId(cp.id);
@@ -95,7 +95,7 @@ export function GroupEntryPage({ id }: { id: string }) {
   if (parseError || !presentation) {
     return (
       <div className="alert alert-error">
-        <strong>Invalid Canonical Presentation ID:</strong> {parseError ?? id}
+        <strong>Invalid Standard Presentation ID:</strong> {parseError ?? id}
         <div style={{ marginTop: '0.5rem' }}>
           <a href="#/" className="btn btn-sm">
             Return to Workbench
@@ -286,7 +286,7 @@ export function GroupEntryPage({ id }: { id: string }) {
           ) : (
             <div>
               {peers.map((peerId) => {
-                const peer = decodeCanonicalId(peerId);
+                const peer = decodeStandardId(peerId);
                 const directCount = directEdgeCounts.get(peerId) ?? 0;
                 const composed = component?.composedMaps.get(peerId);
                 const isoLabel =
@@ -311,7 +311,7 @@ export function GroupEntryPage({ id }: { id: string }) {
                   >
                     <div className="flex-row" style={{ gap: '0.5rem' }}>
                       <a href={buildGroupHref(peerId)} className="math-expr">
-                        {formatCanonicalPresentation(peer, wordStyle)}
+                        {formatStandardPresentation(peer, wordStyle)}
                       </a>
                       <span className="math-id">{peerId}</span>
                     </div>

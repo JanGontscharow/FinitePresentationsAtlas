@@ -4,8 +4,8 @@ A browser-first, serverless encyclopedia and verification workbench for **finite
 
 ## Features
 
-- **Canonical Presentation Normalizer**: Relabeling-invariant abbreviation elimination, free-product decomposition, and exact hyperoctahedral ($B_r$) canonicalization producing lossless URL-safe IDs (`0`, `1`, `2_abAB`, `1_aa~1_aa`).
-- **Systematic Partition Browser**: Orderly enumeration of connected, abbreviation-free canonical presentations by `(maxgen, partition)` with precomputed static JSON buckets (total length ≤ 8), Web Worker lazy streaming, pagination fallback, and combinatorial guardrails.
+- **Presentation Standardizer**: Relabeling-invariant abbreviation elimination, free-product decomposition, and exact hyperoctahedral ($B_r$) standardization producing lossless URL-safe standard IDs (`0`, `1`, `2_abAB`, `1_aa~1_aa`).
+- **Systematic Partition Browser**: Orderly enumeration of connected, abbreviation-free standard presentations by `(maxgen, partition)` with precomputed static JSON buckets (total length ≤ 8), Web Worker lazy streaming, pagination fallback, and combinatorial guardrails.
 - **Machine-Checkable Isomorphism Certificates**: Deterministic linear-time verification of explicit generator maps $(\Phi, \Psi)$ backed by conjugate-product witnesses (algebraic van Kampen diagrams), plus a **proof-carrying Knuth-Bendix auto-prover** running in a Web Worker.
 - **Equivalence Classes & Invariants**: Union-Find component merging, automatic transitive generator-map composition, Smith Normal Form abelianization ($G/[G,G]$), and invariant conflict warnings.
 

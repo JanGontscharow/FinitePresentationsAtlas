@@ -1,11 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { NormalizationResult } from '../math/contracts';
+import type { StandardizationResult } from '../math/contracts';
 import type { GraphStats, GraphStore } from '../storage/graphStore';
 import { defaultGraphStore } from '../storage/staticJsonStore';
 
-export interface NormalizedCarryover {
+export interface StandardizedCarryover {
   rawInput: string;
-  result: NormalizationResult;
+  result: StandardizationResult;
 }
 
 interface WorkbenchContextValue {
@@ -16,8 +16,8 @@ interface WorkbenchContextValue {
   bumpGraphVersion: () => void;
   wordStyle: 'case' | 'inverse';
   toggleWordStyle: () => void;
-  lastNormalized: NormalizedCarryover | null;
-  setLastNormalized: (item: NormalizedCarryover | null) => void;
+  lastStandardized: StandardizedCarryover | null;
+  setLastStandardized: (item: StandardizedCarryover | null) => void;
   recentIds: string[];
   recordRecentId: (id: string) => void;
 }
@@ -28,7 +28,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
   const [storeReady, setStoreReady] = useState(false);
   const [graphVersion, setGraphVersion] = useState(0);
   const [wordStyle, setWordStyle] = useState<'case' | 'inverse'>('case');
-  const [lastNormalized, setLastNormalized] = useState<NormalizedCarryover | null>(
+  const [lastStandardized, setLastStandardized] = useState<StandardizedCarryover | null>(
     null
   );
   const [recentIds, setRecentIds] = useState<string[]>([]);
@@ -46,6 +46,7 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       setStats(defaultGraphStore.getStats());
       setStoreReady(true);
+      setGraphVersion((v) => v + 1);
     });
     return () => {
       active = false;
@@ -78,8 +79,8 @@ export function WorkbenchProvider({ children }: { children: React.ReactNode }) {
         bumpGraphVersion,
         wordStyle,
         toggleWordStyle,
-        lastNormalized,
-        setLastNormalized,
+        lastStandardized,
+        setLastStandardized,
         recentIds,
         recordRecentId,
       }}

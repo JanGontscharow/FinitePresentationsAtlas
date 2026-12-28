@@ -7,7 +7,7 @@ import type { ComposedPathResult } from '../math/verifyCertificate';
 
 export interface ComponentView {
   componentId: string;
-  canonicalRepresentativeId: string;
+  standardRepresentativeId: string;
   memberIds: string[];
   directEdges: IsomorphismCertificate[];
   composedMaps: Map<string, ComposedPathResult>;
@@ -34,7 +34,7 @@ export interface AddEdgeResult {
  */
 export interface GraphStore {
   load(): Promise<void>;
-  getComponent(canonicalId: string): Promise<ComponentView>;
+  getComponent(standardId: string): Promise<ComponentView>;
   addEdge(
     certificate: IsomorphismCertificate,
     options?: { allowConflicts?: boolean }

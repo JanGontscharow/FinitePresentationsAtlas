@@ -1,9 +1,9 @@
 import { wordToAscii, wordToDisplay, letterToString } from './alphabet';
 import type {
-  CanonicalComponent,
-  CanonicalPresentation,
   RawPresentation,
   SignedWord,
+  StandardComponent,
+  StandardPresentation,
 } from './contracts';
 import { parseWord } from './parser';
 
@@ -31,19 +31,19 @@ export function encodeComponentId(
   return `${rank}_${relators.map((r) => wordToAscii(r)).join('_')}`;
 }
 
-export function buildCanonicalComponent(
+export function buildStandardComponent(
   rank: number,
   relators: SignedWord[]
-): CanonicalComponent {
+): StandardComponent {
   const totalLength = relators.reduce((sum, r) => sum + r.length, 0);
   const partition = computePartitionMultiplicities(relators);
   const id = encodeComponentId(rank, relators);
   return { id, rank, totalLength, partition, relators };
 }
 
-export function buildCanonicalPresentation(
-  components: CanonicalComponent[]
-): CanonicalPresentation {
+export function buildStandardPresentation(
+  components: StandardComponent[]
+): StandardPresentation {
   const isTrivial = components.length === 0;
   const isConnected = components.length <= 1;
   const id = isTrivial ? '0' : components.map((c) => c.id).join('~');
@@ -59,7 +59,7 @@ export function buildCanonicalPresentation(
   };
 }
 
-export function decodeComponentId(componentId: string): CanonicalComponent {
+export function decodeComponentId(componentId: string): StandardComponent {
   const trimmed = componentId.trim();
   if (trimmed === '' || trimmed === '0') {
     throw new Error(`Invalid component ID '${componentId}'`);
@@ -86,39 +86,39 @@ export function decodeComponentId(componentId: string): CanonicalComponent {
     }
     relators.push(w);
   }
-  return buildCanonicalComponent(rank, relators);
+  return buildStandardComponent(rank, relators);
 }
 
 /**
- * Losslessly parses a canonical Atlas ID ("0", "1", "2_abAB", "1_aa~1_aa")
- * back into a CanonicalPresentation without needing any database lookup.
+ * Losslessly parses a standard Atlas ID ("0", "1", "2_abAB", "1_aa~1_aa")
+ * back into a StandardPresentation without needing any database lookup.
  */
-export function decodeCanonicalId(id: string): CanonicalPresentation {
+export function decodeStandardId(id: string): StandardPresentation {
   const trimmed = id.trim();
   if (trimmed === '0') {
-    return buildCanonicalPresentation([]);
+    return buildStandardPresentation([]);
   }
   if (trimmed === '') {
-    throw new Error('Canonical ID cannot be empty');
+    throw new Error('Standard ID cannot be empty');
   }
   const compIds = trimmed.split('~');
   const components = compIds.map(decodeComponentId);
-  return buildCanonicalPresentation(components);
+  return buildStandardPresentation(components);
 }
 
 /**
- * Flattens a CanonicalPresentation (single or multi-component free product)
- * into a single RawPresentation over generators 1..cp.rank by offsetting each
+ * Flattens a StandardPresentation (single or multi-component free product)
+ * into a single RawPresentation over generators 1..sp.rank by offsetting each
  * component's generators disjointly.
  */
-export function flattenCanonicalPresentation(
-  cp: CanonicalPresentation
+export function flattenStandardPresentation(
+  sp: StandardPresentation
 ): RawPresentation {
   const generators: number[] = [];
   const relators: SignedWord[] = [];
   let offset = 0;
 
-  for (const comp of cp.components) {
+  for (const comp of sp.components) {
     for (let g = 1; g <= comp.rank; g++) {
       generators.push(offset + g);
     }
@@ -135,12 +135,12 @@ export function flattenCanonicalPresentation(
   return { generators, relators };
 }
 
-export function formatCanonicalPresentation(
-  cp: CanonicalPresentation,
+export function formatStandardPresentation(
+  sp: StandardPresentation,
   wordStyle: 'case' | 'inverse' = 'case'
 ): string {
-  if (cp.isTrivial) return '⟨ | ⟩';
-  const flat = flattenCanonicalPresentation(cp);
+  if (sp.isTrivial) return '⟨ | ⟩';
+  const flat = flattenStandardPresentation(sp);
   const gens = flat.generators.map((g) => letterToString(g, true)).join(', ');
   const rels = flat.relators.map((r) => wordToDisplay(r, wordStyle)).join(', ');
   return `⟨${gens} | ${rels}⟩`;

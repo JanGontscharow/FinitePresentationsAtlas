@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { autoProveIsomorphism } from '../src/math/autoProver';
-import { decodeCanonicalId } from '../src/math/canonicalId';
+import { decodeStandardId } from '../src/math/standardId';
 import {
   comparePresentationSimplicity,
   findTietzeSubwordSwaps,
@@ -40,7 +40,7 @@ describe('Havas & Nielsen/Tietze Simplification Utility', () => {
     ];
 
     for (const [srcId, expectedTargetId] of cases) {
-      const src = decodeCanonicalId(srcId);
+      const src = decodeStandardId(srcId);
       const res = simplifyWithTietze(src, {
         maxStates: 80,
         maxLengthIncrease: 0,
@@ -61,7 +61,7 @@ describe('Havas & Nielsen/Tietze Simplification Utility', () => {
 
   it('handles trivial, free, and already-minimal presentations cleanly', () => {
     for (const id of ['0', '1', '1~1', '2_abAB']) {
-      const cp = decodeCanonicalId(id);
+      const cp = decodeStandardId(id);
       const res = simplifyWithTietze(cp, { maxStates: 30 });
       expect(res.best.id).toBe(id);
       expect(res.improved).toBe(false);
@@ -77,7 +77,7 @@ describe('Havas & Nielsen/Tietze Simplification Utility', () => {
     ];
 
     for (const [srcId, expectedNeighborId] of swapPairs) {
-      const src = decodeCanonicalId(srcId);
+      const src = decodeStandardId(srcId);
       const swaps = findTietzeSubwordSwaps(src, {
         maxSubwordLength: 4,
         maxLengthIncrease: 2,
@@ -85,7 +85,7 @@ describe('Havas & Nielsen/Tietze Simplification Utility', () => {
       const hit = swaps.get(expectedNeighborId);
       expect(hit, `Expected subword swap ${srcId} -> ${expectedNeighborId}`).toBeDefined();
 
-      const proved = autoProveIsomorphism(src, hit!.canonical, hit!.phi, hit!.psi, {
+      const proved = autoProveIsomorphism(src, hit!.standard, hit!.phi, hit!.psi, {
         timeoutMs: 3000,
         maxRules: 4000,
       });
@@ -97,8 +97,8 @@ describe('Havas & Nielsen/Tietze Simplification Utility', () => {
   });
 
   it('uses deterministic locale-independent LenLex ordering when tie-breaking equal-complexity presentations', () => {
-    const pos = decodeCanonicalId('2_aababb');
-    const neg = decodeCanonicalId('2_aabABB');
+    const pos = decodeStandardId('2_aababb');
+    const neg = decodeStandardId('2_aabABB');
     // Positive letter 'a' (+1) < inverse 'A' (-1) in deterministic LenLex order
     expect(comparePresentationSimplicity(pos, neg)).toBeLessThan(0);
     expect(comparePresentationSimplicity(neg, pos)).toBeGreaterThan(0);

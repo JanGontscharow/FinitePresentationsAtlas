@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react';
 import { PresentationDisplay } from '../components/PresentationDisplay';
 import { PresentationInput } from '../components/PresentationInput';
-import { decodeCanonicalId, formatCanonicalPresentation } from '../math/canonicalId';
-import type { NormalizationResult } from '../math/contracts';
+import { decodeStandardId, formatStandardPresentation } from '../math/standardId';
+import type { StandardizationResult } from '../math/contracts';
 import {
   getSelectablePartitionsForLengthRank,
   getValidRanksForLength,
 } from '../math/enumerate';
-import { computeAbelianization } from '../math/invariants';
 import {
   buildBrowseHref,
   buildConnectHref,
@@ -23,11 +22,12 @@ const TOTAL_LENGTHS = Array.from({ length: 19 }, (_, i) => i + 2); // 2..20
 export function HomePage() {
   const {
     store,
+    storeReady,
     stats,
     graphVersion,
     wordStyle,
-    lastNormalized,
-    setLastNormalized,
+    lastStandardized,
+    setLastStandardized,
     recordRecentId,
     recentIds,
   } = useWorkbench();
@@ -70,9 +70,9 @@ export function HomePage() {
     if (nextParts.length > 0) setSelectedPartKey(nextParts[0].join('-'));
   };
 
-  const handleNormalized = (result: NormalizationResult, rawInput: string) => {
-    setLastNormalized({ rawInput, result });
-    recordRecentId(result.canonical.id);
+  const handleStandardized = (result: StandardizationResult, rawInput: string) => {
+    setLastStandardized({ rawInput, result });
+    recordRecentId(result.standard.id);
   };
 
   const featuredPairs = useMemo(() => {
@@ -89,11 +89,8 @@ export function HomePage() {
       if (out.length >= 8) break;
     }
     return out;
-  }, [store, graphVersion]);
-  const activeResult = lastNormalized?.result ?? null;
-  const activeAbelianization = activeResult
-    ? computeAbelianization(activeResult.canonical)
-    : null;
+  }, [store, storeReady, graphVersion]);
+  const activeResult = lastStandardized?.result ?? null;
 
   return (
     <div>
@@ -101,9 +98,9 @@ export function HomePage() {
         <h1>Atlas of Finitely Presented Groups</h1>
 
         <PresentationInput
-          label="Normalize a presentation"
-          initialValue={lastNormalized?.rawInput ?? ''}
-          onNormalized={handleNormalized}
+          label="Standardize a presentation"
+          initialValue={lastStandardized?.rawInput ?? ''}
+          onStandardized={handleStandardized}
         />
 
         {activeResult && (
@@ -112,35 +109,22 @@ export function HomePage() {
             style={{ marginTop: '1rem', marginBottom: 0, background: '#fff' }}
           >
             <div className="flex-between">
-              <PresentationDisplay presentation={activeResult.canonical} />
+              <PresentationDisplay presentation={activeResult.standard} />
               <div className="flex-row">
                 <a
-                  href={buildGroupHref(activeResult.canonical.id)}
+                  href={buildGroupHref(activeResult.standard.id)}
                   className="btn btn-primary"
                 >
                   Entry →
                 </a>
                 <a
-                  href={buildConnectHref(activeResult.canonical.id)}
+                  href={buildConnectHref(activeResult.standard.id)}
                   className="btn"
                 >
                   Link Isomorphism
                 </a>
               </div>
             </div>
-            {activeAbelianization && (
-              <div className="muted" style={{ marginTop: '0.55rem' }}>
-                G/[G,G] ={' '}
-                <strong style={{ color: 'var(--text)' }}>
-                  {activeAbelianization.formatted}
-                </strong>
-                {activeAbelianization.isTrivial && (
-                  <span className="badge badge-true" style={{ marginLeft: 8 }}>
-                    Perfect
-                  </span>
-                )}
-              </div>
-            )}
           </div>
         )}
       </section>
@@ -280,32 +264,38 @@ export function HomePage() {
         </div>
 
         <div className="grid-cards">
-          {featuredPairs.map((edge) => {
-            const src = decodeCanonicalId(edge.sourceId);
-            const tgt = decodeCanonicalId(edge.targetId);
-            return (
-              <a
-                key={edge.id}
-                href={buildIsoHref(edge.sourceId, edge.targetId)}
-                className="browse-item iso-card"
-              >
-                <div className="iso-pair">
-                  <span className="math-expr">
-                    {formatCanonicalPresentation(src, wordStyle)}
-                  </span>
-                  <span className="iso-symbol">≅</span>
-                  <span className="math-expr">
-                    {formatCanonicalPresentation(tgt, wordStyle)}
-                  </span>
-                </div>
-                {edge.note && (
-                  <div className="iso-note-popover" role="tooltip">
-                    {edge.note}
+          {!storeReady && featuredPairs.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>
+              Loading verified isomorphisms…
+            </p>
+          ) : (
+            featuredPairs.map((edge) => {
+              const src = decodeStandardId(edge.sourceId);
+              const tgt = decodeStandardId(edge.targetId);
+              return (
+                <a
+                  key={edge.id}
+                  href={buildIsoHref(edge.sourceId, edge.targetId)}
+                  className="browse-item iso-card"
+                >
+                  <div className="iso-pair">
+                    <span className="math-expr">
+                      {formatStandardPresentation(src, wordStyle)}
+                    </span>
+                    <span className="iso-symbol">≅</span>
+                    <span className="math-expr">
+                      {formatStandardPresentation(tgt, wordStyle)}
+                    </span>
                   </div>
-                )}
-              </a>
-            );
-          })}
+                  {edge.note && (
+                    <div className="iso-note-popover" role="tooltip">
+                      {edge.note}
+                    </div>
+                  )}
+                </a>
+              );
+            })
+          )}
         </div>
       </section>
     </div>

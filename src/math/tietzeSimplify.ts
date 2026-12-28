@@ -1,8 +1,8 @@
-import { flattenCanonicalPresentation } from './canonicalId';
+import { flattenStandardPresentation } from './standardId';
 import type {
-  CanonicalPresentation,
   GeneratorMap,
   SignedWord,
+  StandardPresentation,
 } from './contracts';
 import {
   compareWordTuples,
@@ -13,10 +13,10 @@ import {
   rotateWord,
   substituteWord,
 } from './freeGroup';
-import { normalizePresentation } from './normalize';
+import { standardizePresentation } from './standardize';
 
 export interface TietzeReachableEntry {
-  canonical: CanonicalPresentation;
+  standard: StandardPresentation;
   /** Map from original presentation's generators to this presentation's generators. */
   phi: GeneratorMap;
   /** Map from this presentation's generators back to original presentation's generators. */
@@ -25,19 +25,19 @@ export interface TietzeReachableEntry {
 }
 
 export interface TietzeSimplifyResult {
-  original: CanonicalPresentation;
-  /** Simplest canonical presentation discovered (minimum rank, totalLength, relatorCount, id). */
-  best: CanonicalPresentation;
+  original: StandardPresentation;
+  /** Simplest standard presentation discovered (minimum rank, totalLength, relatorCount, id). */
+  best: StandardPresentation;
   phi: GeneratorMap;
   psi: GeneratorMap;
   /** True if a strictly simpler (or smaller-ID) presentation than `original` was found. */
   improved: boolean;
-  /** All canonical presentations reached during bounded search (for meet-in-the-middle). */
+  /** All standard presentations reached during bounded search (for meet-in-the-middle). */
   visited: Map<string, TietzeReachableEntry>;
 }
 
 export interface TietzeSimplifyOptions {
-  /** Maximum number of distinct canonical presentations to expand. Default: 80. */
+  /** Maximum number of distinct standard presentations to expand. Default: 80. */
   maxStates?: number;
   /** Allow exploring neighbors up to `original.totalLength + maxLengthIncrease`. Default: 0. */
   maxLengthIncrease?: number;
@@ -46,16 +46,16 @@ export interface TietzeSimplifyOptions {
 }
 
 /**
- * Compares two canonical presentations by simplicity (100% locale-independent):
+ * Compares two standard presentations by simplicity (100% locale-independent):
  *   1. Fewer generators (rank)
  *   2. Shorter total relator length
  *   3. Fewer relators
- *   4. Canonical FinitePresentations.jl LenLex order on relators (a < A < b < B ...)
- *   5. Deterministic UTF-16 code-point order on canonical ID
+ *   4. Standard FinitePresentations.jl LenLex order on relators (a < A < b < B ...)
+ *   5. Deterministic UTF-16 code-point order on standard ID
  */
 export function comparePresentationSimplicity(
-  a: CanonicalPresentation,
-  b: CanonicalPresentation
+  a: StandardPresentation,
+  b: StandardPresentation
 ): number {
   if (a.rank !== b.rank) return a.rank - b.rank;
   if (a.totalLength !== b.totalLength) return a.totalLength - b.totalLength;
@@ -221,17 +221,17 @@ function havasEqualLengthNeighbors(relators: readonly SignedWord[]): number[][][
 }
 
 /**
- * Applies a single normalization + Havas reduction loop (alternating Havas relator
- * shortening and canonical abbreviation elimination until a fixed point is reached),
+ * Applies a single standardization + Havas reduction loop (alternating Havas relator
+ * shortening and standard abbreviation elimination until a fixed point is reached),
  * tracking exact generator maps.
  */
 function reduceToFixedPoint(
   rank: number,
   relators: readonly SignedWord[]
 ): {
-  canonical: CanonicalPresentation;
-  toCanonical: GeneratorMap;
-  fromCanonical: GeneratorMap;
+  standard: StandardPresentation;
+  toStandard: GeneratorMap;
+  fromStandard: GeneratorMap;
 } {
   let curRank = rank;
   let curRels: readonly SignedWord[] = relators;
@@ -241,15 +241,15 @@ function reduceToFixedPoint(
   for (let iter = 0; iter < 12; iter++) {
     const havas = havasReduceRelators(curRels);
     const gens = Array.from({ length: curRank }, (_, i) => i + 1);
-    const norm = normalizePresentation({
+    const std = standardizePresentation({
       generators: gens,
       relators: havas.relators,
     });
 
-    toCur = composeGeneratorMaps(toCur, norm.toCanonical, rank);
-    fromCur = composeGeneratorMaps(norm.fromCanonical, fromCur, norm.canonical.rank);
+    toCur = composeGeneratorMaps(toCur, std.toStandard, rank);
+    fromCur = composeGeneratorMaps(std.fromStandard, fromCur, std.standard.rank);
 
-    const flat = flattenCanonicalPresentation(norm.canonical);
+    const flat = flattenStandardPresentation(std.standard);
     const nextRank = flat.generators.length;
     const nextRels = flat.relators;
 
@@ -257,9 +257,9 @@ function reduceToFixedPoint(
     const checkHavas = havasReduceRelators(nextRels);
     if (!checkHavas.changed) {
       return {
-        canonical: norm.canonical,
-        toCanonical: toCur,
-        fromCanonical: fromCur,
+        standard: std.standard,
+        toStandard: toCur,
+        fromStandard: fromCur,
       };
     }
 
@@ -268,17 +268,17 @@ function reduceToFixedPoint(
   }
 
   const finalGens = Array.from({ length: curRank }, (_, i) => i + 1);
-  const finalNorm = normalizePresentation({
+  const finalStd = standardizePresentation({
     generators: finalGens,
     relators: Array.from(curRels),
   });
   return {
-    canonical: finalNorm.canonical,
-    toCanonical: composeGeneratorMaps(toCur, finalNorm.toCanonical, rank),
-    fromCanonical: composeGeneratorMaps(
-      finalNorm.fromCanonical,
+    standard: finalStd.standard,
+    toStandard: composeGeneratorMaps(toCur, finalStd.toStandard, rank),
+    fromStandard: composeGeneratorMaps(
+      finalStd.fromStandard,
       fromCur,
-      finalNorm.canonical.rank
+      finalStd.standard.rank
     ),
   };
 }
@@ -308,28 +308,28 @@ function generateElementaryNielsenMoves(rank: number): NielsenMove[] {
 }
 
 /**
- * Runs bounded Havas + Nielsen/Tietze simplification from `cp`, tracking exact
- * invertible generator maps (phi, psi) to every reached canonical presentation.
+ * Runs bounded Havas + Nielsen/Tietze simplification from `sp`, tracking exact
+ * invertible generator maps (phi, psi) to every reached standard presentation.
  */
 export function simplifyWithTietze(
-  cp: CanonicalPresentation,
+  sp: StandardPresentation,
   options: TietzeSimplifyOptions = {}
 ): TietzeSimplifyResult {
   const maxStates = options.maxStates ?? 80;
   const maxLengthIncrease = options.maxLengthIncrease ?? 0;
   const maxDepth = options.maxDepth ?? 6;
 
-  const origRank = cp.rank;
-  const flatOrig = flattenCanonicalPresentation(cp);
+  const origRank = sp.rank;
+  const flatOrig = flattenStandardPresentation(sp);
 
   const visited = new Map<string, TietzeReachableEntry>();
   const startEntry: TietzeReachableEntry = {
-    canonical: cp,
+    standard: sp,
     phi: identityMap(origRank),
     psi: identityMap(origRank),
     depth: 0,
   };
-  visited.set(cp.id, startEntry);
+  visited.set(sp.id, startEntry);
 
   // Immediately run Havas + abbreviation fixed-point reduction on the start state
   const initRed = reduceToFixedPoint(origRank, flatOrig.relators);
@@ -338,12 +338,12 @@ export function simplifyWithTietze(
   const queue: TietzeReachableEntry[] = [];
 
   const registerState = (
-    canonical: CanonicalPresentation,
+    standard: StandardPresentation,
     phi: GeneratorMap,
     psi: GeneratorMap,
     depth: number
   ): void => {
-    const existing = visited.get(canonical.id);
+    const existing = visited.get(standard.id);
     if (existing) {
       if (depth < existing.depth) {
         existing.phi = phi;
@@ -352,9 +352,9 @@ export function simplifyWithTietze(
       }
       return;
     }
-    const entry: TietzeReachableEntry = { canonical, phi, psi, depth };
-    visited.set(canonical.id, entry);
-    if (comparePresentationSimplicity(canonical, bestEntry.canonical) < 0) {
+    const entry: TietzeReachableEntry = { standard, phi, psi, depth };
+    visited.set(standard.id, entry);
+    if (comparePresentationSimplicity(standard, bestEntry.standard) < 0) {
       bestEntry = entry;
     }
     if (depth < maxDepth && visited.size < maxStates) {
@@ -362,11 +362,11 @@ export function simplifyWithTietze(
     }
   };
 
-  if (initRed.canonical.id !== cp.id) {
+  if (initRed.standard.id !== sp.id) {
     registerState(
-      initRed.canonical,
-      initRed.toCanonical,
-      initRed.fromCanonical,
+      initRed.standard,
+      initRed.toStandard,
+      initRed.fromStandard,
       1
     );
   }
@@ -379,7 +379,7 @@ export function simplifyWithTietze(
     let bestIdx = 0;
     for (let k = 1; k < queue.length; k++) {
       if (
-        comparePresentationSimplicity(queue[k].canonical, queue[bestIdx].canonical) < 0
+        comparePresentationSimplicity(queue[k].standard, queue[bestIdx].standard) < 0
       ) {
         bestIdx = k;
       }
@@ -388,12 +388,12 @@ export function simplifyWithTietze(
     expanded++;
 
     if (cur.depth >= maxDepth) continue;
-    const curRank = cur.canonical.rank;
+    const curRank = cur.standard.rank;
     if (curRank === 0) continue;
 
-    const flatCur = flattenCanonicalPresentation(cur.canonical);
+    const flatCur = flattenStandardPresentation(cur.standard);
     const maxAllowedLen =
-      Math.min(cp.totalLength, bestEntry.canonical.totalLength) + maxLengthIncrease;
+      Math.min(sp.totalLength, bestEntry.standard.totalLength) + maxLengthIncrease;
 
     // 1) Elementary Nielsen moves
     if (curRank >= 2 && curRank <= 5) {
@@ -404,7 +404,7 @@ export function simplifyWithTietze(
         const oldToNew = identityMap(curRank);
         oldToNew[mv.i] = mv.subWord;
 
-        // Fast length pre-check before full normalization!
+        // Fast length pre-check before full standardization!
         let nextTotalLen = 0;
         let candidateRels: number[][] = [];
         for (const rel of flatCur.relators) {
@@ -450,21 +450,21 @@ export function simplifyWithTietze(
         newToOld[mv.i] = mv.invSubWord;
 
         const red = reduceToFixedPoint(curRank, candidateRels);
-        if (red.canonical.totalLength > maxAllowedLen && red.canonical.rank >= curRank) {
+        if (red.standard.totalLength > maxAllowedLen && red.standard.rank >= curRank) {
           continue;
         }
 
-        const stepToRed = composeGeneratorMaps(oldToNew, red.toCanonical, curRank);
+        const stepToRed = composeGeneratorMaps(oldToNew, red.toStandard, curRank);
         const redToStep = composeGeneratorMaps(
-          red.fromCanonical,
+          red.fromStandard,
           newToOld,
-          red.canonical.rank
+          red.standard.rank
         );
 
         const nextPhi = composeGeneratorMaps(cur.phi, stepToRed, origRank);
-        const nextPsi = composeGeneratorMaps(redToStep, cur.psi, red.canonical.rank);
+        const nextPsi = composeGeneratorMaps(redToStep, cur.psi, red.standard.rank);
 
-        registerState(red.canonical, nextPhi, nextPsi, cur.depth + 1);
+        registerState(red.standard, nextPhi, nextPsi, cur.depth + 1);
       }
     }
 
@@ -474,26 +474,26 @@ export function simplifyWithTietze(
       for (const nextRels of swaps) {
         if (visited.size >= maxStates) break;
         const red = reduceToFixedPoint(curRank, nextRels);
-        if (red.canonical.totalLength > maxAllowedLen && red.canonical.rank >= curRank) {
+        if (red.standard.totalLength > maxAllowedLen && red.standard.rank >= curRank) {
           continue;
         }
-        const nextPhi = composeGeneratorMaps(cur.phi, red.toCanonical, origRank);
+        const nextPhi = composeGeneratorMaps(cur.phi, red.toStandard, origRank);
         const nextPsi = composeGeneratorMaps(
-          red.fromCanonical,
+          red.fromStandard,
           cur.psi,
-          red.canonical.rank
+          red.standard.rank
         );
-        registerState(red.canonical, nextPhi, nextPsi, cur.depth + 1);
+        registerState(red.standard, nextPhi, nextPsi, cur.depth + 1);
       }
     }
   }
 
   return {
-    original: cp,
-    best: bestEntry.canonical,
+    original: sp,
+    best: bestEntry.standard,
     phi: bestEntry.phi,
     psi: bestEntry.psi,
-    improved: bestEntry.canonical.id !== cp.id,
+    improved: bestEntry.standard.id !== sp.id,
     visited,
   };
 }
@@ -550,13 +550,13 @@ function replaceSubwordBest(
  * <a, b | a^5 b^2> ~= <a, b | a^3 b^2 a^2 b^2> (via c = a^2, eliminating a).
  */
 export function findTietzeSubwordSwaps(
-  cp: CanonicalPresentation,
+  sp: StandardPresentation,
   options: { maxSubwordLength?: number; maxLengthIncrease?: number } = {}
 ): Map<string, TietzeReachableEntry> {
   const maxSubLen = options.maxSubwordLength ?? 4;
   const maxLengthIncrease = options.maxLengthIncrease ?? 2;
 
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(sp);
   const r = flat.generators.length;
   const found = new Map<string, TietzeReachableEntry>();
   if (r === 0 || flat.relators.length === 0) return found;
@@ -577,7 +577,7 @@ export function findTietzeSubwordSwaps(
   }
 
   const newGen = r + 1;
-  const maxAllowedLen = cp.totalLength + maxLengthIncrease;
+  const maxAllowedLen = sp.totalLength + maxLengthIncrease;
 
   for (const sub of subwordSet.values()) {
     const defRel = concatWords([-newGen], sub);
@@ -633,34 +633,34 @@ export function findTietzeSubwordSwaps(
             newTotalLen += w.length;
           }
         }
-        // Loose pre-filter before full normalization (normalization may eliminate more)
+        // Loose pre-filter before full standardization (standardization may eliminate more)
         if (newTotalLen > maxAllowedLen + 6) continue;
 
-        const norm = normalizePresentation({
+        const std = standardizePresentation({
           generators: remGens,
           relators: newRels,
         });
-        if (norm.canonical.id === cp.id) continue;
+        if (std.standard.id === sp.id) continue;
         if (
-          norm.canonical.totalLength > maxAllowedLen &&
-          norm.canonical.rank >= r
+          std.standard.totalLength > maxAllowedLen &&
+          std.standard.rank >= r
         ) {
           continue;
         }
-        if (found.has(norm.canonical.id)) continue;
+        if (found.has(std.standard.id)) continue;
 
         const phi: GeneratorMap = {};
         for (let g = 1; g <= r; g++) {
           const inRem = g === elimG ? replacement : [g];
-          phi[g] = freelyReduce(substituteWord(inRem, norm.toCanonical));
+          phi[g] = freelyReduce(substituteWord(inRem, std.toStandard));
         }
         const psi: GeneratorMap = {};
-        for (let c = 1; c <= norm.canonical.rank; c++) {
-          psi[c] = freelyReduce(substituteWord(norm.fromCanonical[c], fromAug));
+        for (let c = 1; c <= std.standard.rank; c++) {
+          psi[c] = freelyReduce(substituteWord(std.fromStandard[c], fromAug));
         }
 
-        found.set(norm.canonical.id, {
-          canonical: norm.canonical,
+        found.set(std.standard.id, {
+          standard: std.standard,
           phi,
           psi,
           depth: 1,

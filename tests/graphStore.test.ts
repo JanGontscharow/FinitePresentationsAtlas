@@ -3,12 +3,12 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { autoProveIsomorphism } from '../src/math/autoProver';
 import {
-  decodeCanonicalId,
-  flattenCanonicalPresentation,
-} from '../src/math/canonicalId';
+  decodeStandardId,
+  flattenStandardPresentation,
+} from '../src/math/standardId';
 import type { GeneratorMap, IsomorphismCertificate } from '../src/math/contracts';
 import { freelyReduce, substituteWord } from '../src/math/freeGroup';
-import { normalizePresentation } from '../src/math/normalize';
+import { standardizePresentation } from '../src/math/standardize';
 import { parseGeneratorMap, parsePresentation } from '../src/math/parser';
 import { verifyIsomorphismCertificate } from '../src/math/verifyCertificate';
 import {
@@ -25,35 +25,35 @@ function makeCert(
   phiStr: string,
   psiStr: string
 ): IsomorphismCertificate {
-  const normS = normalizePresentation(parsePresentation(srcStr));
-  const normT = normalizePresentation(parsePresentation(tgtStr));
+  const stdS = standardizePresentation(parsePresentation(srcStr));
+  const stdT = standardizePresentation(parsePresentation(tgtStr));
   const rawPhi = parseGeneratorMap(phiStr);
   const rawPsi = parseGeneratorMap(psiStr);
-  const flatS = flattenCanonicalPresentation(normS.canonical);
-  const flatT = flattenCanonicalPresentation(normT.canonical);
+  const flatS = flattenStandardPresentation(stdS.standard);
+  const flatT = flattenStandardPresentation(stdT.standard);
 
   const phi: GeneratorMap = {};
   for (const cg of flatS.generators) {
     phi[cg] = freelyReduce(
-      substituteWord(substituteWord(normS.fromCanonical[cg], rawPhi), normT.toCanonical)
+      substituteWord(substituteWord(stdS.fromStandard[cg], rawPhi), stdT.toStandard)
     );
   }
   const psi: GeneratorMap = {};
   for (const cg of flatT.generators) {
     psi[cg] = freelyReduce(
-      substituteWord(substituteWord(normT.fromCanonical[cg], rawPsi), normS.toCanonical)
+      substituteWord(substituteWord(stdT.fromStandard[cg], rawPsi), stdS.toStandard)
     );
   }
 
-  const res = autoProveIsomorphism(normS.canonical, normT.canonical, phi, psi, {
+  const res = autoProveIsomorphism(stdS.standard, stdT.standard, phi, psi, {
     timeoutMs: 5000,
     maxRules: 5000,
   });
   expect(res.valid).toBe(true);
   return {
     id,
-    sourceId: normS.canonical.id,
-    targetId: normT.canonical.id,
+    sourceId: stdS.standard.id,
+    targetId: stdT.standard.id,
     phi,
     psi,
     witnesses: res.witnesses!,
@@ -121,8 +121,8 @@ describe('StaticJsonGraphStore (Union-Find, Transitivity, Invariant Propagation)
 
     for (const rawEdge of data.edges) {
       const cert = deserializeCertificate(rawEdge);
-      const src = decodeCanonicalId(cert.sourceId);
-      const tgt = decodeCanonicalId(cert.targetId);
+      const src = decodeStandardId(cert.sourceId);
+      const tgt = decodeStandardId(cert.targetId);
       const check = verifyIsomorphismCertificate(
         src,
         tgt,

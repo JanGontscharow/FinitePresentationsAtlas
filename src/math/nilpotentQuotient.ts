@@ -1,5 +1,5 @@
-import { flattenCanonicalPresentation } from './canonicalId';
-import type { CanonicalPresentation, GeneratorMap, SignedWord } from './contracts';
+import { flattenStandardPresentation } from './standardId';
+import type { GeneratorMap, SignedWord, StandardPresentation } from './contracts';
 import { cyclicallyReduce, substituteWord } from './freeGroup';
 import {
   formatAbelianGroup,
@@ -130,10 +130,10 @@ function hallClass2Identity(r: number): HallClass2Element {
  *     gamma_2(G) / gamma_3(G) ~= gamma_2(F_2) / (K cap gamma_2(F_2)).
  */
 export function computeLcsFactor2(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   maxRank = 16
 ): LcsFactor2Result | null {
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const r = flat.generators.length;
   if (r <= 1) {
     return { freeRank: 0, torsionFactors: [], formatted: '0', isTrivial: true };
@@ -353,7 +353,7 @@ function rankModP(rows: number[][], cols: number, p: number): number {
  *     3) kernel products prod_k w_k^{v_k} for a basis {v} of ker_{F_p}(A^T mod p).
  */
 export function computeExponentPCentralSeriesForPrime(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   p: number,
   maxRank = 20
 ): ExponentPCentralSeriesEntry | null {
@@ -362,7 +362,7 @@ export function computeExponentPCentralSeriesForPrime(
       `computeExponentPCentralSeriesForPrime requires a prime p >= 2, got ${p}`
     );
   }
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const r = flat.generators.length;
   if (r === 0) return { prime: p, dims: [0, 0] };
   if (r > maxRank) return null;
@@ -489,7 +489,7 @@ export function computeExponentPCentralSeriesForPrime(
  * across primes p = 2, 3, 5.
  */
 export function computeExponentPCentralSeries(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   primes: readonly number[] = [2, 3, 5]
 ): ExponentPCentralSeriesResult | null {
   const entries: ExponentPCentralSeriesEntry[] = [];

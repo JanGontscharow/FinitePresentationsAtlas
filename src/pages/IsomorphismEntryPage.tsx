@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { letterToString, wordToDisplay } from '../math/alphabet';
 import {
-  decodeCanonicalId,
-  formatCanonicalPresentation,
-} from '../math/canonicalId';
+  decodeStandardId,
+  formatStandardPresentation,
+} from '../math/standardId';
 import type {
-  CanonicalPresentation,
   GeneratorMap,
   IsomorphismCertificate,
+  StandardPresentation,
 } from '../math/contracts';
-import { formatCertificateProofs } from '../math/formatWitness';
+import { formatCertificateProofGroups } from '../math/formatWitness';
 import type { ComponentView } from '../storage/graphStore';
 import { serializeCertificate } from '../storage/staticJsonStore';
 import {
@@ -39,14 +39,14 @@ function WitnessMathInspector({
   const [expandedRelators, setExpandedRelators] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
 
-  const proofs = useMemo(
-    () => formatCertificateProofs(cert, wordStyle),
+  const proofGroups = useMemo(
+    () => formatCertificateProofGroups(cert, wordStyle),
     [cert, wordStyle]
   );
 
   return (
     <div style={{ marginTop: '0.6rem' }}>
-      <div className="flex-between" style={{ marginBottom: '0.45rem' }}>
+      <div className="flex-between" style={{ marginBottom: '0.55rem' }}>
         <div className="flex-row">
           <button
             type="button"
@@ -75,19 +75,50 @@ function WitnessMathInspector({
         </div>
       </div>
 
-      <div className="witness-list">
-        {proofs.map((row, idx) => (
-          <div key={idx} className="witness-row">
-            <div className="witness-meta">
-              {row.kindLabel} · {row.factorCount} conjugate{' '}
-              {row.factorCount === 1 ? 'factor' : 'factors'}
+      <div className="witness-groups">
+        {proofGroups.map((group) => {
+          const countLabel = `${group.rows.length} ${group.itemUnit}${group.rows.length === 1 ? '' : 's'}`;
+          return (
+            <div key={group.kind} className="witness-group">
+              <div className="witness-group-header">
+                <div>
+                  <strong>{group.title}</strong>
+                  <div className="muted" style={{ fontSize: '0.78rem' }}>
+                    {group.subtitle}
+                  </div>
+                </div>
+                <span className="badge">{countLabel}</span>
+              </div>
+
+              {group.rows.length === 0 ? (
+                <div className="muted" style={{ fontSize: '0.82rem', padding: '0.35rem 0.1rem' }}>
+                  No {group.itemUnit}s to check — vacuously satisfied.
+                </div>
+              ) : (
+                <div className="witness-list">
+                  {group.rows.map((row, idx) => (
+                    <div key={idx} className="witness-row">
+                      <div className="witness-meta">
+                        <strong>
+                          {row.group === 'phi_relators' || row.group === 'psi_relators'
+                            ? `${row.testedLabel} = ${row.testedExpr}`
+                            : row.testedLabel}
+                        </strong>
+                        {' · '}
+                        {row.factorCount} conjugate{' '}
+                        {row.factorCount === 1 ? 'factor' : 'factors'}
+                      </div>
+                      <div>
+                        <strong>{row.inlineLhsExpr}</strong> = {row.targetWord} ={' '}
+                        {expandedRelators ? row.expandedWitnessExpr : row.witnessExpr}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
-            <div>
-              <strong>{row.lhsExpr}</strong> = {row.targetWord} ={' '}
-              {expandedRelators ? row.expandedWitnessExpr : row.witnessExpr}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -102,19 +133,19 @@ export function IsomorphismEntryPage({
   sourceId,
   targetId,
 }: IsomorphismEntryPageProps) {
-  const { store, graphVersion, bumpGraphVersion, wordStyle } = useWorkbench();
+  const { store, storeReady, graphVersion, bumpGraphVersion, wordStyle } = useWorkbench();
 
   const [parseError, setParseError] = useState<string | null>(null);
-  const [source, setSource] = useState<CanonicalPresentation | null>(null);
-  const [target, setTarget] = useState<CanonicalPresentation | null>(null);
+  const [source, setSource] = useState<StandardPresentation | null>(null);
+  const [target, setTarget] = useState<StandardPresentation | null>(null);
   const [sourceComponent, setSourceComponent] = useState<ComponentView | null>(
     null
   );
 
   useEffect(() => {
     try {
-      const src = decodeCanonicalId(sourceId);
-      const tgt = decodeCanonicalId(targetId);
+      const src = decodeStandardId(sourceId);
+      const tgt = decodeStandardId(targetId);
       setSource(src);
       setTarget(tgt);
       setParseError(null);
@@ -149,7 +180,7 @@ export function IsomorphismEntryPage({
         (e.sourceId === source.id && e.targetId === target.id) ||
         (e.sourceId === target.id && e.targetId === source.id)
     );
-  }, [source?.id, target?.id, store, graphVersion]);
+  }, [source?.id, target?.id, store, storeReady, graphVersion]);
 
   const composedPath = useMemo(() => {
     if (!sourceComponent || !target || !source || source.id === target.id) {
@@ -195,7 +226,7 @@ export function IsomorphismEntryPage({
                 className="math-expr"
                 style={{ fontSize: '1.1rem' }}
               >
-                {formatCanonicalPresentation(source, wordStyle)}
+                {formatStandardPresentation(source, wordStyle)}
               </a>
               <span className="iso-symbol" style={{ fontSize: '1.2rem' }}>
                 ≅
@@ -205,7 +236,7 @@ export function IsomorphismEntryPage({
                 className="math-expr"
                 style={{ fontSize: '1.1rem' }}
               >
-                {formatCanonicalPresentation(target, wordStyle)}
+                {formatStandardPresentation(target, wordStyle)}
               </a>
             </div>
             <div className="muted" style={{ marginTop: '0.4rem', fontSize: '0.84rem' }}>

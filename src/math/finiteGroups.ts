@@ -1,5 +1,5 @@
-import { flattenCanonicalPresentation } from './canonicalId';
-import type { CanonicalPresentation, SignedWord } from './contracts';
+import { flattenStandardPresentation } from './standardId';
+import type { SignedWord, StandardPresentation } from './contracts';
 
 export interface FiniteGroup {
   readonly name: string;
@@ -692,10 +692,10 @@ function generatesFullGroup(
  * decomposition and early relator pruning.
  */
 export function countHomomorphisms(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   group: FiniteGroup
 ): HomCountResult {
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const rank = flat.generators.length;
   if (rank === 0) {
     return { group, homCount: 1, epiCount: 0 };
@@ -835,10 +835,10 @@ function isTransitiveAction(
  * with conjugacyClassSize = orbitSize / (n - 1)!.
  */
 export function enumerateTransitiveActionOrbits(
-  cp: CanonicalPresentation,
+  cp: StandardPresentation,
   index: 3 | 4
 ): TransitiveActionOrbit[] {
-  const flat = flattenCanonicalPresentation(cp);
+  const flat = flattenStandardPresentation(cp);
   const rank = flat.generators.length;
   if (rank === 0) return [];
 

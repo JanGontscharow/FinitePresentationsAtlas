@@ -116,7 +116,7 @@ function applyEliminationStep(
  * candidate and prefer the elimination minimizing:
  *   1. Resulting total relator length (after cyclic reduction)
  *   2. Resulting number of relators
- *   3. Canonical presentation ID (via `tieBreakKey`, if provided)
+ *   3. Standard presentation ID (via `tieBreakKey`, if provided)
  *
  * Also tracks exact generator maps between the original and simplified presentations.
  */
@@ -185,7 +185,7 @@ export function simplifyPresentation(
       if (tied.length === 1 || !tieBreakKey) {
         chosen = tied[0];
       } else {
-        // Relabeling-invariant final tie-break using canonical key of resulting state
+        // Relabeling-invariant final tie-break using standard key of resulting state
         let bestEntry = tied[0];
         let bestKey: string | null = null;
         for (const e of tied) {

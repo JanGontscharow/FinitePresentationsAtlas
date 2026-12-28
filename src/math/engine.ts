@@ -1,20 +1,20 @@
 import { autoProveIsomorphism } from './autoProver';
 import type {
   AtlasMathEngine,
-  CanonicalPresentation,
   EnumerateResult,
   GeneratorMap,
   InvariantRecord,
   IsomorphismWitnessBundle,
-  NormalizationResult,
   PartitionSpec,
   RawPresentation,
+  StandardizationResult,
+  StandardPresentation,
   VerificationResult,
   VerifyOptions,
 } from './contracts';
 import { enumeratePartitionSlice } from './enumerate';
 import { computeDecidableInvariants } from './invariants';
-import { normalizePresentation } from './normalize';
+import { standardizePresentation } from './standardize';
 import { verifyIsomorphismCertificate } from './verifyCertificate';
 
 /**
@@ -22,8 +22,8 @@ import { verifyIsomorphismCertificate } from './verifyCertificate';
  * Can be swapped independently of UI components (e.g. for Web Worker or remote backend).
  */
 export const localMathEngine: AtlasMathEngine = {
-  normalize(presentation: RawPresentation): NormalizationResult {
-    return normalizePresentation(presentation);
+  standardize(presentation: RawPresentation): StandardizationResult {
+    return standardizePresentation(presentation);
   },
 
   async enumerate(
@@ -35,8 +35,8 @@ export const localMathEngine: AtlasMathEngine = {
   },
 
   async verifyIsomorphism(
-    source: CanonicalPresentation,
-    target: CanonicalPresentation,
+    source: StandardPresentation,
+    target: StandardPresentation,
     phi: GeneratorMap,
     psi: GeneratorMap,
     witnesses?: IsomorphismWitnessBundle,
@@ -49,7 +49,7 @@ export const localMathEngine: AtlasMathEngine = {
   },
 
   async computeInvariants(
-    presentation: CanonicalPresentation
+    presentation: StandardPresentation
   ): Promise<InvariantRecord[]> {
     return computeDecidableInvariants(presentation);
   },

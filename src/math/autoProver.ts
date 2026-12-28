@@ -1,11 +1,11 @@
-import { flattenCanonicalPresentation } from './canonicalId';
+import { flattenStandardPresentation } from './standardId';
 import type {
-  CanonicalPresentation,
   ConjugateFactor,
   ConjugateProductWitness,
   GeneratorMap,
   IsomorphismWitnessBundle,
   SignedWord,
+  StandardPresentation,
   VerificationResult,
   VerifyOptions,
 } from './contracts';
@@ -416,14 +416,14 @@ export function proveWordsTrivial(
 }
 
 /**
- * Semi-decidable auto-prover: given canonical presentations (source, target) and
+ * Semi-decidable auto-prover: given standard presentations (source, target) and
  * candidate maps (phi, psi), attempts to synthesize a complete IsomorphismWitnessBundle
  * using proof-carrying Knuth-Bendix completion, then runs the independent deterministic
  * verifier (`verifyIsomorphismCertificate`) as a final soundness gate.
  */
 export function autoProveIsomorphism(
-  source: CanonicalPresentation,
-  target: CanonicalPresentation,
+  source: StandardPresentation,
+  target: StandardPresentation,
   phi: GeneratorMap,
   psi: GeneratorMap,
   options: VerifyOptions = {}
@@ -438,8 +438,8 @@ export function autoProveIsomorphism(
   }
 
   const obligations = buildIsomorphismObligations(source, target, phi, psi);
-  const flatSource = flattenCanonicalPresentation(source);
-  const flatTarget = flattenCanonicalPresentation(target);
+  const flatSource = flattenStandardPresentation(source);
+  const flatTarget = flattenStandardPresentation(target);
 
   // Split timeout budget cleanly across the two target groups (Q and P)
   const totalTimeout = options.timeoutMs ?? 4000;

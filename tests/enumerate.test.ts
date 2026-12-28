@@ -15,7 +15,7 @@ import {
   isPartitionFeasible,
   isPartitionKnownEmpty,
 } from '../src/math/enumerate';
-import { normalizePresentation } from '../src/math/normalize';
+import { standardizePresentation } from '../src/math/standardize';
 import { rep } from '../src/math/representativeRelator';
 
 interface GoldenSection {
@@ -73,7 +73,7 @@ describe('Orderly Presentation Enumeration (Golden Parity with FinitePresentatio
     }
   });
 
-  it('satisfies rep(w) == w and normalize(p) == [p] for all lengths 2..6, ranks 1..3', () => {
+  it('satisfies rep(w) == w and standardize(p) == [p] for all lengths 2..6, ranks 1..3', () => {
     for (let totalLength = 2; totalLength <= 6; totalLength++) {
       for (let rank = 1; rank <= 3; rank++) {
         for (const comp of generatePresentationsOrderly(totalLength, rank)) {
@@ -81,8 +81,8 @@ describe('Orderly Presentation Enumeration (Golden Parity with FinitePresentatio
             expect(rep(w)).toEqual(w);
           }
           const gens = Array.from({ length: comp.rank }, (_, i) => i + 1);
-          const norm = normalizePresentation({ generators: gens, relators: comp.relators });
-          expect(norm.canonical.components).toEqual([comp]);
+          const std = standardizePresentation({ generators: gens, relators: comp.relators });
+          expect(std.standard.components).toEqual([comp]);
         }
       }
     }

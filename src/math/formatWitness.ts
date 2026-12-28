@@ -4,9 +4,9 @@ import {
   wordToDisplay,
 } from './alphabet';
 import {
-  decodeCanonicalId,
-  flattenCanonicalPresentation,
-} from './canonicalId';
+  decodeStandardId,
+  flattenStandardPresentation,
+} from './standardId';
 import type {
   ConjugateProductWitness,
   IsomorphismCertificate,
@@ -14,13 +14,31 @@ import type {
 } from './contracts';
 import { buildIsomorphismObligations } from './verifyCertificate';
 
+export type ObligationGroupKind =
+  | 'phi_relators'
+  | 'psi_relators'
+  | 'psi_phi_id'
+  | 'phi_psi_id';
+
 export interface FormattedObligationProof {
+  group: ObligationGroupKind;
   kindLabel: string;
+  testedLabel: string;
+  testedExpr: string;
   lhsExpr: string;
+  inlineLhsExpr: string;
   targetWord: string;
   witnessExpr: string;
   expandedWitnessExpr: string;
   factorCount: number;
+}
+
+export interface FormattedObligationGroup {
+  kind: ObligationGroupKind;
+  title: string;
+  subtitle: string;
+  itemUnit: 'relator' | 'generator';
+  rows: FormattedObligationProof[];
 }
 
 /**
@@ -72,19 +90,25 @@ export function formatCertificateProofs(
   cert: IsomorphismCertificate,
   wordStyle: 'case' | 'inverse' = 'case'
 ): FormattedObligationProof[] {
-  const source = decodeCanonicalId(cert.sourceId);
-  const target = decodeCanonicalId(cert.targetId);
-  const flatSource = flattenCanonicalPresentation(source);
-  const flatTarget = flattenCanonicalPresentation(target);
+  const source = decodeStandardId(cert.sourceId);
+  const target = decodeStandardId(cert.targetId);
+  const flatSource = flattenStandardPresentation(source);
+  const flatTarget = flattenStandardPresentation(target);
   const obligations = buildIsomorphismObligations(source, target, cert.phi, cert.psi);
 
   const rows: FormattedObligationProof[] = [];
 
   obligations.phiRelators.forEach((ob, i) => {
     const w = cert.witnesses.phiRelatorWitnesses[i] ?? [];
+    const relWord = wordToDisplay(flatSource.relators[i] ?? [], wordStyle);
+    const sub = intToSubscript(i + 1);
     rows.push({
+      group: 'phi_relators',
       kindLabel: 'Φ preserves relator',
-      lhsExpr: `Φ(r${intToSubscript(i + 1)})`,
+      testedLabel: `Relator r${sub}`,
+      testedExpr: relWord,
+      lhsExpr: `Φ(r${sub})`,
+      inlineLhsExpr: `Φ(${relWord})`,
       targetWord: wordToDisplay(ob.word, wordStyle),
       witnessExpr: formatWitnessExpression(w, flatTarget.relators, 's', wordStyle, false),
       expandedWitnessExpr: formatWitnessExpression(w, flatTarget.relators, 's', wordStyle, true),
@@ -94,9 +118,15 @@ export function formatCertificateProofs(
 
   obligations.psiRelators.forEach((ob, j) => {
     const w = cert.witnesses.psiRelatorWitnesses[j] ?? [];
+    const relWord = wordToDisplay(flatTarget.relators[j] ?? [], wordStyle);
+    const sub = intToSubscript(j + 1);
     rows.push({
+      group: 'psi_relators',
       kindLabel: 'Ψ preserves relator',
-      lhsExpr: `Ψ(s${intToSubscript(j + 1)})`,
+      testedLabel: `Relator s${sub}`,
+      testedExpr: relWord,
+      lhsExpr: `Ψ(s${sub})`,
+      inlineLhsExpr: `Ψ(${relWord})`,
       targetWord: wordToDisplay(ob.word, wordStyle),
       witnessExpr: formatWitnessExpression(w, flatSource.relators, 'r', wordStyle, false),
       expandedWitnessExpr: formatWitnessExpression(w, flatSource.relators, 'r', wordStyle, true),
@@ -108,8 +138,12 @@ export function formatCertificateProofs(
     const w = cert.witnesses.psiPhiIdentityWitnesses[k] ?? [];
     const gen = letterToString(k + 1, true);
     rows.push({
+      group: 'psi_phi_id',
       kindLabel: 'Ψ ∘ Φ = id',
+      testedLabel: `Generator ${gen}`,
+      testedExpr: gen,
       lhsExpr: `Ψ(Φ(${gen}))·${gen}⁻¹`,
+      inlineLhsExpr: `Ψ(Φ(${gen}))·${gen}⁻¹`,
       targetWord: wordToDisplay(ob.word, wordStyle),
       witnessExpr: formatWitnessExpression(w, flatSource.relators, 'r', wordStyle, false),
       expandedWitnessExpr: formatWitnessExpression(w, flatSource.relators, 'r', wordStyle, true),
@@ -121,8 +155,12 @@ export function formatCertificateProofs(
     const w = cert.witnesses.phiPsiIdentityWitnesses[l] ?? [];
     const gen = letterToString(l + 1, true);
     rows.push({
+      group: 'phi_psi_id',
       kindLabel: 'Φ ∘ Ψ = id',
+      testedLabel: `Generator ${gen}`,
+      testedExpr: gen,
       lhsExpr: `Φ(Ψ(${gen}))·${gen}⁻¹`,
+      inlineLhsExpr: `Φ(Ψ(${gen}))·${gen}⁻¹`,
       targetWord: wordToDisplay(ob.word, wordStyle),
       witnessExpr: formatWitnessExpression(w, flatTarget.relators, 's', wordStyle, false),
       expandedWitnessExpr: formatWitnessExpression(w, flatTarget.relators, 's', wordStyle, true),
@@ -131,4 +169,48 @@ export function formatCertificateProofs(
   });
 
   return rows;
+}
+
+/**
+ * Groups certificate obligation proofs into the four canonical mathematical checks:
+ *   1. Well-definedness of Φ
+ *   2. Well-definedness of Ψ
+ *   3. Ψ ∘ Φ = id (source generators)
+ *   4. Φ ∘ Ψ = id (target generators)
+ */
+export function formatCertificateProofGroups(
+  cert: IsomorphismCertificate,
+  wordStyle: 'case' | 'inverse' = 'case'
+): FormattedObligationGroup[] {
+  const all = formatCertificateProofs(cert, wordStyle);
+  return [
+    {
+      kind: 'phi_relators',
+      title: '1. Well-definedness of Φ',
+      subtitle: 'Each source relator maps to 1 in the target group',
+      itemUnit: 'relator',
+      rows: all.filter((r) => r.group === 'phi_relators'),
+    },
+    {
+      kind: 'psi_relators',
+      title: '2. Well-definedness of Ψ',
+      subtitle: 'Each target relator maps to 1 in the source group',
+      itemUnit: 'relator',
+      rows: all.filter((r) => r.group === 'psi_relators'),
+    },
+    {
+      kind: 'psi_phi_id',
+      title: '3. Forward-then-backward composition (Ψ ∘ Φ = id)',
+      subtitle: 'Each source generator maps back to itself',
+      itemUnit: 'generator',
+      rows: all.filter((r) => r.group === 'psi_phi_id'),
+    },
+    {
+      kind: 'phi_psi_id',
+      title: '4. Backward-then-forward composition (Φ ∘ Ψ = id)',
+      subtitle: 'Each target generator maps back to itself',
+      itemUnit: 'generator',
+      rows: all.filter((r) => r.group === 'phi_psi_id'),
+    },
+  ];
 }

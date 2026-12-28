@@ -1,4 +1,4 @@
-import type { CanonicalPresentation, InvariantRecord } from './contracts';
+import type { InvariantRecord, StandardPresentation } from './contracts';
 import {
   computeAbelianization,
   computeDecidableInvariants,
@@ -129,14 +129,20 @@ function maxPairwiseConflictingCount(
   return best;
 }
 
+export interface SampleStatisticsOptions {
+  onProgress?: (processed: number, total: number) => void;
+  shouldAbort?: () => boolean;
+}
+
 /**
  * Computes comprehensive enumeration efficiency bounds [η_min, η_max] and invariant
- * statistics over any sample of canonical presentations (first N or range [a, b]).
+ * statistics over any sample of standard presentations (first N or range [a, b]).
  */
 export async function computeSampleStatistics(
-  presentations: readonly CanonicalPresentation[],
+  presentations: readonly StandardPresentation[],
   store: GraphStore,
-  enumerationMs = 0
+  enumerationMs = 0,
+  options?: SampleStatisticsOptions
 ): Promise<SampleEfficiencyStats> {
   const t0 = performance.now();
   const sampleSize = presentations.length;
@@ -182,7 +188,11 @@ export async function computeSampleStatistics(
   const classAbelianization = new Map<string, string>();
   const classFreeRank = new Map<string, number>();
 
-  for (const cp of presentations) {
+  for (let i = 0; i < presentations.length; i++) {
+    if (options?.shouldAbort?.()) {
+      throw new Error('Cancelled by user');
+    }
+    const cp = presentations[i];
     const ab = computeAbelianization(cp);
     abCounts.set(ab.formatted, (abCounts.get(ab.formatted) ?? 0) + 1);
     if (ab.isTrivial) perfectCount++;
@@ -200,6 +210,15 @@ export async function computeSampleStatistics(
       classFreeRank.set(cid, ab.freeRank);
     }
     members.push(cp.id);
+
+    if (
+      sampleSize > 1000 &&
+      (i + 1) % 250 === 0 &&
+      (options?.onProgress || options?.shouldAbort)
+    ) {
+      options.onProgress?.(i + 1, sampleSize);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
   }
 
   const knownClassCount = classMembers.size;

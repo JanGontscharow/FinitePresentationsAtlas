@@ -9,10 +9,10 @@ interface ConnectPageProps {
 }
 
 export function ConnectPage({ sourceId, targetId }: ConnectPageProps) {
-  const { store, bumpGraphVersion } = useWorkbench();
+  const { store, storeReady, graphVersion, bumpGraphVersion } = useWorkbench();
   const [copiedAll, setCopiedAll] = useState(false);
 
-  const localEdges = store.listLocalEdges();
+  const localEdges = storeReady || graphVersion >= 0 ? store.listLocalEdges() : [];
 
   const handleCopyAll = async () => {
     try {
