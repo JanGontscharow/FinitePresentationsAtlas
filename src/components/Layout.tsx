@@ -27,7 +27,7 @@ export function Layout({ route, children }: LayoutProps) {
               Workbench
             </a>
             <a
-              href="#/browse/2/4"
+              href="#/browse/1/2"
               className={`nav-link ${route.page === 'browse' ? 'active' : ''}`}
             >
               Browse

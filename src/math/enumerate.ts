@@ -111,6 +111,151 @@ export function isPartitionFeasible(
 }
 
 /**
+ * Returns all ranks r >= 1 that are not trivially empty for a given total relator
+ * length L (i.e., 2r <= L, clamped to maxRank).
+ */
+export function getValidRanksForLength(
+  totalLength: number,
+  maxRank: number = DEFAULT_GUARDRAIL.maxRank
+): number[] {
+  const limit = Math.min(Math.floor(totalLength / 2), maxRank);
+  const ranks: number[] = [];
+  for (let r = 1; r <= limit; r++) {
+    ranks.push(r);
+  }
+  return ranks;
+}
+
+/**
+ * Fast sufficient check for partitions that are provably empty even when they pass
+ * the connectivity/no-abbreviation feasibility bound:
+ * - In rank 1, there is only 1 representative relator (a^l) of each length l >= 2,
+ *   so any repeated part produces 0 presentations.
+ * - In rank r >= 2, there are only r no-abbreviation relators of length 2 (x^2)
+ *   and r of length 3 (x^3), so multiplicity > r for part 2 or 3 produces 0 presentations.
+ */
+export function isPartitionKnownEmpty(
+  maxgen: number,
+  partition: readonly number[]
+): boolean {
+  if (!isPartitionFeasible(maxgen, partition)) return true;
+  const mult = parseMultiplicities(partition);
+  if (maxgen === 1) {
+    return mult.some(([, count]) => count > 1);
+  }
+  return mult.some(([len, count]) => (len === 2 || len === 3) && count > maxgen);
+}
+
+/**
+ * Returns all partitions of `totalLength` that pass the non-trivial feasibility
+ * bound for `rank` (in canonical orderly enumeration order).
+ */
+export function getFeasiblePartitionsForLengthRank(
+  totalLength: number,
+  rank: number
+): number[][] {
+  if (totalLength < 2 * rank) return [];
+  return integerPartitions(totalLength).filter((part) =>
+    isPartitionFeasible(rank, part)
+  );
+}
+
+/**
+ * Returns all selectable (non-empty) partitions of `totalLength` for `rank`.
+ * Excludes both trivially infeasible partitions and provably empty ones.
+ */
+export function getSelectablePartitionsForLengthRank(
+  totalLength: number,
+  rank: number
+): number[][] {
+  return getFeasiblePartitionsForLengthRank(totalLength, rank).filter(
+    (part) => !isPartitionKnownEmpty(rank, part)
+  );
+}
+
+export interface NextFeasibleBucket {
+  totalLength: number;
+  rank: number;
+  partition: number[];
+  changedLength: boolean;
+  changedRank: boolean;
+}
+
+/**
+ * Advances to the next non-trivially feasible `(totalLength, rank, partition)`
+ * bucket in canonical global order: totalLength ↑, then rank ↑, then partition order.
+ */
+export function getNextFeasibleBucket(
+  current: { totalLength: number; rank: number; partition: readonly number[] },
+  maxTotalLength: number = DEFAULT_GUARDRAIL.maxTotalLength,
+  maxRank: number = DEFAULT_GUARDRAIL.maxRank
+): NextFeasibleBucket | null {
+  if (current.totalLength < 2) {
+    const first = getFeasiblePartitionsForLengthRank(2, 1)[0] ?? [2];
+    return {
+      totalLength: 2,
+      rank: 1,
+      partition: first,
+      changedLength: true,
+      changedRank: current.rank !== 1,
+    };
+  }
+
+  const normalizedKey = parseMultiplicities(current.partition)
+    .flatMap(([len, count]) => Array<number>(count).fill(len))
+    .join('-');
+
+  const feasibleHere = getFeasiblePartitionsForLengthRank(
+    current.totalLength,
+    current.rank
+  );
+  const idx = feasibleHere.findIndex((p) => p.join('-') === normalizedKey);
+  if (idx >= 0 && idx + 1 < feasibleHere.length) {
+    return {
+      totalLength: current.totalLength,
+      rank: current.rank,
+      partition: feasibleHere[idx + 1],
+      changedLength: false,
+      changedRank: false,
+    };
+  }
+
+  // Advance rank within the same totalLength
+  const maxRankForL = Math.min(Math.floor(current.totalLength / 2), maxRank);
+  for (let nextRank = current.rank + 1; nextRank <= maxRankForL; nextRank++) {
+    const parts = getFeasiblePartitionsForLengthRank(current.totalLength, nextRank);
+    if (parts.length > 0) {
+      return {
+        totalLength: current.totalLength,
+        rank: nextRank,
+        partition: parts[0],
+        changedLength: false,
+        changedRank: true,
+      };
+    }
+  }
+
+  // Advance totalLength and restart at rank 1
+  for (let nextLen = current.totalLength + 1; nextLen <= maxTotalLength; nextLen++) {
+    const validRanks = getValidRanksForLength(nextLen, maxRank);
+    for (const nextRank of validRanks) {
+      const parts = getFeasiblePartitionsForLengthRank(nextLen, nextRank);
+      if (parts.length > 0) {
+        return {
+          totalLength: nextLen,
+          rank: nextRank,
+          partition: parts[0],
+          changedLength: true,
+          changedRank: nextRank !== current.rank,
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * Combinatorial upper bound on cyclically reduced necklaces before relabeling symmetry:
  *   B(r, l_1, ..., l_k) = prod_i (2r * (2r - 1)^(l_i - 1) / l_i)
  */
@@ -376,6 +521,33 @@ export function* generatePresentationsOrderly(
 ): Generator<CanonicalComponent, void, void> {
   for (const partition of integerPartitions(totalLength)) {
     yield* generatePresentationsOrderlyByPartition(partition, maxgen);
+  }
+}
+
+/**
+ * Generates all presentations of a given `totalLength` across all non-trivially
+ * feasible ranks r = 1 .. floor(totalLength / 2).
+ */
+export function* generatePresentationsByTotalLength(
+  totalLength: number,
+  maxRank: number = DEFAULT_GUARDRAIL.maxRank
+): Generator<CanonicalComponent, void, void> {
+  for (const rank of getValidRanksForLength(totalLength, maxRank)) {
+    yield* generatePresentationsOrderly(totalLength, rank);
+  }
+}
+
+/**
+ * Generates the global enumeration in canonical priority order:
+ * totalLength L ↑, then rank r ↑ (1 .. floor(L/2)), then partition order.
+ */
+export function* generateGlobalEnumeration(
+  startLength = 2,
+  maxTotalLength: number = DEFAULT_GUARDRAIL.maxTotalLength,
+  maxRank: number = DEFAULT_GUARDRAIL.maxRank
+): Generator<CanonicalComponent, void, void> {
+  for (let len = Math.max(2, startLength); len <= maxTotalLength; len++) {
+    yield* generatePresentationsByTotalLength(len, maxRank);
   }
 }
 

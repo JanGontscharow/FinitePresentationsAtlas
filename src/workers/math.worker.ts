@@ -11,6 +11,9 @@ import type {
 } from '../math/contracts';
 import {
   checkPartitionGuardrail,
+  DEFAULT_GUARDRAIL,
+  generateGlobalEnumeration,
+  generatePresentationsByTotalLength,
   generatePresentationsOrderly,
   generatePresentationsOrderlyByPartition,
   parseMultiplicities,
@@ -47,6 +50,12 @@ export interface FilteredChunkResult {
   guardrailReason?: string;
 }
 
+export type SampleRangeScope =
+  | 'global'
+  | 'totalLength'
+  | 'rankAndLength'
+  | 'partition';
+
 export interface RangeSampleResult {
   items: CanonicalPresentation[];
   hasMore: boolean;
@@ -75,8 +84,9 @@ export type WorkerRequest =
   | {
       id: number;
       type: 'sampleRange';
-      maxgen: number;
-      /** If provided, sample this exact partition; otherwise sample all partitions of `totalLength`. */
+      scope?: SampleRangeScope;
+      maxgen?: number;
+      /** If provided (or scope === 'partition'), sample this exact partition. */
       partition?: number[];
       totalLength?: number;
       startIndex: number;
@@ -285,30 +295,57 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
 
     if (req.type === 'sampleRange') {
       const t0 = performance.now();
-      const spec: PartitionSpec = {
-        maxgen: req.maxgen,
-        partition: req.partition ?? [req.totalLength ?? 4],
-      };
-      const check = checkPartitionGuardrail(spec);
-      if (check.blocked) {
-        self.postMessage({
-          id: req.id,
-          ok: true,
-          type: 'sampleRange',
-          result: {
-            items: [],
-            hasMore: false,
-            elapsedMs: performance.now() - t0,
-            blockedByGuardrail: true,
-            guardrailReason: check.reason,
-          },
-        } satisfies WorkerResponse);
-        return;
+      const scope: SampleRangeScope =
+        req.scope ?? (req.partition ? 'partition' : 'rankAndLength');
+
+      if (scope === 'partition' || scope === 'rankAndLength') {
+        const spec: PartitionSpec = {
+          maxgen: req.maxgen ?? 1,
+          partition: req.partition ?? [req.totalLength ?? 4],
+        };
+        const check = checkPartitionGuardrail(spec);
+        if (check.blocked) {
+          self.postMessage({
+            id: req.id,
+            ok: true,
+            type: 'sampleRange',
+            result: {
+              items: [],
+              hasMore: false,
+              elapsedMs: performance.now() - t0,
+              blockedByGuardrail: true,
+              guardrailReason: check.reason,
+            },
+          } satisfies WorkerResponse);
+          return;
+        }
+      } else if (scope === 'totalLength') {
+        const len = req.totalLength ?? 4;
+        if (len > DEFAULT_GUARDRAIL.maxTotalLength) {
+          self.postMessage({
+            id: req.id,
+            ok: true,
+            type: 'sampleRange',
+            result: {
+              items: [],
+              hasMore: false,
+              elapsedMs: performance.now() - t0,
+              blockedByGuardrail: true,
+              guardrailReason: `Total length ${len} exceeds the interactive limit (max ${DEFAULT_GUARDRAIL.maxTotalLength}).`,
+            },
+          } satisfies WorkerResponse);
+          return;
+        }
       }
 
-      const gen = req.partition
-        ? generatePresentationsOrderlyByPartition(req.partition, req.maxgen)
-        : generatePresentationsOrderly(req.totalLength ?? 4, req.maxgen);
+      const gen =
+        scope === 'global'
+          ? generateGlobalEnumeration(2)
+          : scope === 'totalLength'
+            ? generatePresentationsByTotalLength(req.totalLength ?? 4)
+            : scope === 'partition' && req.partition
+              ? generatePresentationsOrderlyByPartition(req.partition, req.maxgen ?? 1)
+              : generatePresentationsOrderly(req.totalLength ?? 4, req.maxgen ?? 1);
 
       const items: CanonicalPresentation[] = [];
       let idx = 0;

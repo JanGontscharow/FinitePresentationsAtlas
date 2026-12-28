@@ -103,4 +103,39 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     expect(store.listIdsWithProvenInvariant('abelian', 'ProvenTrue')).toContain('2_abAB');
     expect(store.listIdsWithProvenInvariant('trivial', 'ProvenTrue')).toContain('0');
   });
+
+  it('computes lower and upper bounds for infinite groups from SNF and stored invariants', async () => {
+    // 1_aa (rank 1 cyclic Z/2Z -> provably finite)
+    // 2_abAB (Z^2 -> freeRank 2 -> provably infinite)
+    // 2_aabb (Z x Z/2Z -> freeRank 1 -> provably infinite)
+    // 2_abab_aa_bb (finite D_2 / Klein four if marked finite in store)
+    // 2_abaB_aaa_bbb (unknown finiteness without stored proof)
+    const items = [
+      decodeCanonicalId('1_aa'),
+      decodeCanonicalId('2_abAB'),
+      decodeCanonicalId('2_aabb'),
+      decodeCanonicalId('2_abab_aa_bb'),
+      decodeCanonicalId('2_abaB_aaa_bbb'),
+    ];
+    const store = new StaticJsonGraphStore({
+      initialData: {
+        schemaVersion: 1,
+        edges: [],
+        invariants: {
+          '2_abab_aa_bb': [{ property: 'finite', status: 'ProvenTrue', value: '4' }],
+        },
+      },
+      enableLocalStorage: false,
+    });
+
+    const stats = await computeSampleStatistics(items, store, 1);
+    expect(stats.sampleSize).toBe(5);
+    expect(stats.provablyInfiniteCount).toBe(2);
+    expect(stats.provablyFiniteCount).toBe(2);
+    expect(stats.unknownFinitenessCount).toBe(1);
+    expect(stats.infiniteUpperBoundCount).toBe(3);
+    expect(stats.infiniteMin).toBeCloseTo(2 / 5);
+    expect(stats.infiniteMax).toBeCloseTo(3 / 5);
+    expect(stats.infiniteIsExact).toBe(false);
+  });
 });

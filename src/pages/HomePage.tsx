@@ -3,7 +3,10 @@ import { PresentationDisplay } from '../components/PresentationDisplay';
 import { PresentationInput } from '../components/PresentationInput';
 import { decodeCanonicalId, formatCanonicalPresentation } from '../math/canonicalId';
 import type { NormalizationResult } from '../math/contracts';
-import { integerPartitions, isPartitionFeasible } from '../math/enumerate';
+import {
+  getSelectablePartitionsForLengthRank,
+  getValidRanksForLength,
+} from '../math/enumerate';
 import { computeAbelianization } from '../math/invariants';
 import {
   buildBrowseHref,
@@ -14,24 +17,7 @@ import {
 } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 
-const RANKS = [1, 2, 3, 4, 5, 6, 7, 8];
-
-function getFeasiblePartitionsForRank(rank: number, maxLen = 14): Array<{
-  totalLength: number;
-  partition: number[];
-  key: string;
-}> {
-  const out: Array<{ totalLength: number; partition: number[]; key: string }> = [];
-  const minLen = Math.max(2, 2 * rank);
-  for (let len = minLen; len <= maxLen; len++) {
-    for (const part of integerPartitions(len)) {
-      if (isPartitionFeasible(rank, part)) {
-        out.push({ totalLength: len, partition: part, key: part.join('-') });
-      }
-    }
-  }
-  return out;
-}
+const TOTAL_LENGTHS = Array.from({ length: 19 }, (_, i) => i + 2); // 2..20
 
 export function HomePage() {
   const {
@@ -44,20 +30,42 @@ export function HomePage() {
     recentIds,
   } = useWorkbench();
 
+  const [browseLength, setBrowseLength] = useState(4);
+  const validRanks = useMemo(
+    () => getValidRanksForLength(browseLength),
+    [browseLength]
+  );
   const [browseRank, setBrowseRank] = useState(2);
-  const feasiblePartitions = useMemo(
-    () => getFeasiblePartitionsForRank(browseRank, 14),
-    [browseRank]
+
+  const effectiveRank = validRanks.includes(browseRank)
+    ? browseRank
+    : validRanks[validRanks.length - 1] ?? 1;
+
+  const selectablePartitions = useMemo(
+    () => getSelectablePartitionsForLengthRank(browseLength, effectiveRank),
+    [browseLength, effectiveRank]
   );
   const [selectedPartKey, setSelectedPartKey] = useState('4');
 
   const activePart =
-    feasiblePartitions.find((p) => p.key === selectedPartKey) ?? feasiblePartitions[0];
+    selectablePartitions.find((p) => p.join('-') === selectedPartKey) ??
+    selectablePartitions[0];
+
+  const handleLengthChange = (nextLen: number) => {
+    setBrowseLength(nextLen);
+    const nextRanks = getValidRanksForLength(nextLen);
+    const nextRank = nextRanks.includes(effectiveRank)
+      ? effectiveRank
+      : nextRanks[nextRanks.length - 1] ?? 1;
+    setBrowseRank(nextRank);
+    const nextParts = getSelectablePartitionsForLengthRank(nextLen, nextRank);
+    if (nextParts.length > 0) setSelectedPartKey(nextParts[0].join('-'));
+  };
 
   const handleRankChange = (nextRank: number) => {
     setBrowseRank(nextRank);
-    const nextList = getFeasiblePartitionsForRank(nextRank, 14);
-    if (nextList.length > 0) setSelectedPartKey(nextList[0].key);
+    const nextParts = getSelectablePartitionsForLengthRank(browseLength, nextRank);
+    if (nextParts.length > 0) setSelectedPartKey(nextParts[0].join('-'));
   };
 
   const handleNormalized = (result: NormalizationResult, rawInput: string) => {
@@ -94,7 +102,7 @@ export function HomePage() {
                   href={buildGroupHref(activeResult.canonical.id)}
                   className="btn btn-primary"
                 >
-                  Entry Page →
+                  Entry →
                 </a>
                 <a
                   href={buildConnectHref(activeResult.canonical.id)}
@@ -123,37 +131,56 @@ export function HomePage() {
 
       <div className="grid-2">
         <section className="card">
-          <h2 className="card-title">Browse by Rank &amp; Partition</h2>
-          <div className="flex-row" style={{ marginBottom: '0.85rem' }}>
-            <label className="muted">
-              Rank:{' '}
+          <h2 className="card-title">Browse</h2>
+          <div className="selector-bar" style={{ marginBottom: '0.85rem' }}>
+            <label className="selector-field muted">
+              <span>Length</span>
               <select
                 className="select"
-                style={{ width: 90, display: 'inline-block' }}
-                value={browseRank}
-                onChange={(e) => handleRankChange(Number(e.target.value))}
+                style={{ width: 76 }}
+                value={browseLength}
+                onChange={(e) => handleLengthChange(Number(e.target.value))}
               >
-                {RANKS.map((r) => (
-                  <option key={r} value={r}>
-                    r = {r}
+                {TOTAL_LENGTHS.map((len) => (
+                  <option key={len} value={len}>
+                    {len}
                   </option>
                 ))}
               </select>
             </label>
 
-            <label className="muted" style={{ flex: 1, minWidth: 180 }}>
-              Partition:{' '}
+            <label className="selector-field muted">
+              <span>Rank</span>
               <select
                 className="select"
-                style={{ width: 'auto', minWidth: 165, display: 'inline-block' }}
-                value={activePart?.key ?? ''}
-                onChange={(e) => setSelectedPartKey(e.target.value)}
+                style={{ width: 72 }}
+                value={effectiveRank}
+                onChange={(e) => handleRankChange(Number(e.target.value))}
               >
-                {feasiblePartitions.map((p) => (
-                  <option key={p.key} value={p.key}>
-                    L={p.totalLength} · ({p.partition.join(', ')})
+                {validRanks.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
                   </option>
                 ))}
+              </select>
+            </label>
+
+            <label className="selector-field muted" style={{ flex: 1, minWidth: 130 }}>
+              <span>Partition</span>
+              <select
+                className="select"
+                style={{ width: 'auto', minWidth: 120 }}
+                value={activePart?.join('-') ?? ''}
+                onChange={(e) => setSelectedPartKey(e.target.value)}
+              >
+                {selectablePartitions.map((part) => {
+                  const key = part.join('-');
+                  return (
+                    <option key={key} value={key}>
+                      ({part.join(', ')})
+                    </option>
+                  );
+                })}
               </select>
             </label>
           </div>
@@ -165,10 +192,10 @@ export function HomePage() {
               disabled={!activePart}
               onClick={() =>
                 activePart &&
-                navigateTo(buildBrowseHref(browseRank, activePart.partition))
+                navigateTo(buildBrowseHref(effectiveRank, activePart))
               }
             >
-              Browse Partition →
+              Browse →
             </button>
             <button
               type="button"
@@ -178,8 +205,9 @@ export function HomePage() {
                 activePart &&
                 navigateTo(
                   buildStatsHref({
-                    maxgen: browseRank,
-                    partition: activePart.partition,
+                    maxgen: effectiveRank,
+                    totalLength: browseLength,
+                    partition: activePart,
                   })
                 )
               }
@@ -190,7 +218,7 @@ export function HomePage() {
         </section>
 
         <section className="card">
-          <h2 className="card-title">Graph &amp; Quick Actions</h2>
+          <h2 className="card-title">Atlas Graph</h2>
           <div className="flex-row" style={{ marginBottom: '0.85rem' }}>
             <span className="badge badge-info">{stats.totalEdges} Certificates</span>
             <span className="badge">{stats.nonTrivialClasses} Classes</span>
@@ -201,7 +229,7 @@ export function HomePage() {
               Verify Isomorphism
             </a>
             <a href="#/stats" className="btn">
-              Efficiency &amp; Stats
+              Statistics
             </a>
             <a href="#/docs" className="btn">
               Docs
@@ -231,7 +259,7 @@ export function HomePage() {
             Verified Isomorphisms
           </h2>
           <a href="#/connect" className="muted">
-            Add new →
+            Add →
           </a>
         </div>
 
@@ -240,19 +268,25 @@ export function HomePage() {
             const src = decodeCanonicalId(edge.sourceId);
             const tgt = decodeCanonicalId(edge.targetId);
             return (
-              <div key={edge.id} className="browse-item">
-                <div style={{ fontWeight: 600, fontSize: '0.88rem' }}>
-                  {edge.note ?? `${edge.sourceId} ≅ ${edge.targetId}`}
-                </div>
-                <div style={{ fontSize: '0.86rem' }}>
+              <div
+                key={edge.id}
+                className="browse-item iso-card"
+                tabIndex={edge.note ? 0 : undefined}
+              >
+                <div className="iso-pair">
                   <a href={buildGroupHref(edge.sourceId)} className="math-expr">
                     {formatCanonicalPresentation(src, wordStyle)}
                   </a>
-                  <span style={{ margin: '0 0.35rem' }}>≅</span>
+                  <span className="iso-symbol">≅</span>
                   <a href={buildGroupHref(edge.targetId)} className="math-expr">
                     {formatCanonicalPresentation(tgt, wordStyle)}
                   </a>
                 </div>
+                {edge.note && (
+                  <div className="iso-note-popover" role="tooltip">
+                    {edge.note}
+                  </div>
+                )}
               </div>
             );
           })}

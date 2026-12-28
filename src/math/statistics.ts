@@ -24,8 +24,20 @@ export interface SampleEfficiencyStats {
   isExact: boolean;
   /** Number of presentations with trivial abelianization (perfect groups). */
   perfectCount: number;
-  /** Number of presentations with freeRank > 0 (provably infinite). */
+  /** Lower bound count of infinite presentations (provably infinite via SNF or proven invariants). */
   provablyInfiniteCount: number;
+  /** Number of presentations proven finite (via rank-1 classification, triviality, or proven invariants). */
+  provablyFiniteCount: number;
+  /** Upper bound count of infinite presentations (N - provablyFiniteCount). */
+  infiniteUpperBoundCount: number;
+  /** Number of presentations whose finiteness is currently unknown. */
+  unknownFinitenessCount: number;
+  /** Lower bound share of infinite presentations: provablyInfiniteCount / N (in [0, 1]). */
+  infiniteMin: number;
+  /** Upper bound share of infinite presentations: (N - provablyFiniteCount) / N (in [0, 1]). */
+  infiniteMax: number;
+  /** True when finiteness is determined for every presentation in the sample. */
+  infiniteIsExact: boolean;
   /** Frequency distribution of abelianizations G/[G,G]. */
   abelianizationDistribution: Array<{ label: string; count: number }>;
   /** Distribution of known isomorphism class sizes inside the sample. */
@@ -109,6 +121,12 @@ export async function computeSampleStatistics(
       isExact: true,
       perfectCount: 0,
       provablyInfiniteCount: 0,
+      provablyFiniteCount: 0,
+      infiniteUpperBoundCount: 0,
+      unknownFinitenessCount: 0,
+      infiniteMin: 0,
+      infiniteMax: 0,
+      infiniteIsExact: true,
       abelianizationDistribution: [],
       classSizeDistribution: [],
       mergedClassesInSample: [],
@@ -125,6 +143,7 @@ export async function computeSampleStatistics(
   const abCounts = new Map<string, number>();
   let perfectCount = 0;
   let provablyInfiniteCount = 0;
+  let provablyFiniteCount = 0;
 
   // Group sampled presentations by their known GraphStore componentId
   const classMembers = new Map<string, string[]>();
@@ -135,21 +154,33 @@ export async function computeSampleStatistics(
     const ab = computeAbelianization(cp);
     abCounts.set(ab.formatted, (abCounts.get(ab.formatted) ?? 0) + 1);
     if (ab.isTrivial) perfectCount++;
-    if (ab.freeRank > 0) provablyInfiniteCount++;
 
     const comp = await store.getComponent(cp.id);
     const cid = comp.componentId;
+    let invs = classInvariants.get(cid);
     let members = classMembers.get(cid);
     if (!members) {
       members = [];
       classMembers.set(cid, members);
-      classInvariants.set(
-        cid,
-        comp.invariants.length > 0 ? comp.invariants : computeDecidableInvariants(cp)
-      );
+      invs = comp.invariants.length > 0 ? comp.invariants : computeDecidableInvariants(cp);
+      classInvariants.set(cid, invs);
       classAbelianization.set(cid, ab.formatted);
     }
     members.push(cp.id);
+
+    const isProvenInfinite =
+      ab.freeRank > 0 ||
+      (invs ?? []).some((r) => r.property === 'finite' && r.status === 'ProvenFalse');
+    const isProvenFinite =
+      !isProvenInfinite &&
+      (invs ?? []).some(
+        (r) =>
+          (r.property === 'finite' && r.status === 'ProvenTrue') ||
+          (r.property === 'trivial' && r.status === 'ProvenTrue')
+      );
+
+    if (isProvenInfinite) provablyInfiniteCount++;
+    else if (isProvenFinite) provablyFiniteCount++;
   }
 
   const knownClassCount = classMembers.size;
@@ -175,6 +206,17 @@ export async function computeSampleStatistics(
 
   const efficiencyMin = provablyDistinctCount / sampleSize;
   const efficiencyMax = knownClassCount / sampleSize;
+
+  const infiniteUpperBoundCount = Math.max(
+    provablyInfiniteCount,
+    sampleSize - provablyFiniteCount
+  );
+  const unknownFinitenessCount = Math.max(
+    0,
+    infiniteUpperBoundCount - provablyInfiniteCount
+  );
+  const infiniteMin = provablyInfiniteCount / sampleSize;
+  const infiniteMax = infiniteUpperBoundCount / sampleSize;
 
   const abelianizationDistribution = Array.from(abCounts.entries())
     .map(([label, count]) => ({ label, count }))
@@ -211,6 +253,12 @@ export async function computeSampleStatistics(
     isExact: provablyDistinctCount === knownClassCount,
     perfectCount,
     provablyInfiniteCount,
+    provablyFiniteCount,
+    infiniteUpperBoundCount,
+    unknownFinitenessCount,
+    infiniteMin,
+    infiniteMax,
+    infiniteIsExact: unknownFinitenessCount === 0,
     abelianizationDistribution,
     classSizeDistribution,
     mergedClassesInSample,

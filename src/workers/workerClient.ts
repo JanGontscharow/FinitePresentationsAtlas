@@ -19,6 +19,8 @@ import type {
 import {
   checkPartitionGuardrail,
   enumeratePartitionSlice,
+  generateGlobalEnumeration,
+  generatePresentationsByTotalLength,
   generatePresentationsOrderly,
   generatePresentationsOrderlyByPartition,
   parseMultiplicities,
@@ -33,11 +35,18 @@ import type {
   BrowseFilterSpec,
   FilteredChunkResult,
   RangeSampleResult,
+  SampleRangeScope,
   WorkerRequest,
   WorkerResponse,
 } from './math.worker';
 
-export type { BrowseFilterMode, BrowseFilterSpec, FilteredChunkResult, RangeSampleResult } from './math.worker';
+export type {
+  BrowseFilterMode,
+  BrowseFilterSpec,
+  FilteredChunkResult,
+  RangeSampleResult,
+  SampleRangeScope,
+} from './math.worker';
 
 interface PrecomputedBucketManifest {
   buckets: Record<string, { file: string; count: number }>;
@@ -294,17 +303,25 @@ export async function enumerateFilteredChunk(
 
 /**
  * Fetches either the first N presentations (`startIndex = 0`) or an explicit range
- * `[startIndex, startIndex + count)` for statistical analysis.
+ * `[startIndex, startIndex + count)` for statistical analysis across:
+ * - global enumeration (L -> r -> partition)
+ * - a single total length L (all feasible ranks)
+ * - total length L + rank r (all feasible partitions)
+ * - a single (L, r, partition)
  */
 export async function samplePresentationRange(params: {
-  maxgen: number;
+  scope?: SampleRangeScope;
+  maxgen?: number;
   partition?: number[];
   totalLength?: number;
   startIndex: number;
   count: number;
 }): Promise<RangeSampleResult> {
   const t0 = performance.now();
-  if (params.partition) {
+  const scope: SampleRangeScope =
+    params.scope ?? (params.partition ? 'partition' : 'rankAndLength');
+
+  if (scope === 'partition' && params.partition && params.maxgen) {
     const precomputed = await tryLoadPrecomputedBucket({
       maxgen: params.maxgen,
       partition: params.partition,
@@ -326,6 +343,7 @@ export async function samplePresentationRange(params: {
     const resp = await workerClient.request({
       type: 'sampleRange',
       ...params,
+      scope,
     });
     if (resp.ok && resp.type === 'sampleRange') {
       return resp.result;
@@ -334,9 +352,15 @@ export async function samplePresentationRange(params: {
     // Fallback synchronously
   }
 
-  const gen = params.partition
-    ? generatePresentationsOrderlyByPartition(params.partition, params.maxgen)
-    : generatePresentationsOrderly(params.totalLength ?? 4, params.maxgen);
+  const gen =
+    scope === 'global'
+      ? generateGlobalEnumeration(2)
+      : scope === 'totalLength'
+        ? generatePresentationsByTotalLength(params.totalLength ?? 4)
+        : scope === 'partition' && params.partition
+          ? generatePresentationsOrderlyByPartition(params.partition, params.maxgen ?? 1)
+          : generatePresentationsOrderly(params.totalLength ?? 4, params.maxgen ?? 1);
+
   const items: CanonicalPresentation[] = [];
   let idx = 0;
   let hasMore = false;

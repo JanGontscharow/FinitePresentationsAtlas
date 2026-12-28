@@ -95,11 +95,10 @@ export function buildStatsHref(opts?: {
   totalLength?: number;
 }): string {
   const params = new URLSearchParams();
+  if (opts?.totalLength) params.set('length', String(opts.totalLength));
   if (opts?.maxgen) params.set('rank', String(opts.maxgen));
   if (opts?.partition && opts.partition.length > 0) {
     params.set('partition', opts.partition.join('-'));
-  } else if (opts?.totalLength) {
-    params.set('length', String(opts.totalLength));
   }
   const qs = params.toString();
   return `#/stats${qs ? `?${qs}` : ''}`;

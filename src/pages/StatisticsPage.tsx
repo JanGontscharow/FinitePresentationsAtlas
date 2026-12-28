@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatCanonicalPresentation } from '../math/canonicalId';
 import type { CanonicalPresentation } from '../math/contracts';
-import { integerPartitions, isPartitionFeasible } from '../math/enumerate';
+import {
+  getSelectablePartitionsForLengthRank,
+  getValidRanksForLength,
+} from '../math/enumerate';
 import {
   computeSampleStatistics,
   type SampleEfficiencyStats,
@@ -11,9 +14,11 @@ import { useWorkbench } from '../state/workbenchContext';
 import {
   cancelActiveMathWorker,
   samplePresentationRange,
+  type SampleRangeScope,
 } from '../workers/workerClient';
 
-const RANKS = [1, 2, 3, 4, 5, 6, 7, 8];
+const TOTAL_LENGTHS = Array.from({ length: 19 }, (_, i) => i + 2); // 2..20
+const MAX_SAMPLE_COUNT = 5000;
 
 interface StatisticsPageProps {
   initialRank?: number;
@@ -21,25 +26,21 @@ interface StatisticsPageProps {
   initialTotalLength?: number;
 }
 
-function getFeasiblePartitions(rank: number, maxLen = 16): Array<{
-  totalLength: number;
-  partition: number[];
-  key: string;
-}> {
-  const minLen = Math.max(2, 2 * rank);
-  const out: Array<{ totalLength: number; partition: number[]; key: string }> = [];
-  for (let len = minLen; len <= Math.max(minLen + 6, maxLen); len++) {
-    for (const part of integerPartitions(len)) {
-      if (isPartitionFeasible(rank, part)) {
-        out.push({ totalLength: len, partition: part, key: part.join('-') });
-      }
-    }
-  }
-  return out;
-}
-
 function formatPct(x: number): string {
   return `${(x * 100).toFixed(1)}%`;
+}
+
+function resolveInitialScope(props: StatisticsPageProps): SampleRangeScope {
+  if (props.initialPartition && props.initialPartition.length > 0) {
+    return 'partition';
+  }
+  if (props.initialTotalLength && props.initialRank) {
+    return 'rankAndLength';
+  }
+  if (props.initialTotalLength) {
+    return 'totalLength';
+  }
+  return 'global';
 }
 
 export function StatisticsPage({
@@ -49,21 +50,32 @@ export function StatisticsPage({
 }: StatisticsPageProps) {
   const { store, wordStyle, graphVersion } = useWorkbench();
 
-  const [scopeMode, setScopeMode] = useState<'partition' | 'totalLength'>(
-    initialPartition && initialPartition.length > 0 ? 'partition' : 'partition'
+  const initialSum =
+    initialPartition && initialPartition.length > 0
+      ? initialPartition.reduce((s, x) => s + x, 0)
+      : undefined;
+  const resolvedInitLen = Math.max(2, initialSum ?? initialTotalLength ?? 6);
+  const resolvedInitRanks = getValidRanksForLength(resolvedInitLen);
+  const resolvedInitRank =
+    initialRank && resolvedInitRanks.includes(initialRank)
+      ? initialRank
+      : resolvedInitRanks[resolvedInitRanks.length - 1] ?? 1;
+  const resolvedInitParts = getSelectablePartitionsForLengthRank(
+    resolvedInitLen,
+    resolvedInitRank
   );
-  const [rank, setRank] = useState(initialRank ?? 2);
-  const partitionOptions = useMemo(() => getFeasiblePartitions(rank, 14), [rank]);
-
-  const [partKey, setPartKey] = useState(
+  const resolvedInitPartKey =
     initialPartition && initialPartition.length > 0
       ? initialPartition.join('-')
-      : '8'
-  );
-  const [totalLength, setTotalLength] = useState(initialTotalLength ?? 8);
+      : resolvedInitParts[0]?.join('-') ?? String(resolvedInitLen);
 
-  const [sampleMode, setSampleMode] = useState<'firstN' | 'range'>('firstN');
-  const [firstN, setFirstN] = useState(100);
+  const [scopeMode, setScopeMode] = useState<SampleRangeScope>(() =>
+    resolveInitialScope({ initialRank, initialPartition, initialTotalLength })
+  );
+  const [totalLength, setTotalLength] = useState(resolvedInitLen);
+  const [rank, setRank] = useState(resolvedInitRank);
+  const [partKey, setPartKey] = useState(resolvedInitPartKey);
+
   const [rangeStart, setRangeStart] = useState(1);
   const [rangeEnd, setRangeEnd] = useState(100);
 
@@ -72,32 +84,61 @@ export function StatisticsPage({
   const [sampleItems, setSampleItems] = useState<CanonicalPresentation[]>([]);
   const [sampleHasMore, setSampleHasMore] = useState(false);
   const [stats, setStats] = useState<SampleEfficiencyStats | null>(null);
+  const [appliedStartOffset, setAppliedStartOffset] = useState(0);
 
+  const validRanks = useMemo(
+    () => getValidRanksForLength(totalLength),
+    [totalLength]
+  );
+  const effectiveRank = validRanks.includes(rank)
+    ? rank
+    : validRanks[validRanks.length - 1] ?? 1;
+
+  const selectablePartitions = useMemo(
+    () => getSelectablePartitionsForLengthRank(totalLength, effectiveRank),
+    [totalLength, effectiveRank]
+  );
   const activePart =
-    partitionOptions.find((p) => p.key === partKey) ?? partitionOptions[0];
+    selectablePartitions.find((p) => p.join('-') === partKey) ??
+    selectablePartitions[0];
+
+  const handleLengthChange = (nextLen: number) => {
+    setTotalLength(nextLen);
+    const nextRanks = getValidRanksForLength(nextLen);
+    const nextRank = nextRanks.includes(effectiveRank)
+      ? effectiveRank
+      : nextRanks[nextRanks.length - 1] ?? 1;
+    setRank(nextRank);
+    const nextParts = getSelectablePartitionsForLengthRank(nextLen, nextRank);
+    if (nextParts.length > 0) setPartKey(nextParts[0].join('-'));
+  };
 
   const handleRankChange = (nextRank: number) => {
     setRank(nextRank);
-    const nextOpts = getFeasiblePartitions(nextRank, 14);
-    if (nextOpts.length > 0) setPartKey(nextOpts[0].key);
-    setTotalLength(Math.max(2 * nextRank, totalLength));
+    const nextParts = getSelectablePartitionsForLengthRank(totalLength, nextRank);
+    if (nextParts.length > 0) setPartKey(nextParts[0].join('-'));
   };
 
   const runAnalysis = async () => {
     setBusy(true);
     setError(null);
     try {
-      const startIndex = sampleMode === 'firstN' ? 0 : Math.max(0, rangeStart - 1);
+      const startIndex =
+        scopeMode === 'global' ? Math.max(0, rangeStart - 1) : 0;
       const count =
-        sampleMode === 'firstN'
-          ? Math.max(1, Math.min(5000, firstN))
-          : Math.max(1, Math.min(5000, rangeEnd - rangeStart + 1));
+        scopeMode === 'global'
+          ? Math.max(1, Math.min(MAX_SAMPLE_COUNT, rangeEnd - rangeStart + 1))
+          : MAX_SAMPLE_COUNT;
 
       const res = await samplePresentationRange({
-        maxgen: rank,
+        scope: scopeMode,
+        totalLength: scopeMode !== 'global' ? totalLength : undefined,
+        maxgen:
+          scopeMode === 'rankAndLength' || scopeMode === 'partition'
+            ? effectiveRank
+            : undefined,
         partition:
-          scopeMode === 'partition' && activePart ? activePart.partition : undefined,
-        totalLength: scopeMode === 'totalLength' ? totalLength : undefined,
+          scopeMode === 'partition' && activePart ? activePart : undefined,
         startIndex,
         count,
       });
@@ -112,6 +153,7 @@ export function StatisticsPage({
       const computed = await computeSampleStatistics(res.items, store, res.elapsedMs);
       setSampleItems(res.items);
       setSampleHasMore(res.hasMore);
+      setAppliedStartOffset(startIndex);
       setStats(computed);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -125,143 +167,132 @@ export function StatisticsPage({
     void runAnalysis();
   }, [graphVersion]);
 
+  const browseJumpHref = useMemo(() => {
+    if (scopeMode === 'global') return buildBrowseHref(1, [2]);
+    if (scopeMode === 'totalLength') return buildBrowseHref(1, [totalLength]);
+    if (scopeMode === 'rankAndLength') {
+      const firstPart =
+        getSelectablePartitionsForLengthRank(totalLength, effectiveRank)[0] ?? [
+          totalLength,
+        ];
+      return buildBrowseHref(effectiveRank, firstPart);
+    }
+    return buildBrowseHref(effectiveRank, activePart ?? [totalLength]);
+  }, [scopeMode, totalLength, effectiveRank, activePart]);
+
   return (
     <div>
       <section className="card">
         <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
-          <h1 style={{ margin: 0, fontSize: '1.4rem' }}>
-            Enumeration Statistics &amp; Efficiency Bounds
-          </h1>
-          {scopeMode === 'partition' && activePart && (
-            <a
-              href={buildBrowseHref(rank, activePart.partition)}
-              className="btn btn-sm"
-            >
-              Browse This Partition →
-            </a>
-          )}
+          <h1 style={{ margin: 0, fontSize: '1.35rem' }}>Statistics</h1>
+          <a href={browseJumpHref} className="btn btn-sm">
+            Browse →
+          </a>
         </div>
 
-        <div className="flex-row" style={{ gap: '0.75rem', marginBottom: '0.75rem' }}>
-          <label className="muted">
-            Scope:{' '}
+        <div className="selector-bar">
+          <label className="selector-field muted">
+            <span>Range</span>
             <select
               className="select"
-              style={{ width: 165, display: 'inline-block' }}
+              style={{ width: 225 }}
               value={scopeMode}
-              onChange={(e) =>
-                setScopeMode(e.target.value as 'partition' | 'totalLength')
-              }
+              onChange={(e) => setScopeMode(e.target.value as SampleRangeScope)}
             >
-              <option value="partition">Single Partition</option>
-              <option value="totalLength">All Partitions of Length L</option>
+              <option value="global">Whole enumeration (interval)</option>
+              <option value="totalLength">Total length</option>
+              <option value="rankAndLength">Length + Rank</option>
+              <option value="partition">Length + Rank + Partition</option>
             </select>
           </label>
 
-          <label className="muted">
-            Rank:{' '}
-            <select
-              className="select"
-              style={{ width: 90, display: 'inline-block' }}
-              value={rank}
-              onChange={(e) => handleRankChange(Number(e.target.value))}
-            >
-              {RANKS.map((r) => (
-                <option key={r} value={r}>
-                  r = {r}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {scopeMode === 'partition' ? (
-            <label className="muted">
-              Partition:{' '}
-              <select
-                className="select"
-                style={{ width: 200, display: 'inline-block' }}
-                value={activePart?.key ?? ''}
-                onChange={(e) => setPartKey(e.target.value)}
-              >
-                {partitionOptions.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    L={opt.totalLength} · ({opt.partition.join(', ')})
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <label className="muted">
-              Total length L:{' '}
-              <select
-                className="select"
-                style={{ width: 90, display: 'inline-block' }}
-                value={totalLength}
-                onChange={(e) => setTotalLength(Number(e.target.value))}
-              >
-                {Array.from({ length: 15 }, (_, i) => Math.max(2, 2 * rank) + i)
-                  .filter((l) => l <= 20)
-                  .map((l) => (
-                    <option key={l} value={l}>
-                      L = {l}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
-        </div>
-
-        <div className="flex-row" style={{ gap: '0.75rem' }}>
-          <label className="muted">
-            Sample:{' '}
-            <select
-              className="select"
-              style={{ width: 145, display: 'inline-block' }}
-              value={sampleMode}
-              onChange={(e) => setSampleMode(e.target.value as 'firstN' | 'range')}
-            >
-              <option value="firstN">First N entries</option>
-              <option value="range">Index range [a, b]</option>
-            </select>
-          </label>
-
-          {sampleMode === 'firstN' ? (
-            <label className="muted">
-              N:{' '}
-              <input
-                type="number"
-                className="input"
-                style={{ width: 95, display: 'inline-block' }}
-                min={1}
-                max={5000}
-                value={firstN}
-                onChange={(e) => setFirstN(Number(e.target.value) || 50)}
-              />
-            </label>
-          ) : (
+          {scopeMode === 'global' ? (
             <>
-              <label className="muted">
-                From #:{' '}
+              <label className="selector-field muted">
+                <span>From</span>
                 <input
                   type="number"
                   className="input"
-                  style={{ width: 85, display: 'inline-block' }}
+                  style={{ width: 88 }}
                   min={1}
                   value={rangeStart}
-                  onChange={(e) => setRangeStart(Number(e.target.value) || 1)}
+                  onChange={(e) => {
+                    const nextStart = Math.max(1, Number(e.target.value) || 1);
+                    setRangeStart(nextStart);
+                    if (rangeEnd < nextStart) setRangeEnd(nextStart);
+                  }}
                 />
               </label>
-              <label className="muted">
-                To #:{' '}
+              <label className="selector-field muted">
+                <span>To</span>
                 <input
                   type="number"
                   className="input"
-                  style={{ width: 85, display: 'inline-block' }}
+                  style={{ width: 88 }}
                   min={rangeStart}
                   value={rangeEnd}
-                  onChange={(e) => setRangeEnd(Number(e.target.value) || rangeStart)}
+                  onChange={(e) =>
+                    setRangeEnd(Math.max(rangeStart, Number(e.target.value) || rangeStart))
+                  }
                 />
               </label>
+            </>
+          ) : (
+            <>
+              <label className="selector-field muted">
+                <span>Length</span>
+                <select
+                  className="select"
+                  style={{ width: 76 }}
+                  value={totalLength}
+                  onChange={(e) => handleLengthChange(Number(e.target.value))}
+                >
+                  {TOTAL_LENGTHS.map((len) => (
+                    <option key={len} value={len}>
+                      {len}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {(scopeMode === 'rankAndLength' || scopeMode === 'partition') && (
+                <label className="selector-field muted">
+                  <span>Rank</span>
+                  <select
+                    className="select"
+                    style={{ width: 72 }}
+                    value={effectiveRank}
+                    onChange={(e) => handleRankChange(Number(e.target.value))}
+                  >
+                    {validRanks.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {scopeMode === 'partition' && (
+                <label className="selector-field muted">
+                  <span>Partition</span>
+                  <select
+                    className="select"
+                    style={{ width: 155 }}
+                    value={activePart?.join('-') ?? ''}
+                    onChange={(e) => setPartKey(e.target.value)}
+                  >
+                    {selectablePartitions.map((part) => {
+                      const key = part.join('-');
+                      return (
+                        <option key={key} value={key}>
+                          ({part.join(', ')})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              )}
             </>
           )}
 
@@ -271,7 +302,7 @@ export function StatisticsPage({
             disabled={busy}
             onClick={() => void runAnalysis()}
           >
-            {busy ? 'Analyzing...' : 'Run Statistics'}
+            {busy ? 'Analyzing…' : 'Analyze'}
           </button>
 
           {busy && (
@@ -293,54 +324,96 @@ export function StatisticsPage({
 
       {stats && stats.sampleSize === 0 && !busy && (
         <div className="alert alert-info">
-          No presentations exist in the selected scope/range.
+          No presentations in the selected range.
         </div>
       )}
 
       {stats && stats.sampleSize > 0 && (
         <>
           <section className="card">
-            <div className="flex-between" style={{ marginBottom: '0.5rem' }}>
-              <h2 className="card-title" style={{ margin: 0 }}>
-                Enumeration Efficiency η = G_true / N
-              </h2>
-              <span className={`badge ${stats.isExact ? 'badge-true' : 'badge-info'}`}>
-                {stats.isExact
-                  ? `Exact: ${formatPct(stats.efficiencyMin)}`
-                  : `Bound: ${formatPct(stats.efficiencyMin)} – ${formatPct(stats.efficiencyMax)}`}
-              </span>
+            <div className="efficiency-bar-block">
+              <div className="flex-between" style={{ marginBottom: '0.4rem' }}>
+                <h2 className="card-title" style={{ margin: 0 }}>
+                  Efficiency (η = G_true / N)
+                </h2>
+                <span className={`badge ${stats.isExact ? 'badge-true' : 'badge-info'}`}>
+                  {stats.isExact
+                    ? `Exact: ${formatPct(stats.efficiencyMin)}`
+                    : `${formatPct(stats.efficiencyMin)} – ${formatPct(stats.efficiencyMax)}`}
+                </span>
+              </div>
+
+              <div className="efficiency-track" aria-label="Enumeration efficiency bounds">
+                <div
+                  className="efficiency-lower"
+                  style={{ width: `${stats.efficiencyMin * 100}%` }}
+                  title={`Lower bound: ${stats.provablyDistinctCount} / ${stats.sampleSize} (${formatPct(stats.efficiencyMin)})`}
+                />
+                <div
+                  className="efficiency-interval"
+                  style={{
+                    left: `${stats.efficiencyMin * 100}%`,
+                    width: `${Math.max(0, stats.efficiencyMax - stats.efficiencyMin) * 100}%`,
+                  }}
+                  title={`Uncertainty interval [${formatPct(stats.efficiencyMin)}, ${formatPct(stats.efficiencyMax)}]`}
+                />
+              </div>
+
+              <div className="flex-between muted" style={{ fontSize: '0.82rem' }}>
+                <span>
+                  Lower: {stats.provablyDistinctCount} / {stats.sampleSize} (
+                  {formatPct(stats.efficiencyMin)})
+                </span>
+                <span>
+                  Upper: {stats.knownClassCount} / {stats.sampleSize} (
+                  {formatPct(stats.efficiencyMax)})
+                </span>
+              </div>
             </div>
 
-            <div className="efficiency-track" aria-label="Enumeration efficiency bounds">
-              <div
-                className="efficiency-lower"
-                style={{ width: `${stats.efficiencyMin * 100}%` }}
-                title={`Lower bound η_min = ${formatPct(stats.efficiencyMin)}`}
-              />
-              <div
-                className="efficiency-interval"
-                style={{
-                  left: `${stats.efficiencyMin * 100}%`,
-                  width: `${Math.max(0, stats.efficiencyMax - stats.efficiencyMin) * 100}%`,
-                }}
-                title={`Uncertainty interval [${formatPct(stats.efficiencyMin)}, ${formatPct(stats.efficiencyMax)}]`}
-              />
+            <div className="efficiency-bar-block">
+              <div className="flex-between" style={{ marginBottom: '0.4rem' }}>
+                <h2 className="card-title" style={{ margin: 0 }}>
+                  Infinite Groups
+                </h2>
+                <span
+                  className={`badge ${stats.infiniteIsExact ? 'badge-true' : 'badge-info'}`}
+                >
+                  {stats.infiniteIsExact
+                    ? `Exact: ${stats.provablyInfiniteCount} / ${stats.sampleSize} (${formatPct(stats.infiniteMin)})`
+                    : `${stats.provablyInfiniteCount} – ${stats.infiniteUpperBoundCount} / ${stats.sampleSize} (${formatPct(stats.infiniteMin)} – ${formatPct(stats.infiniteMax)})`}
+                </span>
+              </div>
+
+              <div className="efficiency-track" aria-label="Infinite groups bounds">
+                <div
+                  className="efficiency-lower"
+                  style={{ width: `${stats.infiniteMin * 100}%` }}
+                  title={`Provably infinite: ${stats.provablyInfiniteCount} / ${stats.sampleSize} (${formatPct(stats.infiniteMin)})`}
+                />
+                <div
+                  className="efficiency-interval"
+                  style={{
+                    left: `${stats.infiniteMin * 100}%`,
+                    width: `${Math.max(0, stats.infiniteMax - stats.infiniteMin) * 100}%`,
+                  }}
+                  title={`Unknown finiteness: ${stats.unknownFinitenessCount} presentations`}
+                />
+              </div>
+
+              <div className="flex-between muted" style={{ fontSize: '0.82rem' }}>
+                <span>
+                  Provably infinite: {stats.provablyInfiniteCount} / {stats.sampleSize} (
+                  {formatPct(stats.infiniteMin)})
+                </span>
+                <span>
+                  Upper: {stats.infiniteUpperBoundCount} / {stats.sampleSize} (
+                  {formatPct(stats.infiniteMax)}) · Finite: {stats.provablyFiniteCount}
+                </span>
+              </div>
             </div>
 
-            <div className="flex-between muted" style={{ fontSize: '0.82rem', marginBottom: '1rem' }}>
-              <span>
-                <strong>Lower bound (green):</strong> {stats.provablyDistinctCount} /{' '}
-                {stats.sampleSize} = {formatPct(stats.efficiencyMin)} (provably distinct by
-                SNF abelianization + proven invariants)
-              </span>
-              <span>
-                <strong>Upper bound (blue):</strong> {stats.knownClassCount} /{' '}
-                {stats.sampleSize} = {formatPct(stats.efficiencyMax)} (distinct known
-                isomorphism classes)
-              </span>
-            </div>
-
-            <div className="stat-grid">
+            <div className="stat-grid" style={{ marginTop: '1rem', marginBottom: 0 }}>
               <div className="stat-box">
                 <div className="stat-label">Sampled (N)</div>
                 <div className="stat-value">
@@ -349,27 +422,29 @@ export function StatisticsPage({
                 </div>
               </div>
               <div className="stat-box">
-                <div className="stat-label">Provably Distinct (I)</div>
+                <div className="stat-label">Provably Distinct</div>
                 <div className="stat-value">{stats.provablyDistinctCount}</div>
               </div>
               <div className="stat-box">
-                <div className="stat-label">Known Classes (C)</div>
+                <div className="stat-label">Known Classes</div>
                 <div className="stat-value">{stats.knownClassCount}</div>
               </div>
               <div className="stat-box">
-                <div className="stat-label">Perfect / Infinite</div>
+                <div className="stat-label">Infinite (Bounds)</div>
                 <div className="stat-value">
-                  {stats.perfectCount} / {stats.provablyInfiniteCount}
+                  {stats.infiniteIsExact
+                    ? stats.provablyInfiniteCount
+                    : `${stats.provablyInfiniteCount}–${stats.infiniteUpperBoundCount}`}
                 </div>
               </div>
               <div className="stat-box">
-                <div className="stat-label">Speed (Enum + SNF)</div>
+                <div className="stat-label">Perfect</div>
+                <div className="stat-value">{stats.perfectCount}</div>
+              </div>
+              <div className="stat-box">
+                <div className="stat-label">Speed</div>
                 <div className="stat-value">
                   {stats.timing.msPerPresentation.toFixed(2)} ms
-                </div>
-                <div className="muted" style={{ fontSize: '0.75rem' }}>
-                  enum {stats.timing.enumerationMs.toFixed(1)}ms · SNF{' '}
-                  {stats.timing.analysisMs.toFixed(1)}ms
                 </div>
               </div>
             </div>
@@ -378,8 +453,7 @@ export function StatisticsPage({
           <div className="grid-2">
             <section className="card">
               <h2 className="card-title">
-                Abelianization Distribution ({stats.abelianizationDistribution.length}{' '}
-                distinct)
+                Abelianizations ({stats.abelianizationDistribution.length} distinct)
               </h2>
               <table className="table">
                 <thead>
@@ -404,12 +478,10 @@ export function StatisticsPage({
             </section>
 
             <section className="card">
-              <h2 className="card-title">Merged Classes in Sample</h2>
+              <h2 className="card-title">Merged Classes</h2>
               {stats.mergedClassesInSample.length === 0 ? (
                 <p className="muted">
-                  No presentations within this sample are currently linked to each other in
-                  the Atlas graph. As you prove isomorphisms, the upper bound{' '}
-                  <code>C/N</code> tightens toward the true efficiency.
+                  No presentations in this sample are linked yet.
                 </p>
               ) : (
                 stats.mergedClassesInSample.map((cls) => (
@@ -423,8 +495,8 @@ export function StatisticsPage({
                     }}
                   >
                     <div className="flex-between">
-                      <strong>{cls.membersInSample.length} presentations merged</strong>
-                      <span className="badge">Ab: {cls.abelianization}</span>
+                      <strong>{cls.membersInSample.length} merged</strong>
+                      <span className="badge">{cls.abelianization}</span>
                     </div>
                     <div className="chips">
                       {cls.membersInSample.map((id) => (
@@ -442,7 +514,7 @@ export function StatisticsPage({
           <section className="card">
             <details>
               <summary>
-                Inspect sampled presentations ({sampleItems.length})
+                Sampled presentations ({sampleItems.length})
               </summary>
               <div className="grid-cards" style={{ marginTop: '0.75rem' }}>
                 {sampleItems.slice(0, 120).map((cp, i) => (
@@ -452,7 +524,7 @@ export function StatisticsPage({
                     className="browse-item"
                   >
                     <span className="math-id">
-                      #{(sampleMode === 'range' ? rangeStart - 1 : 0) + i + 1} · {cp.id}
+                      #{appliedStartOffset + i + 1} · {cp.id}
                     </span>
                     <div className="math-expr" style={{ fontSize: '0.9rem' }}>
                       {formatCanonicalPresentation(cp, wordStyle)}

@@ -571,3 +571,122 @@ pre.code-block {
   margin-top: 0.2rem;
 }
 
+.selector-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.selector-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.selector-field .select,
+.selector-field .input {
+  display: inline-block;
+}
+
+.iso-card {
+  position: relative;
+  justify-content: center;
+}
+
+.iso-pair {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  font-size: 0.86rem;
+}
+
+.iso-pair .math-expr {
+  font-size: 0.86rem;
+}
+
+.iso-symbol {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.iso-note-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  background: #18202c;
+  color: #f8f9fb;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  box-shadow: 0 6px 18px rgba(24, 32, 44, 0.22);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+  pointer-events: none;
+}
+
+.iso-card:hover .iso-note-popover,
+.iso-card:focus-within .iso-note-popover {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+
+.stream-section {
+  margin-bottom: 1.25rem;
+}
+
+.stream-section:last-child {
+  margin-bottom: 0;
+}
+
+.stream-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.55rem 0.8rem;
+  margin: 0.25rem 0 0.75rem;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.stream-divider-major {
+  background: var(--accent-soft);
+  border-color: #c5d7fb;
+  color: #1e3a8a;
+}
+
+.stream-divider-empty {
+  background: transparent;
+  border: 1px dashed var(--border);
+  color: var(--text-muted);
+  font-weight: 500;
+  font-size: 0.84rem;
+  padding: 0.35rem 0.75rem;
+  margin: 0.25rem 0 0.6rem;
+}
+
+.stream-empty-label {
+  font-style: italic;
+  color: var(--text-muted);
+}
+
+.efficiency-bar-block {
+  margin-bottom: 1.15rem;
+}
+
+.efficiency-bar-block:last-child {
+  margin-bottom: 0;
+}
+
+

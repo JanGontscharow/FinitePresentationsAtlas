@@ -5,8 +5,15 @@ import { wordToAscii } from '../src/math/alphabet';
 import {
   checkPartitionGuardrail,
   enumeratePartitionSlice,
+  generateGlobalEnumeration,
+  generatePresentationsByTotalLength,
   generatePresentationsOrderly,
+  getFeasiblePartitionsForLengthRank,
+  getNextFeasibleBucket,
+  getSelectablePartitionsForLengthRank,
+  getValidRanksForLength,
   isPartitionFeasible,
+  isPartitionKnownEmpty,
 } from '../src/math/enumerate';
 import { normalizePresentation } from '../src/math/normalize';
 import { rep } from '../src/math/representativeRelator';
@@ -111,5 +118,57 @@ describe('Orderly Presentation Enumeration (Golden Parity with FinitePresentatio
     const empty = enumeratePartitionSlice({ maxgen: 3, partition: [4] }, 0, 50);
     expect(empty.blockedByGuardrail).toBe(false);
     expect(empty.items).toEqual([]);
+  });
+
+  it('orders global enumeration by total length L first, then rank r, then partition, and detects non-trivial empties', () => {
+    expect(getValidRanksForLength(2)).toEqual([1]);
+    expect(getValidRanksForLength(3)).toEqual([1]);
+    expect(getValidRanksForLength(4)).toEqual([1, 2]);
+    expect(getValidRanksForLength(6)).toEqual([1, 2, 3]);
+
+    // Non-trivially empty buckets pass feasibility but are known empty for button selectors
+    expect(isPartitionFeasible(1, [2, 2])).toBe(true);
+    expect(isPartitionKnownEmpty(1, [2, 2])).toBe(true);
+    expect(isPartitionFeasible(2, [4, 2, 2, 2])).toBe(true);
+    expect(isPartitionKnownEmpty(2, [4, 2, 2, 2])).toBe(true);
+
+    // Selectable partitions exclude empty options while feasible partitions keep non-trivial empties for stream dividers
+    expect(getFeasiblePartitionsForLengthRank(4, 1)).toEqual([[4], [2, 2]]);
+    expect(getSelectablePartitionsForLengthRank(4, 1)).toEqual([[4]]);
+
+    // Stepping buckets follows L -> r -> partition
+    const b1 = getNextFeasibleBucket({ totalLength: 2, rank: 1, partition: [2] });
+    expect(b1).toEqual({
+      totalLength: 3,
+      rank: 1,
+      partition: [3],
+      changedLength: true,
+      changedRank: false,
+    });
+    const b2 = getNextFeasibleBucket({ totalLength: 4, rank: 1, partition: [4] });
+    expect(b2).toEqual({
+      totalLength: 4,
+      rank: 1,
+      partition: [2, 2],
+      changedLength: false,
+      changedRank: false,
+    });
+    const b3 = getNextFeasibleBucket({ totalLength: 4, rank: 1, partition: [2, 2] });
+    expect(b3).toEqual({
+      totalLength: 4,
+      rank: 2,
+      partition: [4],
+      changedLength: false,
+      changedRank: true,
+    });
+
+    // Global enumeration prefix matches L=2 (1), L=3 (1), L=4 (1 + 4 = 5)
+    const firstSeven = [];
+    for (const comp of generateGlobalEnumeration(2)) {
+      firstSeven.push(comp);
+      if (firstSeven.length === 7) break;
+    }
+    expect(firstSeven.map((c) => c.rank)).toEqual([1, 1, 1, 2, 2, 2, 2]);
+    expect(Array.from(generatePresentationsByTotalLength(4)).length).toBe(5);
   });
 });
