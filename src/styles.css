@@ -592,6 +592,12 @@ pre.code-block {
 .iso-card {
   position: relative;
   justify-content: center;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.iso-card:hover {
+  text-decoration: none;
 }
 
 .iso-pair {

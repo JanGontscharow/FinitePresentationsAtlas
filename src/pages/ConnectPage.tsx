@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { IsomorphismForm } from '../components/IsomorphismForm';
-import { buildGroupHref } from '../state/router';
+import { buildGroupHref, buildIsoHref } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 
 interface ConnectPageProps {
@@ -70,23 +70,33 @@ export function ConnectPage({ sourceId, targetId }: ConnectPageProps) {
             <tbody>
               {localEdges.map((edge) => (
                 <tr key={edge.id}>
-                  <td className="math-id">{edge.id}</td>
+                  <td className="math-id">
+                    <a href={buildIsoHref(edge.sourceId, edge.targetId)}>{edge.id}</a>
+                  </td>
                   <td>
                     <a href={buildGroupHref(edge.sourceId)}>{edge.sourceId}</a> ≅{' '}
                     <a href={buildGroupHref(edge.targetId)}>{edge.targetId}</a>
                   </td>
                   <td>{edge.note ?? '—'}</td>
                   <td>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-danger"
-                      onClick={async () => {
-                        await store.removeLocalEdge(edge.id);
-                        bumpGraphVersion();
-                      }}
-                    >
-                      Delete
-                    </button>
+                    <div className="flex-row">
+                      <a
+                        href={buildIsoHref(edge.sourceId, edge.targetId)}
+                        className="btn btn-sm"
+                      >
+                        View
+                      </a>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        onClick={async () => {
+                          await store.removeLocalEdge(edge.id);
+                          bumpGraphVersion();
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}

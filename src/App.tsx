@@ -5,6 +5,7 @@ import { ConnectPage } from './pages/ConnectPage';
 import { DocsPage } from './pages/DocsPage';
 import { GroupEntryPage } from './pages/GroupEntryPage';
 import { HomePage } from './pages/HomePage';
+import { IsomorphismEntryPage } from './pages/IsomorphismEntryPage';
 import { StatisticsPage } from './pages/StatisticsPage';
 import { useHashRoute } from './state/router';
 import { WorkbenchProvider } from './state/workbenchContext';
@@ -41,6 +42,14 @@ function AtlasRouterView() {
       break;
     case 'group':
       content = <GroupEntryPage id={route.id} />;
+      break;
+    case 'iso':
+      content = (
+        <IsomorphismEntryPage
+          sourceId={route.sourceId}
+          targetId={route.targetId}
+        />
+      );
       break;
     case 'connect':
       content = (

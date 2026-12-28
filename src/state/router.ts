@@ -10,6 +10,7 @@ export type AtlasRoute =
     }
   | { page: 'stats'; maxgen?: number; partition?: number[]; totalLength?: number }
   | { page: 'group'; id: string }
+  | { page: 'iso'; sourceId: string; targetId: string }
   | { page: 'connect'; sourceId?: string; targetId?: string }
   | { page: 'docs' };
 
@@ -58,6 +59,14 @@ export function parseHashRoute(hash: string): AtlasRoute {
     return { page: 'group', id: decodeURIComponent(segments.slice(1).join('/')) };
   }
 
+  if (segments[0] === 'iso' && segments[1] && segments[2]) {
+    return {
+      page: 'iso',
+      sourceId: decodeURIComponent(segments[1]),
+      targetId: decodeURIComponent(segments[2]),
+    };
+  }
+
   if (segments[0] === 'connect') {
     return {
       page: 'connect',
@@ -75,6 +84,10 @@ export function parseHashRoute(hash: string): AtlasRoute {
 
 export function buildGroupHref(canonicalId: string): string {
   return `#/group/${encodeURIComponent(canonicalId)}`;
+}
+
+export function buildIsoHref(sourceId: string, targetId: string): string {
+  return `#/iso/${encodeURIComponent(sourceId)}/${encodeURIComponent(targetId)}`;
 }
 
 export function buildBrowseHref(

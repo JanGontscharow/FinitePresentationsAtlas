@@ -27,6 +27,7 @@ import {
   buildGitHubSubmissionUrl,
   serializeCertificate,
 } from '../storage/staticJsonStore';
+import { buildIsoHref } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 import { cancelActiveMathWorker } from '../workers/workerClient';
 import { ConflictWarningBanner } from './ConflictWarningBanner';
@@ -779,6 +780,12 @@ export function IsomorphismForm({
                         <span className="badge badge-true">
                           Saved locally ({savedCert.id})
                         </span>
+                        <a
+                          href={buildIsoHref(savedCert.sourceId, savedCert.targetId)}
+                          className="btn btn-sm btn-primary"
+                        >
+                          Open Isomorphism Page →
+                        </a>
                         <button
                           type="button"
                           className="btn btn-sm"

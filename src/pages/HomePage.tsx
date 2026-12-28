@@ -12,6 +12,7 @@ import {
   buildBrowseHref,
   buildConnectHref,
   buildGroupHref,
+  buildIsoHref,
   buildStatsHref,
   navigateTo,
 } from '../state/router';
@@ -23,6 +24,7 @@ export function HomePage() {
   const {
     store,
     stats,
+    graphVersion,
     wordStyle,
     lastNormalized,
     setLastNormalized,
@@ -73,7 +75,21 @@ export function HomePage() {
     recordRecentId(result.canonical.id);
   };
 
-  const featuredEdges = store.listAllEdges().slice(0, 8);
+  const featuredPairs = useMemo(() => {
+    const seen = new Set<string>();
+    const out: typeof store extends { listAllEdges: () => infer R } ? R : never = [];
+    for (const edge of store.listAllEdges()) {
+      const pairKey =
+        edge.sourceId <= edge.targetId
+          ? `${edge.sourceId}||${edge.targetId}`
+          : `${edge.targetId}||${edge.sourceId}`;
+      if (seen.has(pairKey)) continue;
+      seen.add(pairKey);
+      out.push(edge);
+      if (out.length >= 8) break;
+    }
+    return out;
+  }, [store, graphVersion]);
   const activeResult = lastNormalized?.result ?? null;
   const activeAbelianization = activeResult
     ? computeAbelianization(activeResult.canonical)
@@ -264,30 +280,30 @@ export function HomePage() {
         </div>
 
         <div className="grid-cards">
-          {featuredEdges.map((edge) => {
+          {featuredPairs.map((edge) => {
             const src = decodeCanonicalId(edge.sourceId);
             const tgt = decodeCanonicalId(edge.targetId);
             return (
-              <div
+              <a
                 key={edge.id}
+                href={buildIsoHref(edge.sourceId, edge.targetId)}
                 className="browse-item iso-card"
-                tabIndex={edge.note ? 0 : undefined}
               >
                 <div className="iso-pair">
-                  <a href={buildGroupHref(edge.sourceId)} className="math-expr">
+                  <span className="math-expr">
                     {formatCanonicalPresentation(src, wordStyle)}
-                  </a>
+                  </span>
                   <span className="iso-symbol">≅</span>
-                  <a href={buildGroupHref(edge.targetId)} className="math-expr">
+                  <span className="math-expr">
                     {formatCanonicalPresentation(tgt, wordStyle)}
-                  </a>
+                  </span>
                 </div>
                 {edge.note && (
                   <div className="iso-note-popover" role="tooltip">
                     {edge.note}
                   </div>
                 )}
-              </div>
+              </a>
             );
           })}
         </div>
