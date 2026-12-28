@@ -257,6 +257,117 @@ function swapManualDraftKeys(
   return swapped;
 }
 
+function RightArrowSvg({ color }: { color: string }) {
+  return (
+    <div className="comm-arrow-row" style={{ color }} aria-hidden="true">
+      <svg
+        className="comm-arrow-svg"
+        style={{ flex: 1, height: 12 }}
+        viewBox="0 0 200 12"
+        preserveAspectRatio="none"
+      >
+        <line
+          x1="0"
+          y1="6"
+          x2="196"
+          y2="6"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <svg
+        className="comm-arrow-svg"
+        style={{ width: 10, height: 12, marginLeft: -10, flexShrink: 0 }}
+        viewBox="0 0 10 12"
+      >
+        <path
+          d="M1 1.5 L8.5 6 L1 10.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    </div>
+  );
+}
+
+function LeftArrowSvg({ color }: { color: string }) {
+  return (
+    <div className="comm-arrow-row" style={{ color }} aria-hidden="true">
+      <svg
+        className="comm-arrow-svg"
+        style={{ width: 10, height: 12, marginRight: -10, flexShrink: 0 }}
+        viewBox="0 0 10 12"
+      >
+        <path
+          d="M9 1.5 L1.5 6 L9 10.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <svg
+        className="comm-arrow-svg"
+        style={{ flex: 1, height: 12 }}
+        viewBox="0 0 200 12"
+        preserveAspectRatio="none"
+      >
+        <line
+          x1="4"
+          y1="6"
+          x2="200"
+          y2="6"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </div>
+  );
+}
+
+function VerticalDoubleArrowSvg({ color }: { color: string }) {
+  return (
+    <svg
+      className="comm-arrow-svg"
+      style={{ width: 16, height: 64, flexShrink: 0, color }}
+      viewBox="0 0 16 64"
+      aria-hidden="true"
+    >
+      <line
+        x1="8"
+        y1="4"
+        x2="8"
+        y2="60"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M3.5 9.5 L8 3 L12.5 9.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M3.5 54.5 L8 61 L12.5 54.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function IsomorphismForm({
   initialSourceId,
   initialTargetId,
@@ -1331,141 +1442,152 @@ export function IsomorphismForm({
       ]
     : [];
 
-  const renderSideColumn = (which: 'source' | 'target') => {
+  const rawArrowColor = rawVerification?.result.valid
+    ? 'var(--success)'
+    : effectiveCertScope === 'raw' && bothRawReady
+      ? 'var(--accent)'
+      : 'var(--text-muted)';
+
+  const stdArrowColor = stdVerification?.result.valid
+    ? 'var(--success)'
+    : effectiveCertScope === 'std' && bothStdReady
+      ? 'var(--accent)'
+      : 'var(--text-muted)';
+
+  const renderRawCorner = (which: 'source' | 'target') => {
     const isSource = which === 'source';
     const side = isSource ? sourceSide : targetSide;
     const locked = isSource && lockSource;
-    const title = isSource ? 'Source Presentation (P)' : 'Target Presentation (Q)';
-    const stdTitle = isSource ? 'Standard Source (P_std)' : 'Standard Target (Q_std)';
-    const arrowLabel = isSource ? 'α_P : P ⇄ P_std' : 'α_Q : Q ⇄ Q_std';
+    const label = isSource ? 'Source P' : 'Target Q';
     const placeholder = isSource
-      ? 'e.g. r, s | r^3, s^2, srsr'
-      : 'e.g. x, y | x^2, y^2, (xy)^3';
+      ? 'r, s | r^3, s^2, srsr'
+      : 'x, y | x^2, y^2, (xy)^3';
 
+    return (
+      <div className="comm-corner">
+        <div className="flex-between" style={{ marginBottom: '0.35rem' }}>
+          <span className="comm-corner-label">{label}</span>
+          {side.raw && (
+            <span
+              className={`badge ${side.stdResult ? 'badge-true' : 'badge-info'}`}
+              style={{ fontSize: '0.7rem' }}
+            >
+              {locked ? 'Standard' : side.stdResult ? 'Standardized' : 'Raw'}
+            </span>
+          )}
+        </div>
+
+        {locked && side.stdResult ? (
+          <PresentationDisplay
+            presentation={side.stdResult.standard}
+            showFactors={false}
+          />
+        ) : (
+          <>
+            <input
+              className="input"
+              style={{ fontSize: '0.86rem', padding: '0.42rem 0.6rem' }}
+              value={side.inputText}
+              onChange={(e) => handleSideTextChange(which, e.target.value)}
+              placeholder={placeholder}
+              spellCheck={false}
+              aria-label={label}
+            />
+            {side.parseError && (
+              <div
+                style={{
+                  marginTop: '0.35rem',
+                  fontSize: '0.78rem',
+                  color: side.inputText.includes('|')
+                    ? 'var(--danger)'
+                    : 'var(--text-muted)',
+                }}
+              >
+                {side.parseError}
+              </div>
+            )}
+            <div style={{ marginTop: '0.45rem', minHeight: '1.4rem' }}>
+              {side.raw ? (
+                <span className="math-expr" style={{ fontSize: '0.92rem' }}>
+                  {formatRawPresentation(side.raw, wordStyle)}
+                </span>
+              ) : !side.inputText.trim() ? (
+                <span className="muted" style={{ fontSize: '0.78rem' }}>
+                  Format: <code>gens | relators</code>
+                </span>
+              ) : null}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const renderVerticalEdge = (which: 'source' | 'target') => {
+    const isSource = which === 'source';
+    const side = isSource ? sourceSide : targetSide;
+    const locked = isSource && lockSource;
     const flatStd = side.stdResult
       ? flattenStandardPresentation(side.stdResult.standard)
       : null;
+    const arrowColor = side.stdResult ? 'var(--accent)' : 'var(--text-muted)';
 
     return (
-      <div className="square-column">
-        <div className="square-node">
-          <div className="flex-between" style={{ marginBottom: '0.55rem' }}>
-            <h3 className="card-title" style={{ fontSize: '1rem', margin: 0 }}>
-              {title}
-            </h3>
-            {side.raw && (
-              <span
-                className={`badge ${side.stdResult ? 'badge-true' : 'badge-info'}`}
-              >
-                {side.stdResult ? 'Standardized' : 'Raw entered'}
+      <div className="comm-edge-v">
+        <VerticalDoubleArrowSvg color={arrowColor} />
+        <div className="comm-edge-v-info">
+          <div className="flex-row" style={{ gap: '0.35rem' }}>
+            <span className="comm-map-symbol">
+              α<sub>{isSource ? 'P' : 'Q'}</sub>
+            </span>
+            {side.stdResult && (
+              <span style={{ color: 'var(--success)', fontWeight: 700 }} title="Witnessed standardization">
+                ✓
               </span>
             )}
           </div>
 
-          {locked && side.stdResult ? (
-            <PresentationDisplay
-              presentation={side.stdResult.standard}
-              showFactors={false}
-            />
+          {locked ? (
+            <span className="muted" style={{ fontSize: '0.78rem' }}>
+              identity (already standard)
+            </span>
+          ) : !side.raw ? (
+            <span className="muted" style={{ fontSize: '0.78rem' }}>
+              Enter {isSource ? 'P' : 'Q'} first
+            </span>
+          ) : !side.stdResult ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ alignSelf: 'flex-start', marginTop: '0.15rem' }}
+              onClick={() => handleStandardizeSide(which)}
+            >
+              Standardize {isSource ? 'P' : 'Q'}
+            </button>
           ) : (
-            <>
-              <input
-                className="input"
-                value={side.inputText}
-                onChange={(e) => handleSideTextChange(which, e.target.value)}
-                placeholder={placeholder}
-                spellCheck={false}
-                aria-label={title}
-              />
-              {!side.inputText.trim() && (
-                <div className="muted" style={{ fontSize: '0.8rem', marginTop: '0.35rem' }}>
-                  Format: <code>generators | relators</code> (commutators{' '}
-                  <code>[a,b]</code>, equations <code>aba = bab</code>, powers{' '}
-                  <code>a^3</code> supported)
+            flatStd && (
+              <div style={{ fontFamily: 'var(--mono)', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                <div>
+                  {formatMapSummary(
+                    side.stdResult.toStandard,
+                    side.raw.generators,
+                    wordStyle
+                  )}
                 </div>
-              )}
-              {side.parseError && (
-                <div
-                  className={
-                    side.inputText.includes('|')
-                      ? 'alert alert-error'
-                      : 'muted'
-                  }
-                  style={{
-                    marginTop: '0.45rem',
-                    marginBottom: 0,
-                    padding: side.inputText.includes('|')
-                      ? '0.5rem 0.7rem'
-                      : undefined,
-                    fontSize: '0.84rem',
-                  }}
-                >
-                  {side.parseError}
-                </div>
-              )}
-
-              {side.raw && (
-                <div style={{ marginTop: '0.7rem' }}>
-                  <div className="flex-between" style={{ gap: '0.5rem' }}>
-                    <span className="math-expr" style={{ fontSize: '1rem' }}>
-                      {formatRawPresentation(side.raw, wordStyle)}
-                    </span>
-                    {!side.stdResult && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => handleStandardizeSide(which)}
-                      >
-                        ↓ Standardize {isSource ? 'Source' : 'Target'}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        {!locked && side.raw && side.stdResult && flatStd && (
-          <>
-            <div className="square-vertical-connector">
-              <div className="square-vertical-line" aria-hidden="true">
-                <div className="square-vertical-shaft" />
-                <span>⇅</span>
-                <div className="square-vertical-shaft" />
-              </div>
-              <div className="square-vertical-meta">
-                <div className="flex-between" style={{ marginBottom: '0.2rem' }}>
-                  <strong>{arrowLabel}</strong>
-                  <span className="badge badge-true" style={{ fontSize: '0.72rem' }}>
-                    ✓ Witnessed
-                  </span>
-                </div>
-                <div style={{ fontFamily: 'var(--mono)', fontSize: '0.8rem' }}>
-                  <div>
-                    <span className="muted">to std:</span>{' '}
-                    {formatMapSummary(
-                      side.stdResult.toStandard,
-                      side.raw.generators,
-                      wordStyle
-                    )}
-                  </div>
-                  <div>
-                    <span className="muted">from std:</span>{' '}
-                    {formatMapSummary(
-                      side.stdResult.fromStandard,
-                      flatStd.generators,
-                      wordStyle
-                    )}
-                  </div>
+                <div>
+                  {formatMapSummary(
+                    side.stdResult.fromStandard,
+                    flatStd.generators,
+                    wordStyle
+                  )}
                 </div>
                 {side.stdResult.eliminatedAbbreviations.length > 0 && (
-                  <div className="muted" style={{ fontSize: '0.78rem', marginTop: '0.2rem' }}>
+                  <div style={{ fontFamily: 'var(--sans)', fontSize: '0.74rem', marginTop: '0.15rem' }}>
                     Eliminated:{' '}
                     {side.stdResult.eliminatedAbbreviations
                       .map(
                         (ab) =>
-                          `${letterToString(ab.generator, true)} = ${wordToDisplay(
+                          `${letterToString(ab.generator, true)}=${wordToDisplay(
                             ab.replacement,
                             wordStyle
                           )}`
@@ -1474,44 +1596,100 @@ export function IsomorphismForm({
                   </div>
                 )}
               </div>
-            </div>
+            )
+          )}
+        </div>
+      </div>
+    );
+  };
 
-            <div className="square-node square-node-std">
-              <div className="flex-between" style={{ marginBottom: '0.45rem' }}>
-                <span
-                  className="muted"
-                  style={{ fontSize: '0.78rem', fontWeight: 650, textTransform: 'uppercase' }}
-                >
-                  {stdTitle}
-                </span>
-                <a
-                  href={buildGroupHref(side.stdResult.standard.id)}
-                  style={{ fontSize: '0.8rem' }}
-                >
-                  Open Entry ↗
-                </a>
-              </div>
-              <PresentationDisplay
-                presentation={side.stdResult.standard}
-                showFactors={false}
-              />
-            </div>
-          </>
+  const renderStdCorner = (which: 'source' | 'target') => {
+    const isSource = which === 'source';
+    const side = isSource ? sourceSide : targetSide;
+
+    return (
+      <div
+        className={`comm-corner ${side.stdResult ? 'comm-corner-std-ready' : ''}`}
+      >
+        <div className="flex-between" style={{ marginBottom: '0.35rem' }}>
+          <span className="comm-corner-label">
+            Standard {isSource ? 'P' : 'Q'}
+            <sub>std</sub>
+          </span>
+          {side.stdResult && (
+            <a
+              href={buildGroupHref(side.stdResult.standard.id)}
+              style={{ fontSize: '0.76rem' }}
+            >
+              Entry ↗
+            </a>
+          )}
+        </div>
+        {side.stdResult ? (
+          <PresentationDisplay
+            presentation={side.stdResult.standard}
+            showFactors={false}
+          />
+        ) : (
+          <div className="muted" style={{ fontSize: '0.82rem', fontStyle: 'italic' }}>
+            Not standardized yet
+          </div>
         )}
       </div>
     );
   };
 
+  const centerHub = (() => {
+    if (!bothRawReady) {
+      return {
+        symbol: '↺',
+        color: 'var(--text-muted)',
+        title: 'Commutative Square',
+        sub: 'Enter Source P and Target Q to begin',
+      };
+    }
+    if (!bothStdReady && !rawVerification?.result.valid) {
+      return {
+        symbol: '↓',
+        color: 'var(--accent)',
+        title: 'Raw isomorphism ready',
+        sub: 'Verify top arrows now, or standardize P & Q to lift',
+      };
+    }
+    if (!bothStdReady && rawVerification?.result.valid) {
+      return {
+        symbol: '↓',
+        color: 'var(--success)',
+        title: 'Raw P ≅ Q verified',
+        sub: 'Standardize both sides to auto-lift the certificate',
+      };
+    }
+    if (bothStdReady && !stdVerification?.result.valid) {
+      return {
+        symbol: '↺',
+        color: 'var(--accent)',
+        title: 'Square commutes',
+        sub:
+          lastEditedEdge === 'raw'
+            ? 'Maps lifted top → bottom · verify either edge'
+            : 'Maps pulled bottom → top · verify either edge',
+      };
+    }
+    return {
+      symbol: '✓',
+      color: 'var(--success)',
+      title: 'Square commutes · Certified',
+      sub: 'Ready to link P_std ≅ Q_std in the Atlas',
+    };
+  })();
+
   return (
-    <div>
-      {!lockSource && (
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            marginBottom: '0.5rem',
-          }}
-        >
+    <div className="comm-square-shell">
+      <div className="comm-square-toolbar">
+        <span className="muted" style={{ fontSize: '0.82rem' }}>
+          Click either horizontal morphism to select it for verification below
+        </span>
+        {!lockSource && (
           <button
             type="button"
             className="btn btn-sm"
@@ -1521,424 +1699,381 @@ export function IsomorphismForm({
           >
             ⇄ Swap Source ↔ Target
           </button>
-        </div>
-      )}
-
-      {/* Commutative Square Columns: P ↓ P_std and Q ↓ Q_std */}
-      <div className="square-columns">
-        {renderSideColumn('source')}
-        {renderSideColumn('target')}
+        )}
       </div>
 
-      <ConflictWarningBanner conflicts={conflicts} />
+      {/* OPEN 3x3 COMMUTATIVE SQUARE */}
+      <div className="comm-square-canvas">
+        <div className="comm-square-grid">
+          {/* ROW 1: Source P (left) | Raw Morphism Φ/Ψ (middle) | Target Q (right) */}
+          {renderRawCorner('source')}
 
-      {bothRawReady && sourceSide.raw && targetSide.raw && (
-        <>
-          {/* Commutative Square Overview Bar */}
-          <div className="square-summary-bar">
-            <div className="flex-row" style={{ gap: '0.45rem' }}>
-              <strong>Commutative Square:</strong>
-              <span className="badge badge-info">
-                P ⇄ Q{' '}
-                {rawVerification?.result.valid
-                  ? rawVerification.origin === 'induced'
-                    ? '✓ Induced'
-                    : '✓ Verified'
-                  : parsedRawMaps.phi && parsedRawMaps.psi
-                    ? 'maps ready'
-                    : 'incomplete'}
-              </span>
-              <span className="muted">→</span>
-              <span
-                className={`badge ${
-                  stdVerification?.result.valid
-                    ? 'badge-true'
-                    : bothStdReady
-                      ? 'badge-info'
-                      : ''
-                }`}
-              >
-                P_std ⇄ Q_std{' '}
-                {stdVerification?.result.valid
-                  ? stdVerification.origin === 'induced'
-                    ? '✓ Induced'
-                    : '✓ Verified'
-                  : bothStdReady
-                    ? 'induced maps ready'
-                    : 'standardize both sides'}
-              </span>
-            </div>
-            {!bothStdReady && (
-              <div className="flex-row">
-                {!sourceSide.stdResult && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => handleStandardizeSide('source')}
-                  >
-                    ↓ Standardize Source
-                  </button>
-                )}
-                {!targetSide.stdResult && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => handleStandardizeSide('target')}
-                  >
-                    ↓ Standardize Target
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Generator Maps Card (Top = Raw, Bottom = Standard, Bidirectionally Synced) */}
-          <div className="card">
-            <h3 className="card-title">
-              Generator Maps Across the Commutative Square
-            </h3>
-
-            {/* Raw Isomorphism (Top Edge) */}
-            <div className="square-map-section">
-              <div className="flex-between" style={{ marginBottom: '0.65rem' }}>
-                <div>
-                  <strong>Non-Standard Isomorphism (Φ: P → Q, Ψ: Q → P)</strong>
-                </div>
-                {bothStdReady && lastEditedEdge === 'std' && (
-                  <span className="badge badge-info">
-                    Auto-pulled from standard maps
+          <div
+            role="button"
+            tabIndex={0}
+            className={`comm-edge-h ${effectiveCertScope === 'raw' && bothRawReady ? 'is-selected' : ''}`}
+            onClick={() => setCertScope('raw')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') setCertScope('raw');
+            }}
+          >
+            <div className="comm-map-line">
+              <div className="comm-map-entries">
+                <span className="comm-map-symbol">Φ:</span>
+                {!bothRawReady || !sourceSide.raw ? (
+                  <span className="muted" style={{ fontSize: '0.78rem', fontStyle: 'italic' }}>
+                    Enter P &amp; Q
                   </span>
+                ) : sourceSide.raw.generators.length === 0 ? (
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>trivial</span>
+                ) : (
+                  sourceSide.raw.generators.map((g) => (
+                    <label
+                      key={`raw-phi-${g}`}
+                      className="comm-gen-pair"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="comm-gen-label">
+                        {letterToString(g, true)}↦
+                      </span>
+                      <input
+                        className="comm-gen-input"
+                        value={rawPhiInputs[g] ?? ''}
+                        onChange={(e) =>
+                          handleRawMapInputChange('phi', g, e.target.value)
+                        }
+                        placeholder="1"
+                        spellCheck={false}
+                      />
+                    </label>
+                  ))
                 )}
               </div>
-
-              <div className="grid-2">
-                <div>
-                  <div style={{ fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}>
-                    Forward map Φ (P → Q)
-                  </div>
-                  {sourceSide.raw.generators.length === 0 ? (
-                    <p className="muted" style={{ margin: 0 }}>
-                      Source presentation has 0 generators.
-                    </p>
-                  ) : (
-                    sourceSide.raw.generators.map((g) => (
-                      <div
-                        key={`raw-phi-${g}`}
-                        className="flex-row"
-                        style={{ marginBottom: '0.4rem' }}
-                      >
-                        <span
-                          className="math-expr"
-                          style={{ minWidth: 56, textAlign: 'center' }}
-                        >
-                          {letterToString(g, true)} ↦
-                        </span>
-                        <input
-                          className="input"
-                          style={{ flex: 1 }}
-                          value={rawPhiInputs[g] ?? ''}
-                          onChange={(e) =>
-                            handleRawMapInputChange('phi', g, e.target.value)
-                          }
-                          placeholder="word in Q generators (or 1)"
-                          spellCheck={false}
-                        />
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                <div>
-                  <div style={{ fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}>
-                    Inverse map Ψ (Q → P)
-                  </div>
-                  {targetSide.raw.generators.length === 0 ? (
-                    <p className="muted" style={{ margin: 0 }}>
-                      Target presentation has 0 generators.
-                    </p>
-                  ) : (
-                    targetSide.raw.generators.map((g) => (
-                      <div
-                        key={`raw-psi-${g}`}
-                        className="flex-row"
-                        style={{ marginBottom: '0.4rem' }}
-                      >
-                        <span
-                          className="math-expr"
-                          style={{ minWidth: 56, textAlign: 'center' }}
-                        >
-                          {letterToString(g, true)} ↦
-                        </span>
-                        <input
-                          className="input"
-                          style={{ flex: 1 }}
-                          value={rawPsiInputs[g] ?? ''}
-                          onChange={(e) =>
-                            handleRawMapInputChange('psi', g, e.target.value)
-                          }
-                          placeholder="word in P generators (or 1)"
-                          spellCheck={false}
-                        />
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {parsedRawMaps.error && (
-                <div className="alert alert-error" style={{ marginBottom: 0 }}>
-                  Raw map error: {parsedRawMaps.error}
-                </div>
+              {rawVerification?.result.valid && (
+                <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
+                  {rawVerification.origin === 'induced' ? '✓ Induced' : '✓ Verified'}
+                </span>
               )}
             </div>
 
-            {/* Induced / Editable Standard Isomorphism (Bottom Edge) */}
-            {bothStdReady && flatSourceStd && flatTargetStd && (
-              <div
-                className="square-map-section square-map-section-std"
-                style={{ marginTop: '0.85rem' }}
-              >
-                <div className="flex-between" style={{ marginBottom: '0.65rem' }}>
-                  <div>
-                    <strong>
-                      Induced Standard Isomorphism (Φ_std: P_std → Q_std, Ψ_std:
-                      Q_std → P_std)
-                    </strong>
-                    <div className="muted" style={{ fontSize: '0.8rem' }}>
-                      Φ_std = α_Q ∘ Φ ∘ α_P⁻¹ &nbsp;·&nbsp; Ψ_std = α_P ∘ Ψ ∘ α_Q⁻¹
-                      (editable in either direction)
-                    </div>
-                  </div>
-                  {lastEditedEdge === 'raw' && (
-                    <span className="badge badge-info">
-                      Auto-induced from raw maps
-                    </span>
-                  )}
-                </div>
+            <RightArrowSvg color={rawArrowColor} />
+            <LeftArrowSvg color={rawArrowColor} />
 
-                <div className="grid-2">
-                  <div>
-                    <div style={{ fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}>
-                      Standard forward map Φ_std (P_std → Q_std)
-                    </div>
-                    {flatSourceStd.generators.length === 0 ? (
-                      <p className="muted" style={{ margin: 0 }}>
-                        Trivial standard source has 0 generators.
-                      </p>
-                    ) : (
-                      flatSourceStd.generators.map((g) => (
-                        <div
-                          key={`std-phi-${g}`}
-                          className="flex-row"
-                          style={{ marginBottom: '0.4rem' }}
-                        >
-                          <span
-                            className="math-expr"
-                            style={{ minWidth: 56, textAlign: 'center' }}
-                          >
-                            {letterToString(g, true)} ↦
-                          </span>
-                          <input
-                            className="input"
-                            style={{ flex: 1 }}
-                            value={stdPhiInputs[g] ?? ''}
-                            onChange={(e) =>
-                              handleStdMapInputChange('phi', g, e.target.value)
-                            }
-                            placeholder="word in Q_std generators (or 1)"
-                            spellCheck={false}
-                          />
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  <div>
-                    <div style={{ fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}>
-                      Standard inverse map Ψ_std (Q_std → P_std)
-                    </div>
-                    {flatTargetStd.generators.length === 0 ? (
-                      <p className="muted" style={{ margin: 0 }}>
-                        Trivial standard target has 0 generators.
-                      </p>
-                    ) : (
-                      flatTargetStd.generators.map((g) => (
-                        <div
-                          key={`std-psi-${g}`}
-                          className="flex-row"
-                          style={{ marginBottom: '0.4rem' }}
-                        >
-                          <span
-                            className="math-expr"
-                            style={{ minWidth: 56, textAlign: 'center' }}
-                          >
-                            {letterToString(g, true)} ↦
-                          </span>
-                          <input
-                            className="input"
-                            style={{ flex: 1 }}
-                            value={stdPsiInputs[g] ?? ''}
-                            onChange={(e) =>
-                              handleStdMapInputChange('psi', g, e.target.value)
-                            }
-                            placeholder="word in P_std generators (or 1)"
-                            spellCheck={false}
-                          />
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                {parsedStdMaps.error && (
-                  <div className="alert alert-error" style={{ marginBottom: 0 }}>
-                    Standard map error: {parsedStdMaps.error}
-                  </div>
+            <div className="comm-map-line">
+              <div className="comm-map-entries">
+                <span className="comm-map-symbol">Ψ:</span>
+                {!bothRawReady || !targetSide.raw ? (
+                  <span className="muted" style={{ fontSize: '0.78rem', fontStyle: 'italic' }}>
+                    inverse map
+                  </span>
+                ) : targetSide.raw.generators.length === 0 ? (
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>trivial</span>
+                ) : (
+                  targetSide.raw.generators.map((g) => (
+                    <label
+                      key={`raw-psi-${g}`}
+                      className="comm-gen-pair"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="comm-gen-label">
+                        {letterToString(g, true)}↦
+                      </span>
+                      <input
+                        className="comm-gen-input"
+                        value={rawPsiInputs[g] ?? ''}
+                        onChange={(e) =>
+                          handleRawMapInputChange('psi', g, e.target.value)
+                        }
+                        placeholder="1"
+                        spellCheck={false}
+                      />
+                    </label>
+                  ))
                 )}
+              </div>
+            </div>
+
+            {bothRawReady && parsedRawMaps.error && (
+              <div style={{ marginTop: '0.3rem', fontSize: '0.76rem', color: 'var(--danger)' }}>
+                {parsedRawMaps.error}
               </div>
             )}
           </div>
 
-          {/* Certificates & Verification Card */}
-          <div className="card">
-            <div className="flex-between" style={{ marginBottom: '0.85rem' }}>
-              <div>
-                <h3 className="card-title" style={{ margin: 0 }}>
-                  Certificates &amp; Verification
-                </h3>
-                <div className="muted" style={{ fontSize: '0.84rem' }}>
-                  Certify either edge—the induced certificate on the other edge is
-                  generated algebraically with zero extra search.
-                </div>
-              </div>
+          {renderRawCorner('target')}
 
-              <div className="scope-pills" role="tablist" aria-label="Certificate target">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveCertScope === 'raw'}
-                  className={`scope-pill ${effectiveCertScope === 'raw' ? 'active' : ''}`}
-                  onClick={() => setCertScope('raw')}
-                >
-                  Non-Standard (P ⇄ Q)
-                  {rawVerification?.result.valid && (
-                    <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
-                      {rawVerification.origin === 'induced' ? 'Induced' : 'Verified'}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={effectiveCertScope === 'std'}
-                  disabled={!bothStdReady}
-                  className={`scope-pill ${effectiveCertScope === 'std' ? 'active' : ''}`}
-                  onClick={() => setCertScope('std')}
-                  title={
-                    bothStdReady
-                      ? 'Verify directly on the standard presentations'
-                      : 'Standardize both Source and Target to unlock'
-                  }
-                >
-                  Standard (P_std ⇄ Q_std)
-                  {stdVerification?.result.valid && (
-                    <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
-                      {stdVerification.origin === 'induced' ? 'Induced' : 'Verified'}
-                    </span>
-                  )}
-                </button>
+          {/* ROW 2: Vertical α_P (left) | Center Hub (middle) | Vertical α_Q (right) */}
+          {renderVerticalEdge('source')}
+
+          <div className="comm-center-hub">
+            <div className="comm-center-symbol" style={{ color: centerHub.color }}>
+              {centerHub.symbol}
+            </div>
+            <div style={{ fontSize: '0.82rem', fontWeight: 650 }}>
+              {centerHub.title}
+            </div>
+            <div className="muted" style={{ fontSize: '0.76rem', marginTop: '0.15rem' }}>
+              {centerHub.sub}
+            </div>
+          </div>
+
+          {renderVerticalEdge('target')}
+
+          {/* ROW 3: Standard P_std (left) | Standard Morphism Φ_std/Ψ_std (middle) | Standard Q_std (right) */}
+          {renderStdCorner('source')}
+
+          <div
+            role="button"
+            tabIndex={bothStdReady ? 0 : -1}
+            className={`comm-edge-h ${
+              !bothStdReady
+                ? 'is-disabled'
+                : effectiveCertScope === 'std'
+                  ? 'is-selected'
+                  : ''
+            }`}
+            onClick={() => {
+              if (bothStdReady) setCertScope('std');
+            }}
+            onKeyDown={(e) => {
+              if (bothStdReady && (e.key === 'Enter' || e.key === ' ')) {
+                setCertScope('std');
+              }
+            }}
+          >
+            <div className="comm-map-line">
+              <div className="comm-map-entries">
+                <span className="comm-map-symbol">
+                  Φ<sub>std</sub>:
+                </span>
+                {!bothStdReady || !flatSourceStd ? (
+                  <span className="muted" style={{ fontSize: '0.78rem', fontStyle: 'italic' }}>
+                    Standardize P &amp; Q to lift
+                  </span>
+                ) : flatSourceStd.generators.length === 0 ? (
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>trivial</span>
+                ) : (
+                  flatSourceStd.generators.map((g) => (
+                    <label
+                      key={`std-phi-${g}`}
+                      className="comm-gen-pair"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="comm-gen-label">
+                        {letterToString(g, true)}↦
+                      </span>
+                      <input
+                        className="comm-gen-input"
+                        value={stdPhiInputs[g] ?? ''}
+                        onChange={(e) =>
+                          handleStdMapInputChange('phi', g, e.target.value)
+                        }
+                        placeholder="1"
+                        spellCheck={false}
+                      />
+                    </label>
+                  ))
+                )}
+              </div>
+              {stdVerification?.result.valid && (
+                <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
+                  {stdVerification.origin === 'induced' ? '✓ Auto-Lifted' : '✓ Verified'}
+                </span>
+              )}
+            </div>
+
+            <RightArrowSvg color={stdArrowColor} />
+            <LeftArrowSvg color={stdArrowColor} />
+
+            <div className="comm-map-line">
+              <div className="comm-map-entries">
+                <span className="comm-map-symbol">
+                  Ψ<sub>std</sub>:
+                </span>
+                {!bothStdReady || !flatTargetStd ? (
+                  <span className="muted" style={{ fontSize: '0.78rem', fontStyle: 'italic' }}>
+                    induced inverse
+                  </span>
+                ) : flatTargetStd.generators.length === 0 ? (
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>trivial</span>
+                ) : (
+                  flatTargetStd.generators.map((g) => (
+                    <label
+                      key={`std-psi-${g}`}
+                      className="comm-gen-pair"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <span className="comm-gen-label">
+                        {letterToString(g, true)}↦
+                      </span>
+                      <input
+                        className="comm-gen-input"
+                        value={stdPsiInputs[g] ?? ''}
+                        onChange={(e) =>
+                          handleStdMapInputChange('psi', g, e.target.value)
+                        }
+                        placeholder="1"
+                        spellCheck={false}
+                      />
+                    </label>
+                  ))
+                )}
               </div>
             </div>
 
-            <div className="tabs">
+            {bothStdReady && parsedStdMaps.error && (
+              <div style={{ marginTop: '0.3rem', fontSize: '0.76rem', color: 'var(--danger)' }}>
+                {parsedStdMaps.error}
+              </div>
+            )}
+          </div>
+
+          {renderStdCorner('target')}
+        </div>
+      </div>
+
+      {conflicts.length > 0 && (
+        <div style={{ padding: '0 1.2rem' }}>
+          <ConflictWarningBanner conflicts={conflicts} />
+        </div>
+      )}
+
+      {/* ATTACHED VERIFICATION & LINKING STRIP */}
+      <div className="comm-verify-strip">
+        <div className="flex-between" style={{ marginBottom: bothRawReady ? '0.75rem' : 0 }}>
+          <div className="flex-row" style={{ gap: '0.5rem' }}>
+            <span style={{ fontWeight: 650, fontSize: '0.86rem' }}>Certify:</span>
+            <div className="scope-pills" role="tablist" aria-label="Certificate edge">
               <button
                 type="button"
-                className={`tab-btn ${mode === 'auto' ? 'active' : ''}`}
+                role="tab"
+                aria-selected={effectiveCertScope === 'raw'}
+                className={`scope-pill ${effectiveCertScope === 'raw' ? 'active' : ''}`}
+                onClick={() => setCertScope('raw')}
+              >
+                Top: Raw (P ⇄ Q)
+                {rawVerification?.result.valid && (
+                  <span style={{ color: 'var(--success)' }}>✓</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveCertScope === 'std'}
+                disabled={!bothStdReady}
+                className={`scope-pill ${effectiveCertScope === 'std' ? 'active' : ''}`}
+                onClick={() => setCertScope('std')}
+                title={
+                  bothStdReady
+                    ? 'Verify directly on the standard presentations'
+                    : 'Standardize both Source and Target to unlock'
+                }
+              >
+                Bottom: Standard (P_std ⇄ Q_std)
+                {stdVerification?.result.valid && (
+                  <span style={{ color: 'var(--success)' }}>✓</span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {bothRawReady && (
+            <div className="scope-pills" role="tablist" aria-label="Verification method">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === 'auto'}
+                className={`scope-pill ${mode === 'auto' ? 'active' : ''}`}
                 onClick={() => setMode('auto')}
               >
-                Auto-Verify (Web Worker Knuth-Bendix)
+                Auto-Verify (KB)
               </button>
               <button
                 type="button"
-                className={`tab-btn ${mode === 'manual' ? 'active' : ''}`}
+                role="tab"
+                aria-selected={mode === 'manual'}
+                className={`scope-pill ${mode === 'manual' ? 'active' : ''}`}
                 onClick={() => setMode('manual')}
               >
-                Manual Conjugate-Product Witnesses ({activeObligationRows.length}{' '}
-                obligations)
+                Manual Witnesses ({activeObligationRows.length})
               </button>
             </div>
+          )}
+        </div>
 
+        {!bothRawReady ? (
+          <p className="muted" style={{ margin: '0.5rem 0 0', fontSize: '0.84rem' }}>
+            Enter both Source P and Target Q at the top corners to edit the isomorphism along
+            the arrows and verify certificates.
+          </p>
+        ) : (
+          <>
             {mode === 'auto' ? (
-              <div>
-                <p className="muted" style={{ marginTop: 0 }}>
-                  Runs proof-carrying Knuth-Bendix completion inside a background Web
-                  Worker on{' '}
-                  <strong>
-                    {effectiveCertScope === 'raw'
-                      ? 'the non-standard presentations (P ⇄ Q)'
-                      : 'the standard presentations (P_std ⇄ Q_std)'}
-                  </strong>{' '}
-                  to synthesize exact conjugate-product witnesses, then verifies them
-                  deterministically in the free group.
-                </p>
-                <div className="flex-row" style={{ marginBottom: '0.85rem' }}>
-                  <label className="muted">
-                    Timeout (ms):{' '}
-                    <input
-                      type="number"
-                      className="input"
-                      style={{ width: 100, display: 'inline-block' }}
-                      value={timeoutMs}
-                      min={500}
-                      max={30000}
-                      step={500}
-                      onChange={(e) => setTimeoutMs(Number(e.target.value) || 4000)}
-                    />
-                  </label>
-                  <label className="muted">
-                    Max rules:{' '}
-                    <input
-                      type="number"
-                      className="input"
-                      style={{ width: 100, display: 'inline-block' }}
-                      value={maxRules}
-                      min={100}
-                      max={20000}
-                      step={500}
-                      onChange={(e) => setMaxRules(Number(e.target.value) || 2500)}
-                    />
-                  </label>
+              <div className="flex-row" style={{ gap: '0.65rem' }}>
+                <label className="muted" style={{ fontSize: '0.82rem' }}>
+                  Timeout (ms):{' '}
+                  <input
+                    type="number"
+                    className="input"
+                    style={{
+                      width: 88,
+                      display: 'inline-block',
+                      padding: '0.3rem 0.45rem',
+                      fontSize: '0.84rem',
+                    }}
+                    value={timeoutMs}
+                    min={500}
+                    max={30000}
+                    step={500}
+                    onChange={(e) => setTimeoutMs(Number(e.target.value) || 4000)}
+                  />
+                </label>
+                <label className="muted" style={{ fontSize: '0.82rem' }}>
+                  Max rules:{' '}
+                  <input
+                    type="number"
+                    className="input"
+                    style={{
+                      width: 88,
+                      display: 'inline-block',
+                      padding: '0.3rem 0.45rem',
+                      fontSize: '0.84rem',
+                    }}
+                    value={maxRules}
+                    min={100}
+                    max={20000}
+                    step={500}
+                    onChange={(e) => setMaxRules(Number(e.target.value) || 2500)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={busy || !activeParsedMaps.phi || !activeParsedMaps.psi}
+                  onClick={handleAutoVerify}
+                >
+                  {busy
+                    ? 'Searching for witness...'
+                    : effectiveCertScope === 'raw'
+                      ? 'Auto-Verify Raw (P ⇄ Q)'
+                      : 'Auto-Verify Standard (P_std ⇄ Q_std)'}
+                </button>
+                {busy && (
                   <button
                     type="button"
-                    className="btn btn-primary"
-                    disabled={
-                      busy || !activeParsedMaps.phi || !activeParsedMaps.psi
-                    }
-                    onClick={handleAutoVerify}
+                    className="btn btn-danger btn-sm"
+                    onClick={() => {
+                      cancelActiveMathWorker();
+                      setBusy(false);
+                    }}
                   >
-                    {busy
-                      ? 'Searching for witness...'
-                      : effectiveCertScope === 'raw'
-                        ? 'Auto-Verify Raw Isomorphism'
-                        : 'Auto-Verify Standard Isomorphism'}
+                    Cancel
                   </button>
-                  {busy && (
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      onClick={() => {
-                        cancelActiveMathWorker();
-                        setBusy(false);
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
             ) : (
               <div>
-                <p className="muted" style={{ marginTop: 0 }}>
+                <p className="muted" style={{ marginTop: 0, fontSize: '0.82rem' }}>
                   For each obligation word <code>w</code> on{' '}
                   <strong>
                     {effectiveCertScope === 'raw' ? 'P ⇄ Q' : 'P_std ⇄ Q_std'}
@@ -1955,14 +2090,15 @@ export function IsomorphismForm({
                       style={{
                         border: '1px solid var(--border)',
                         borderRadius: 8,
-                        padding: '0.7rem',
-                        marginBottom: '0.6rem',
+                        padding: '0.65rem',
+                        marginBottom: '0.5rem',
+                        background: 'var(--surface)',
                       }}
                     >
-                      <div className="flex-between" style={{ marginBottom: '0.4rem' }}>
-                        <div>
+                      <div className="flex-between" style={{ marginBottom: '0.35rem' }}>
+                        <div style={{ fontSize: '0.86rem' }}>
                           <strong>{row.label}</strong>:{' '}
-                          <span className="math-expr">
+                          <span className="math-expr" style={{ fontSize: '0.86rem' }}>
                             {wordToDisplay(row.word, wordStyle)}
                           </span>
                         </div>
@@ -1978,7 +2114,7 @@ export function IsomorphismForm({
                       </div>
 
                       {factors.length === 0 ? (
-                        <div className="muted" style={{ fontSize: '0.82rem' }}>
+                        <div className="muted" style={{ fontSize: '0.8rem' }}>
                           {row.word.length === 0
                             ? 'Already trivial in the free group (0 factors needed).'
                             : 'No factors yet.'}
@@ -2047,17 +2183,16 @@ export function IsomorphismForm({
 
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary btn-sm"
                   disabled={!activeParsedMaps.phi || !activeParsedMaps.psi}
                   onClick={handleManualVerify}
                 >
-                  Verify {effectiveCertScope === 'raw' ? 'Raw' : 'Standard'}{' '}
-                  Witnesses Deterministically
+                  Verify {effectiveCertScope === 'raw' ? 'Raw' : 'Standard'} Witnesses
+                  Deterministically
                 </button>
               </div>
             )}
 
-            {/* Verification Feedback for Active Scope */}
             {activeVerification && (
               <div
                 className={`alert ${
@@ -2067,7 +2202,7 @@ export function IsomorphismForm({
                       ? 'alert-warning'
                       : 'alert-error'
                 }`}
-                style={{ marginTop: '1rem', marginBottom: 0 }}
+                style={{ marginTop: '0.8rem', marginBottom: 0, padding: '0.7rem 0.9rem' }}
               >
                 {activeVerification.result.valid ? (
                   <div>
@@ -2077,16 +2212,15 @@ export function IsomorphismForm({
                           ? 'Non-Standard Certificate Induced & Verified!'
                           : 'Non-Standard Certificate Verified!'
                         : activeVerification.origin === 'induced'
-                          ? 'Standard Certificate Automatically Induced & Verified!'
+                          ? 'Standard Certificate Auto-Lifted & Verified!'
                           : 'Standard Certificate Verified!'}
                     </strong>{' '}
-                    All {activeObligationRows.length} conjugate-product identities
-                    passed deterministic free-group verification.
+                    All {activeObligationRows.length} conjugate-product identities passed
+                    deterministic free-group verification.
                     {activeObligationRows.length > 0 && (
-                      <details style={{ marginTop: '0.55rem' }}>
+                      <details style={{ marginTop: '0.45rem' }}>
                         <summary>
-                          Inspect {activeObligationRows.length} verified
-                          conjugate-product witnesses
+                          Inspect {activeObligationRows.length} verified witnesses
                         </summary>
                         <div className="witness-list">
                           {activeObligationRows.map((row) => (
@@ -2117,9 +2251,7 @@ export function IsomorphismForm({
                     </strong>
                     <div>{activeVerification.result.error}</div>
                     {activeVerification.result.failedObligation && (
-                      <div
-                        style={{ marginTop: '0.35rem', fontFamily: 'var(--mono)' }}
-                      >
+                      <div style={{ marginTop: '0.3rem', fontFamily: 'var(--mono)' }}>
                         Expected:{' '}
                         {wordToAscii(
                           activeVerification.result.failedObligation.expectedWord
@@ -2130,158 +2262,143 @@ export function IsomorphismForm({
                         ) || 'ε'}
                       </div>
                     )}
-                    {activeVerification.result.status === 'timeout' &&
-                      mode === 'auto' && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          style={{ marginTop: '0.5rem' }}
-                          onClick={() => setMode('manual')}
-                        >
-                          Switch to Manual Witness Editor →
-                        </button>
-                      )}
+                    {activeVerification.result.status === 'timeout' && mode === 'auto' && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ marginTop: '0.45rem' }}
+                        onClick={() => setMode('manual')}
+                      >
+                        Switch to Manual Witness Editor →
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
             )}
-          </div>
 
-          {/* Link Standard Presentations in Atlas */}
-          {stdVerification?.result.valid && sourceStd && targetStd ? (
-            <div
-              className="card"
-              style={{
-                borderColor: 'var(--success-border)',
-                background: 'var(--success-bg)',
-              }}
-            >
-              <div className="flex-between" style={{ marginBottom: '0.65rem' }}>
-                <div>
-                  <h3 className="card-title" style={{ margin: 0, color: 'var(--success)' }}>
-                    Ready to Link Standard Presentations
-                  </h3>
-                  <div style={{ fontSize: '0.9rem', marginTop: '0.2rem' }}>
-                    <span className="math-id">{sourceStd.id}</span> ≅{' '}
+            {/* Inline Link Bar (once Standard P_std ⇄ Q_std is verified) */}
+            {stdVerification?.result.valid && sourceStd && targetStd ? (
+              <div className="comm-link-bar">
+                <div className="flex-between" style={{ gap: '0.65rem' }}>
+                  <div className="flex-row" style={{ gap: '0.5rem', fontSize: '0.88rem' }}>
+                    <strong style={{ color: 'var(--success)' }}>
+                      Ready to link:
+                    </strong>
+                    <span className="math-id">{sourceStd.id}</span>
+                    <span>≅</span>
                     <span className="math-id">{targetStd.id}</span>
                     {stdVerification.origin === 'induced' && (
-                      <span
-                        className="badge badge-true"
-                        style={{ marginLeft: '0.55rem' }}
-                      >
-                        Lifted from non-standard certificate
+                      <span className="badge badge-true" style={{ fontSize: '0.72rem' }}>
+                        Lifted from raw proof
                       </span>
+                    )}
+                  </div>
+
+                  <div className="flex-row" style={{ gap: '0.5rem' }}>
+                    {!savedCert ? (
+                      <>
+                        <input
+                          className="input"
+                          style={{
+                            width: 220,
+                            fontFamily: 'var(--sans)',
+                            fontSize: '0.84rem',
+                            padding: '0.36rem 0.6rem',
+                          }}
+                          value={note}
+                          onChange={(e) => setNote(e.target.value)}
+                          placeholder="Optional note (e.g. S₃)"
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={conflicts.length > 0}
+                          onClick={handleSave}
+                        >
+                          Link &amp; Save to Local Atlas
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="badge badge-true">
+                          Saved ({savedCert.id})
+                        </span>
+                        <a
+                          href={buildIsoHref(savedCert.sourceId, savedCert.targetId)}
+                          className="btn btn-sm btn-primary"
+                        >
+                          Open Isomorphism Page →
+                        </a>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(
+                              JSON.stringify(serializeCertificate(savedCert), null, 2)
+                            );
+                            setCopiedJson(true);
+                            setTimeout(() => setCopiedJson(false), 1500);
+                          }}
+                        >
+                          {copiedJson ? 'Copied JSON!' : 'Copy JSON'}
+                        </button>
+                        <a
+                          href={buildGitHubSubmissionUrl(savedCert)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn btn-sm"
+                        >
+                          Submit to GitHub ↗
+                        </a>
+                      </>
+                    )}
+                  </div>
+                </div>
+                {saveError && (
+                  <div className="alert alert-error" style={{ marginTop: '0.5rem', marginBottom: 0 }}>
+                    {saveError}
+                  </div>
+                )}
+              </div>
+            ) : rawVerification?.result.valid && !bothStdReady ? (
+              <div className="comm-link-bar">
+                <div className="flex-between" style={{ gap: '0.65rem', fontSize: '0.85rem' }}>
+                  <span>
+                    <strong>Raw isomorphism verified!</strong> Standardize{' '}
+                    {!sourceSide.stdResult && !targetSide.stdResult
+                      ? 'both presentations'
+                      : !sourceSide.stdResult
+                        ? 'Source P'
+                        : 'Target Q'}{' '}
+                    above to automatically lift the certificate and link in the Atlas.
+                  </span>
+                  <div className="flex-row">
+                    {!sourceSide.stdResult && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleStandardizeSide('source')}
+                      >
+                        Standardize P
+                      </button>
+                    )}
+                    {!targetSide.stdResult && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleStandardizeSide('target')}
+                      >
+                        Standardize Q
+                      </button>
                     )}
                   </div>
                 </div>
               </div>
-
-              <div style={{ marginBottom: '0.8rem' }}>
-                <label
-                  style={{
-                    display: 'block',
-                    fontWeight: 600,
-                    marginBottom: '0.3rem',
-                    fontSize: '0.88rem',
-                  }}
-                >
-                  Optional note (e.g. group name or proof reference)
-                </label>
-                <input
-                  className="input"
-                  style={{ fontFamily: 'var(--sans)', background: '#fff' }}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="e.g. Tietze change of basis for S₃"
-                />
-              </div>
-
-              <div className="flex-row">
-                {!savedCert ? (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={conflicts.length > 0}
-                    onClick={handleSave}
-                  >
-                    Link &amp; Save to Local Atlas
-                  </button>
-                ) : (
-                  <>
-                    <span className="badge badge-true">
-                      Saved locally ({savedCert.id})
-                    </span>
-                    <a
-                      href={buildIsoHref(savedCert.sourceId, savedCert.targetId)}
-                      className="btn btn-sm btn-primary"
-                    >
-                      Open Isomorphism Page →
-                    </a>
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(
-                          JSON.stringify(serializeCertificate(savedCert), null, 2)
-                        );
-                        setCopiedJson(true);
-                        setTimeout(() => setCopiedJson(false), 1500);
-                      }}
-                    >
-                      {copiedJson ? 'Copied JSON!' : 'Copy Certificate JSON'}
-                    </button>
-                    <a
-                      href={buildGitHubSubmissionUrl(savedCert)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="btn btn-sm"
-                    >
-                      Submit to GitHub Atlas ↗
-                    </a>
-                  </>
-                )}
-              </div>
-
-              {saveError && (
-                <div className="alert alert-error" style={{ marginTop: '0.6rem', marginBottom: 0 }}>
-                  {saveError}
-                </div>
-              )}
-            </div>
-          ) : rawVerification?.result.valid && !bothStdReady ? (
-            <div className="alert alert-info">
-              <div className="flex-between">
-                <div>
-                  <strong>Non-standard isomorphism verified!</strong> Standardize the
-                  remaining presentation{!sourceSide.stdResult && !targetSide.stdResult ? 's' : ''}{' '}
-                  to automatically induce the standard isomorphism certificate and link
-                  them in the Atlas.
-                </div>
-                <div className="flex-row">
-                  {!sourceSide.stdResult && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => handleStandardizeSide('source')}
-                    >
-                      ↓ Standardize Source
-                    </button>
-                  )}
-                  {!targetSide.stdResult && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => handleStandardizeSide('target')}
-                    >
-                      ↓ Standardize Target
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </>
-      )}
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }

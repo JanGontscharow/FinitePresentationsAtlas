@@ -26,15 +26,14 @@ export function ConnectPage({ sourceId, targetId }: ConnectPageProps) {
 
   return (
     <div>
-      <div className="card">
-        <h1 style={{ margin: '0 0 0.35rem', fontSize: '1.45rem' }}>
+      <div style={{ marginBottom: '1rem' }}>
+        <h1 style={{ margin: '0 0 0.3rem', fontSize: '1.45rem' }}>
           Verify &amp; Link Isomorphic Presentations
         </h1>
         <p className="muted" style={{ margin: 0 }}>
-          Enter source and target presentations, standardize either side on demand,
-          and define mutually inverse generator maps (Φ, Ψ). Maps and certificates
-          automatically lift across the commutative square so you can verify on either
-          the non-standard or standard presentations and link the standard entries in the Atlas.
+          Enter presentations at the top corners, define generator maps directly along the
+          arrows, and standardize either side to automatically lift both maps and certificates
+          across the commutative square.
         </p>
       </div>
 
