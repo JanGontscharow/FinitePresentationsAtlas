@@ -42,13 +42,15 @@ facts that can be verified directly from the code.
    identified during fact-finding).
 3. Use `ask_question` to present the ready frontier of decisions together,
    putting a `(Recommended)` option first for each question.
-4. Work in rounds if earlier answers unlock follow-up branches, stopping as soon
-   as every design branch is settled.
+4. Work in rounds if earlier answers unlock follow-up branches — keep asking
+   until every open question or ambiguity is fully resolved. Do not edit project
+   code while questions remain open.
 
-## Step 4: Confirm Shared Understanding Before Executing
+## Step 4: State the Plan & Execute Immediately
 
-1. Once all open questions are resolved, present a concise numbered spec
-   covering **every single point** from the original spoken dump together with
-   the agreed decisions.
-2. **Do not edit project code or run implementation changes** until the user
-   confirms the spec (or requests adjustments).
+1. As soon as all open questions are resolved, present a brief, comprehensive
+   numbered plan covering **every single point** from the original spoken dump
+   together with the agreed decisions.
+2. **Do not pause to ask for plan approval** — begin executing the plan
+   immediately in the same turn (using `update_steps` and starting the first
+   implementation calls right away).
