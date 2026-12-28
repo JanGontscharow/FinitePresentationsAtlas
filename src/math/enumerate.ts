@@ -377,14 +377,14 @@ export function* generatePresentationsOrderlyByPartition(
   );
   if (totalCapacity < maxgen + relatorCount - 1) return;
 
-  const relatorStreams = partmult.map(([len, count], bIdx) => {
-    // Only when this is the sole relator in the entire partition must it contain all `maxgen` gens;
-    // otherwise any single relator in block bIdx needs at least maxgen - (totalCapacity - floor(len/2)) gens.
+  const relatorStreams = partmult.map(([len]) => {
+    // Exact hypergraph connectivity bound: the other (relatorCount - 1) relators can
+    // reduce the component count by at most otherCapacity - (relatorCount - 1).
+    // A relator with d distinct generators reduces it by at most d - 1, so we need
+    // (d - 1) + (otherCapacity - (relatorCount - 1)) >= maxgen - 1.
     const otherCapacity = totalCapacity - Math.floor(len / 2);
-    const minDistinct =
-      bIdx === 0 && count === 1 && partmult.length === 1
-        ? maxgen
-        : Math.max(0, maxgen - otherCapacity);
+    const otherMergePower = otherCapacity - (relatorCount - 1);
+    const minDistinct = Math.max(0, maxgen - otherMergePower);
     return new LazyRelatorStream(len, maxgen, minDistinct);
   });
   const useExactStabilizer = maxgen <= 5;
@@ -406,12 +406,17 @@ export function* generatePresentationsOrderlyByPartition(
 
   function checkTopology(lengthIndex: number, subIndex: number): boolean {
     let remainingCapacity = 0;
+    let remainingRelators = 0;
     for (let i = lengthIndex; i < partmult.length; i++) {
       remainingCapacity += Math.floor(partmult[i][0] / 2) * partmult[i][1];
+      remainingRelators += partmult[i][1];
     }
     remainingCapacity -= Math.floor(partmult[lengthIndex][0] / 2) * subIndex;
-    if (unusedGenCount() > remainingCapacity) return false;
-    if (unionFind.count - 1 > remainingCapacity) return false;
+    remainingRelators -= subIndex;
+
+    const totalComponents = unionFind.count + unusedGenCount();
+    const maxMerges = remainingCapacity - remainingRelators;
+    if (totalComponents - 1 > maxMerges) return false;
     return true;
   }
 
