@@ -1,0 +1,26 @@
+# Agent Execution Guidelines
+
+This repository deals with combinatorial enumeration, canonicalization, and group-presentation algorithms whose runtime and memory can grow exponentially with input size. All agents working in this workspace must follow these rules.
+
+## 1. Scale Incrementally
+
+- **Start small and measure first.** Before running any enumeration, precomputation, benchmark, invariant sweep, Knuth-Bendix search, or ad-hoc `tsx`/`node`/`julia` script on larger parameters (`maxgen`, total relator length, partition size, word length, etc.), run it on a small baseline first (e.g., total length ≤ 5–6 or a small sample).
+- **Estimate growth before stepping up.** Measure elapsed time, memory usage, and state/item counts across consecutive small sizes to calculate the empirical growth factor before moving to the next size. Never jump directly to large or unbounded parameter sizes.
+- **Set explicit hard budgets.** Every ad-hoc script, sweep, benchmark, or search must include a wall-clock timeout and/or hard cap on iterations, states, or items so it terminates cleanly instead of hanging indefinitely.
+- **Confirm before long runs.** If extrapolated runtime for the next parameter size exceeds ~30 seconds (or shows exponential blowup), stop, report the measured timings and estimated cost to the user, and wait for confirmation before running it.
+
+## 2. Mandatory Progress Output
+
+- **Never run silent compute loops.** Any script, benchmark, precomputation, enumeration, or ad-hoc command that could take more than a few seconds **must** print periodic progress output (at least every 2 seconds or every N items/states/buckets).
+- **Include concrete diagnostics in every progress update:**
+  - Current stage, partition, or parameter value
+  - Items/states processed (and total or throughput rate, when known)
+  - Elapsed wall-clock time
+  - Memory usage (e.g., heap MB) for memory-intensive computations
+- **Flush output early.** Do not buffer all output until completion; progress must be visible while the task is running so stalled or exponentially exploding runs can be spotted and aborted immediately.
+
+## 3. Windows Shell & Background Task Safety
+
+- **Never pass multiline `-e "..."` code to `.cmd` shims on Windows** (e.g., `tsx.cmd -e "..."` or `npx tsx -e "..."`). Windows batch shims truncate arguments at the first newline, which can drop `tsx`/`node` into an interactive REPL that hangs indefinitely at 0% CPU. Write a temporary `.ts` script file and execute it (or run `node` directly) instead, then clean up temporary scripts when done.
+- **Always set a notification timeout on long commands.** When invoking commands that may run in the background, set `NotificationTimeoutSeconds` so a stalled or hung process surfaces promptly instead of waiting indefinitely.
+
