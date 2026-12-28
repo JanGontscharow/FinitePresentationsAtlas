@@ -5,6 +5,7 @@ import type {
   IsomorphismCertificate,
   IsomorphismWitnessBundle,
   ObligationKind,
+  RawPresentation,
   SignedWord,
   StandardPresentation,
   VerificationResult,
@@ -20,6 +21,8 @@ import {
 export interface VerificationObligation {
   kind: ObligationKind;
   index: number;
+  /** For generator identity obligations (`psi_phi_id` / `phi_psi_id`), the generator index. */
+  generator?: number;
   word: number[];
   targetRelators: SignedWord[];
 }
@@ -70,6 +73,32 @@ export function evaluateWitness(
 }
 
 /**
+ * Validates that `map` defines a valid word over `targetGenerators`
+ * for every generator in `sourceGenerators`.
+ */
+export function validateRawGeneratorMap(
+  map: GeneratorMap,
+  sourceGenerators: readonly number[],
+  targetGenerators: readonly number[],
+  label: string
+): string | null {
+  const targetSet = new Set<number>(targetGenerators);
+  for (const g of sourceGenerators) {
+    const img = map[g];
+    if (!img) {
+      return `${label} is missing an image for generator ${g}`;
+    }
+    for (let i = 0; i < img.length; i++) {
+      const l = img[i];
+      if (!Number.isInteger(l) || l === 0 || !targetSet.has(Math.abs(l))) {
+        return `${label}(${g}) contains invalid target letter ${l}`;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * Validates that `map` defines a valid word in F(targetRank) for every generator 1..sourceRank.
  */
 export function validateGeneratorMap(
@@ -78,23 +107,68 @@ export function validateGeneratorMap(
   targetRank: number,
   label: string
 ): string | null {
-  for (let g = 1; g <= sourceRank; g++) {
-    const img = map[g];
-    if (!img) {
-      return `${label} is missing an image for generator ${g}`;
-    }
-    for (let i = 0; i < img.length; i++) {
-      const l = img[i];
-      if (!Number.isInteger(l) || l === 0 || Math.abs(l) > targetRank) {
-        return `${label}(${g}) contains invalid target letter ${l} (target rank is ${targetRank})`;
-      }
-    }
-  }
-  return null;
+  const src = Array.from({ length: sourceRank }, (_, i) => i + 1);
+  const tgt = Array.from({ length: targetRank }, (_, i) => i + 1);
+  return validateRawGeneratorMap(map, src, tgt, label);
 }
 
 /**
- * Builds the exact |R| + |S| + |X| + |Y| word triviality obligations for (phi, psi).
+ * Builds the exact |R| + |S| + |X| + |Y| word triviality obligations for (phi, psi)
+ * between two arbitrary raw presentations.
+ */
+export function buildRawIsomorphismObligations(
+  source: RawPresentation,
+  target: RawPresentation,
+  phi: GeneratorMap,
+  psi: GeneratorMap
+): {
+  phiRelators: VerificationObligation[];
+  psiRelators: VerificationObligation[];
+  psiPhiIds: VerificationObligation[];
+  phiPsiIds: VerificationObligation[];
+} {
+  const phiRelators: VerificationObligation[] = source.relators.map((r, i) => ({
+    kind: 'phi_relator',
+    index: i,
+    word: freelyReduce(substituteWord(r, phi)),
+    targetRelators: target.relators,
+  }));
+
+  const psiRelators: VerificationObligation[] = target.relators.map((s, j) => ({
+    kind: 'psi_relator',
+    index: j,
+    word: freelyReduce(substituteWord(s, psi)),
+    targetRelators: source.relators,
+  }));
+
+  const psiPhiIds: VerificationObligation[] = source.generators.map((x, k) => {
+    const image = substituteWord(substituteWord([x], phi), psi);
+    return {
+      kind: 'psi_phi_id',
+      index: k,
+      generator: x,
+      word: freelyReduce(concatWords(image, [-x])),
+      targetRelators: source.relators,
+    };
+  });
+
+  const phiPsiIds: VerificationObligation[] = target.generators.map((y, l) => {
+    const image = substituteWord(substituteWord([y], psi), phi);
+    return {
+      kind: 'phi_psi_id',
+      index: l,
+      generator: y,
+      word: freelyReduce(concatWords(image, [-y])),
+      targetRelators: target.relators,
+    };
+  });
+
+  return { phiRelators, psiRelators, psiPhiIds, phiPsiIds };
+}
+
+/**
+ * Builds the exact |R| + |S| + |X| + |Y| word triviality obligations for (phi, psi)
+ * between two standard presentations.
  */
 export function buildIsomorphismObligations(
   source: StandardPresentation,
@@ -107,67 +181,45 @@ export function buildIsomorphismObligations(
   psiPhiIds: VerificationObligation[];
   phiPsiIds: VerificationObligation[];
 } {
-  const flatSource = flattenStandardPresentation(source);
-  const flatTarget = flattenStandardPresentation(target);
-
-  const phiRelators: VerificationObligation[] = flatSource.relators.map((r, i) => ({
-    kind: 'phi_relator',
-    index: i,
-    word: freelyReduce(substituteWord(r, phi)),
-    targetRelators: flatTarget.relators,
-  }));
-
-  const psiRelators: VerificationObligation[] = flatTarget.relators.map((s, j) => ({
-    kind: 'psi_relator',
-    index: j,
-    word: freelyReduce(substituteWord(s, psi)),
-    targetRelators: flatSource.relators,
-  }));
-
-  const psiPhiIds: VerificationObligation[] = flatSource.generators.map((x, k) => {
-    const image = substituteWord(substituteWord([x], phi), psi);
-    return {
-      kind: 'psi_phi_id',
-      index: k,
-      word: freelyReduce(concatWords(image, [-x])),
-      targetRelators: flatSource.relators,
-    };
-  });
-
-  const phiPsiIds: VerificationObligation[] = flatTarget.generators.map((y, l) => {
-    const image = substituteWord(substituteWord([y], psi), phi);
-    return {
-      kind: 'phi_psi_id',
-      index: l,
-      word: freelyReduce(concatWords(image, [-y])),
-      targetRelators: flatTarget.relators,
-    };
-  });
-
-  return { phiRelators, psiRelators, psiPhiIds, phiPsiIds };
+  return buildRawIsomorphismObligations(
+    flattenStandardPresentation(source),
+    flattenStandardPresentation(target),
+    phi,
+    psi
+  );
 }
 
 /**
  * Strictly deterministic, linear-time verifier checking all |R| + |S| + |X| + |Y|
- * conjugate-product identities in the free group. Zero search.
+ * conjugate-product identities in the free group for arbitrary raw presentations. Zero search.
  */
-export function verifyIsomorphismCertificate(
-  source: StandardPresentation,
-  target: StandardPresentation,
+export function verifyRawIsomorphismCertificate(
+  source: RawPresentation,
+  target: RawPresentation,
   phi: GeneratorMap,
   psi: GeneratorMap,
   witnesses: IsomorphismWitnessBundle
 ): VerificationResult {
-  const phiErr = validateGeneratorMap(phi, source.rank, target.rank, 'phi');
+  const phiErr = validateRawGeneratorMap(
+    phi,
+    source.generators,
+    target.generators,
+    'phi'
+  );
   if (phiErr) {
     return { valid: false, status: 'invalid', error: phiErr };
   }
-  const psiErr = validateGeneratorMap(psi, target.rank, source.rank, 'psi');
+  const psiErr = validateRawGeneratorMap(
+    psi,
+    target.generators,
+    source.generators,
+    'psi'
+  );
   if (psiErr) {
     return { valid: false, status: 'invalid', error: psiErr };
   }
 
-  const obligations = buildIsomorphismObligations(source, target, phi, psi);
+  const obligations = buildRawIsomorphismObligations(source, target, phi, psi);
 
   const checkGroup = (
     obs: VerificationObligation[],
@@ -242,6 +294,46 @@ export function verifyIsomorphismCertificate(
 }
 
 /**
+ * Strictly deterministic, linear-time verifier checking all |R| + |S| + |X| + |Y|
+ * conjugate-product identities in the free group for standard presentations. Zero search.
+ */
+export function verifyIsomorphismCertificate(
+  source: StandardPresentation,
+  target: StandardPresentation,
+  phi: GeneratorMap,
+  psi: GeneratorMap,
+  witnesses: IsomorphismWitnessBundle
+): VerificationResult {
+  return verifyRawIsomorphismCertificate(
+    flattenStandardPresentation(source),
+    flattenStandardPresentation(target),
+    phi,
+    psi,
+    witnesses
+  );
+}
+
+/**
+ * Composes two generator maps over arbitrary source generators:
+ * Given f: A -> B and g: B -> C, returns (g ∘ f): A -> C defined by x |-> freeReduce(g(f(x))).
+ */
+export function composeRawGeneratorMaps(
+  first: GeneratorMap,
+  second: GeneratorMap,
+  sourceGenerators: readonly number[]
+): GeneratorMap {
+  const result: GeneratorMap = {};
+  for (const g of sourceGenerators) {
+    const imgFirst = first[g];
+    if (!imgFirst) {
+      throw new Error(`Cannot compose maps: missing generator ${g} in first map`);
+    }
+    result[g] = freelyReduce(substituteWord(imgFirst, second));
+  }
+  return result;
+}
+
+/**
  * Composes two generator maps:
  * Given f: A -> B and g: B -> C, returns (g ∘ f): A -> C defined by x |-> freeReduce(g(f(x))).
  */
@@ -250,15 +342,8 @@ export function composeGeneratorMaps(
   second: GeneratorMap,
   sourceRank: number
 ): GeneratorMap {
-  const result: GeneratorMap = {};
-  for (let g = 1; g <= sourceRank; g++) {
-    const imgFirst = first[g];
-    if (!imgFirst) {
-      throw new Error(`Cannot compose maps: missing generator ${g} in first map`);
-    }
-    result[g] = freelyReduce(substituteWord(imgFirst, second));
-  }
-  return result;
+  const gens = Array.from({ length: sourceRank }, (_, i) => i + 1);
+  return composeRawGeneratorMaps(first, second, gens);
 }
 
 export interface ComposedPathResult {

@@ -1,21 +1,32 @@
 import { useEffect, useMemo, useState } from 'react';
+import { InvariantsTable } from '../components/InvariantsTable';
 import { IsomorphismForm } from '../components/IsomorphismForm';
+import { PartitionPictogram } from '../components/PartitionPictogram';
 import { PresentationDisplay } from '../components/PresentationDisplay';
 import {
   decodeStandardId,
   formatStandardPresentation,
 } from '../math/standardId';
 import type { StandardPresentation } from '../math/contracts';
-import { buildFullInvariantRows } from '../math/invariants';
 import type { ComponentView } from '../storage/graphStore';
 import {
   buildBrowseHref,
+  buildClassHref,
   buildConnectHref,
   buildGroupHref,
   buildIsoHref,
 } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 import { locateInPartition } from '../workers/workerClient';
+
+const CLASS_PREVIEW_LIMIT = 6;
+
+function getSinglePartition(cp: StandardPresentation): number[] | null {
+  if (!cp.isConnected || cp.isTrivial) return null;
+  return cp.components[0].partition.flatMap(([len, count]) =>
+    Array<number>(count).fill(len)
+  );
+}
 
 export function GroupEntryPage({ id }: { id: string }) {
   const { store, graphVersion, wordStyle, recordRecentId } = useWorkbench();
@@ -30,7 +41,6 @@ export function GroupEntryPage({ id }: { id: string }) {
     source: string;
   } | null>(null);
   const [showInlineLinker, setShowInlineLinker] = useState(false);
-  const [showUnknownInvariants, setShowUnknownInvariants] = useState(false);
 
   useEffect(() => {
     try {
@@ -75,11 +85,6 @@ export function GroupEntryPage({ id }: { id: string }) {
     };
   }, [presentation?.id]);
 
-  const invariantGroups = useMemo(
-    () => (component ? buildFullInvariantRows(component.invariants) : null),
-    [component]
-  );
-
   // Count direct verified certificates between this presentation and each peer (and self-loops)
   const directEdgeCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -116,7 +121,11 @@ export function GroupEntryPage({ id }: { id: string }) {
   const peers = component
     ? component.memberIds.filter((m) => m !== presentation.id)
     : [];
+  const previewPeers = peers.slice(0, CLASS_PREVIEW_LIMIT);
+  const remainingPeers = Math.max(0, peers.length - previewPeers.length);
   const selfLoopCount = directEdgeCounts.get(presentation.id) ?? 0;
+  const classRepId = component?.standardRepresentativeId ?? presentation.id;
+  const totalClassEdges = component?.componentEdges.length ?? 0;
 
   return (
     <div>
@@ -136,12 +145,22 @@ export function GroupEntryPage({ id }: { id: string }) {
                   locate: presentation.id,
                 })}
                 className="btn"
+                title={`Browse Rank ${singleComp.rank} partition`}
               >
-                {browseIndex?.index != null
-                  ? `Partition (#${browseIndex.index + 1})`
-                  : 'View Partition'}
+                <PartitionPictogram
+                  partition={singlePartition}
+                  cellSize={5.5}
+                  gap={1.5}
+                  tooltipPrefix={`Rank ${singleComp.rank}`}
+                />
+                {browseIndex?.index != null && (
+                  <span>#{browseIndex.index + 1}</span>
+                )}
               </a>
             )}
+            <a href={buildClassHref(classRepId)} className="btn">
+              Isomorphism Class ({(component?.memberIds.length ?? 1)}) →
+            </a>
             <button
               type="button"
               className="btn btn-primary"
@@ -174,146 +193,95 @@ export function GroupEntryPage({ id }: { id: string }) {
       )}
 
       <div className="grid-2">
+        <InvariantsTable invariants={component ? component.invariants : null} />
+
         <section className="card">
           <div className="flex-between" style={{ marginBottom: '0.65rem' }}>
-            <h2 className="card-title" style={{ margin: 0 }}>
-              Invariants
-            </h2>
-            {invariantGroups && invariantGroups.unknown.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setShowUnknownInvariants((v) => !v)}
-              >
-                {showUnknownInvariants
-                  ? `Hide ${invariantGroups.unknown.length} unknown`
-                  : `Show ${invariantGroups.unknown.length} unknown`}
-              </button>
-            )}
-          </div>
+            <div>
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Isomorphism Class Preview
+              </h2>
+              <div className="muted" style={{ fontSize: '0.8rem', marginTop: 2 }}>
+                {peers.length + 1}{' '}
+                {peers.length === 0 ? 'presentation' : 'presentations'} ·{' '}
+                {totalClassEdges}{' '}
+                {totalClassEdges === 1 ? 'certificate' : 'certificates'}
+                {component && classRepId !== presentation.id && (
+                  <>
+                    {' · rep: '}
+                    <span className="math-id">{classRepId}</span>
+                  </>
+                )}
+              </div>
+            </div>
 
-          {invariantGroups ? (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Property</th>
-                  <th>Status</th>
-                  <th>Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invariantGroups.known.map(({ catalog, record }) => (
-                  <tr key={record.property}>
-                    <td style={{ fontWeight: 600 }}>{catalog.label}</td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          record.status === 'ProvenTrue'
-                            ? 'badge-true'
-                            : 'badge-false'
-                        }`}
-                      >
-                        {record.status}
-                      </span>
-                    </td>
-                    <td>
-                      {record.value && record.value.length > 140 ? (
-                        <details className="invariant-details">
-                          <summary>
-                            <span className="invariant-value">
-                              {record.value.slice(0, 96)}…
-                            </span>
-                          </summary>
-                          <div className="invariant-value invariant-value-full">
-                            {record.value}
-                          </div>
-                        </details>
-                      ) : (
-                        <div className="invariant-value">{record.value ?? '—'}</div>
-                      )}
-                      {record.proofMethod && (
-                        <div className="muted" style={{ fontSize: '0.76rem' }}>
-                          {record.proofMethod}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-
-                {showUnknownInvariants &&
-                  invariantGroups.unknown.map(({ catalog, record }) => (
-                    <tr key={record.property} style={{ opacity: 0.88 }}>
-                      <td style={{ fontWeight: 550 }}>{catalog.label}</td>
-                      <td>
-                        <span className="badge">Unknown</span>
-                      </td>
-                      <td>
-                        <div className="muted" style={{ fontSize: '0.82rem' }}>
-                          <span className="badge" style={{ marginRight: 6, fontSize: '0.7rem' }}>
-                            {catalog.decidability}
-                          </span>
-                          {catalog.hint || 'Open for proof submission.'}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="muted">Loading invariants…</p>
-          )}
-        </section>
-
-        <section className="card">
-          <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
-            <h2 className="card-title" style={{ margin: 0 }}>
-              Isomorphic Presentations ({peers.length})
-            </h2>
-            {selfLoopCount > 0 && (
-              <a
-                href={buildIsoHref(presentation.id, presentation.id)}
-                className="btn btn-sm"
-              >
-                Automorphisms ({selfLoopCount}) →
+            <div className="flex-row">
+              {selfLoopCount > 0 && (
+                <a
+                  href={buildIsoHref(presentation.id, presentation.id)}
+                  className="btn btn-sm"
+                >
+                  Aut ({selfLoopCount})
+                </a>
+              )}
+              <a href={buildClassHref(classRepId)} className="btn btn-sm btn-primary">
+                Open Class Page →
               </a>
-            )}
+            </div>
           </div>
 
           {peers.length === 0 ? (
-            <p className="muted">
-              No other presentations linked yet.
-            </p>
+            <div className="class-preview-empty">
+              <p className="muted" style={{ margin: '0 0 0.5rem' }}>
+                No other presentations are linked to this isomorphism class yet.
+              </p>
+              <a href={buildClassHref(classRepId)} className="btn btn-sm">
+                View Isomorphism Class Page →
+              </a>
+            </div>
           ) : (
             <div>
-              {peers.map((peerId) => {
+              <div className="muted" style={{ fontSize: '0.82rem', marginBottom: '0.5rem' }}>
+                Isomorphic to:
+              </div>
+              {previewPeers.map((peerId) => {
                 const peer = decodeStandardId(peerId);
+                const peerPart = getSinglePartition(peer);
                 const directCount = directEdgeCounts.get(peerId) ?? 0;
                 const composed = component?.composedMaps.get(peerId);
                 const isoLabel =
                   directCount > 0
                     ? directCount === 1
-                      ? 'Isomorphism →'
-                      : `${directCount} certificates →`
+                      ? 'Proof →'
+                      : `${directCount} proofs →`
                     : composed
-                      ? `${composed.edgePath.length}-step proof →`
-                      : 'Isomorphism →';
+                      ? `${composed.edgePath.length}-step →`
+                      : 'Proof →';
 
                 return (
-                  <div
-                    key={peerId}
-                    className="flex-between"
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: 8,
-                      padding: '0.65rem 0.8rem',
-                      marginBottom: '0.55rem',
-                    }}
-                  >
-                    <div className="flex-row" style={{ gap: '0.5rem' }}>
-                      <a href={buildGroupHref(peerId)} className="math-expr">
-                        {formatStandardPresentation(peer, wordStyle)}
-                      </a>
-                      <span className="math-id">{peerId}</span>
+                  <div key={peerId} className="class-preview-row">
+                    <div>
+                      <div className="flex-row" style={{ gap: '0.45rem' }}>
+                        <a href={buildGroupHref(peerId)} className="math-expr">
+                          {formatStandardPresentation(peer, wordStyle)}
+                        </a>
+                        {peerId === classRepId && (
+                          <span className="badge badge-info">Rep</span>
+                        )}
+                      </div>
+                      <div
+                        className="flex-row muted"
+                        style={{ fontSize: '0.76rem', gap: '0.45rem', marginTop: 2 }}
+                      >
+                        <span className="math-id">{peerId}</span>
+                        {peerPart && (
+                          <PartitionPictogram
+                            partition={peerPart}
+                            cellSize={5}
+                            gap={1.4}
+                          />
+                        )}
+                      </div>
                     </div>
                     <a
                       href={buildIsoHref(presentation.id, peerId)}
@@ -324,6 +292,17 @@ export function GroupEntryPage({ id }: { id: string }) {
                   </div>
                 );
               })}
+
+              {remainingPeers > 0 && (
+                <a
+                  href={buildClassHref(classRepId)}
+                  className="class-preview-more"
+                >
+                  +{remainingPeers} more isomorphic{' '}
+                  {remainingPeers === 1 ? 'presentation' : 'presentations'} — open full
+                  Isomorphism Class &amp; graph →
+                </a>
+              )}
             </div>
           )}
         </section>

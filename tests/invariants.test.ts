@@ -44,4 +44,40 @@ describe('Decidable Invariants (Smith Normal Form Abelianization & Conflict Guar
     );
     expect(conflicts).toEqual([]);
   });
+
+  it('computes the free group invariant with rank and sound non-free obstructions', () => {
+    const freeOf = (s: string) =>
+      computeDecidableInvariants(
+        standardizePresentation(parsePresentation(s)).standard
+      ).find((r) => r.property === 'free');
+
+    // Free groups F_0, F_1, F_2, F_3
+    expect(freeOf('|')?.status).toBe('ProvenTrue');
+    expect(freeOf('|')?.value).toContain('Rank 0');
+
+    expect(freeOf('a |')?.status).toBe('ProvenTrue');
+    expect(freeOf('a |')?.value).toContain('Rank 1');
+
+    expect(freeOf('a, b |')?.status).toBe('ProvenTrue');
+    expect(freeOf('a, b |')?.value).toContain('Rank 2');
+
+    expect(freeOf('a, b, c |')?.status).toBe('ProvenTrue');
+    expect(freeOf('a, b, c |')?.value).toContain('Rank 3');
+
+    // Primitive 1-relator in F_2 => F_1 (Z)
+    expect(freeOf('a, b | a^2 b a b')?.status).toBe('ProvenTrue');
+    expect(freeOf('a, b | a^2 b a b')?.value).toContain('Rank 1');
+
+    // Non-free groups:
+    // Z^2 (abelian of rank 2, fails Witt's γ₂/γ₃ check)
+    expect(freeOf('a, b | abAB')?.status).toBe('ProvenFalse');
+    // Finite cyclic C_3 (torsion in abelianization)
+    expect(freeOf('a | a^3')?.status).toBe('ProvenFalse');
+    // Trefoil knot group B_3 (non-primitive relator / Δ(t) != 1)
+    expect(freeOf('a, b | aba = bab')?.status).toBe('ProvenFalse');
+    // A_5 (non-trivial perfect group)
+    expect(freeOf('a, b | a^2, b^3, (ab)^5')?.status).toBe('ProvenFalse');
+    // Surface group of genus 2: <a,b,c,d | [a,b][c,d]> has β₁=4, γ₂/γ₃ = Z^5 != Z^6
+    expect(freeOf('a, b, c, d | abABcdCD')?.status).toBe('ProvenFalse');
+  });
 });

@@ -1,9 +1,12 @@
 import {
   buildStandardComponent,
   buildStandardPresentation,
+  flattenStandardPresentation,
 } from './standardId';
 import type {
+  ConjugateProductWitness,
   GeneratorMap,
+  IsomorphismWitnessBundle,
   RawPresentation,
   SignedWord,
   StandardComponent,
@@ -26,6 +29,10 @@ import {
 import { rep } from './representativeRelator';
 import { simplifyPresentation } from './simplify';
 import { RelatorUnionFind } from './unionFind';
+import {
+  composeIsomorphismWitnesses,
+  findCyclicConjugateWitness,
+} from './witnessAlgebra';
 
 export interface DecomposedComponent {
   rank: number;
@@ -528,7 +535,11 @@ function standardKeyWithoutSimplify(
  *    relator reordering, and the full hyperoctahedral group B_r.
  * 5. Sorts components in standard order and builds exact toStandard / fromStandard maps.
  */
-export function standardizePresentation(input: RawPresentation): StandardizationResult {
+export function standardizePresentation(
+  input: RawPresentation,
+  options?: { includeWitnesses?: boolean }
+): StandardizationResult {
+  const includeWitnesses = options?.includeWitnesses ?? false;
   const uniqueGens: number[] = [];
   const genToLocal = new Map<number, number>();
   for (const g of input.generators) {
@@ -561,7 +572,8 @@ export function standardizePresentation(input: RawPresentation): Standardization
   const simplified = simplifyPresentation(
     localRank,
     localRelators,
-    standardKeyWithoutSimplify
+    standardKeyWithoutSimplify,
+    includeWitnesses
   );
 
   // Step 2 & 3: Decompose into free-product components and standardize each
@@ -586,6 +598,7 @@ export function standardizePresentation(input: RawPresentation): Standardization
 
   // Build maps: local active gen -> flattened standard gen (1..standard.rank)
   const activeToFlatStd: GeneratorMap = {};
+  const flatStdToActive: GeneratorMap = {};
   const fromStandard: GeneratorMap = {};
   let offset = 0;
 
@@ -599,6 +612,9 @@ export function standardizePresentation(input: RawPresentation): Standardization
       const signedFlat = signedStdInComp > 0 ? flatStdGen : -flatStdGen;
 
       activeToFlatStd[activeLocalGen] = [signedFlat];
+      flatStdToActive[flatStdGen] = [
+        signedStdInComp > 0 ? activeLocalGen : -activeLocalGen,
+      ];
       const origUserGen = uniqueGens[activeLocalGen - 1];
       fromStandard[flatStdGen] = [
         signedStdInComp > 0 ? origUserGen : -origUserGen,
@@ -626,10 +642,84 @@ export function standardizePresentation(input: RawPresentation): Standardization
     }),
   }));
 
+  let witnesses: IsomorphismWitnessBundle | undefined;
+  if (includeWitnesses && simplified.witnesses) {
+    const localPres: RawPresentation = {
+      generators: Array.from({ length: localRank }, (_, i) => i + 1),
+      relators: localRelators,
+    };
+    const simpPres: RawPresentation = {
+      generators: simplified.activeGens,
+      relators: simplified.relators,
+    };
+    const flatStd = flattenStandardPresentation(standard);
+
+    const bijWitnesses: IsomorphismWitnessBundle = {
+      phiRelatorWitnesses: simplified.relators.map((r) =>
+        findCyclicConjugateWitness(
+          substituteWord(r, activeToFlatStd),
+          flatStd.relators
+        )
+      ),
+      psiRelatorWitnesses: flatStd.relators.map((s) =>
+        findCyclicConjugateWitness(
+          substituteWord(s, flatStdToActive),
+          simplified.relators
+        )
+      ),
+      psiPhiIdentityWitnesses: simplified.activeGens.map(() => []),
+      phiPsiIdentityWitnesses: flatStd.generators.map(() => []),
+    };
+
+    const composed = composeIsomorphismWitnesses({
+      source: localPres,
+      middle: simpPres,
+      target: flatStd,
+      phi1: simplified.origToActive,
+      psi1: simplified.activeToOrig,
+      witnesses1: simplified.witnesses,
+      phi2: activeToFlatStd,
+      psi2: flatStdToActive,
+      witnesses2: bijWitnesses,
+    });
+
+    const relabelToUser = (
+      wit: ConjugateProductWitness
+    ): ConjugateProductWitness =>
+      wit.map((f) => ({
+        conjugator: f.conjugator.map((l) => {
+          const u = uniqueGens[Math.abs(l) - 1];
+          return l > 0 ? u : -u;
+        }),
+        relatorIndex: f.relatorIndex,
+        sign: f.sign,
+      }));
+
+    witnesses = {
+      phiRelatorWitnesses: composed.witnesses.phiRelatorWitnesses,
+      psiRelatorWitnesses: composed.witnesses.psiRelatorWitnesses.map(relabelToUser),
+      psiPhiIdentityWitnesses:
+        composed.witnesses.psiPhiIdentityWitnesses.map(relabelToUser),
+      phiPsiIdentityWitnesses: composed.witnesses.phiPsiIdentityWitnesses,
+    };
+  }
+
   return {
     standard,
     toStandard,
     fromStandard,
     eliminatedAbbreviations,
+    witnesses,
   };
+}
+
+/**
+ * Standardizes a raw presentation and deterministically computes the exact
+ * conjugate-product witness bundle proving the raw <-> standard isomorphism.
+ */
+export function standardizePresentationWithWitnesses(
+  input: RawPresentation
+): StandardizationResult & { witnesses: IsomorphismWitnessBundle } {
+  const res = standardizePresentation(input, { includeWitnesses: true });
+  return res as StandardizationResult & { witnesses: IsomorphismWitnessBundle };
 }

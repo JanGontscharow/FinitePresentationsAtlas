@@ -208,5 +208,29 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     expect(stats.infiniteShareMax).toBeCloseTo(4 / 6);
     expect(stats.infiniteCountIsExact).toBe(false);
     expect(stats.infiniteShareIsExact).toBe(false);
+
+    // Bubble metadata & efficiency evolution series
+    expect(stats.classesInSample.length).toBe(6);
+    expect(stats.classesInSample.every((c) => c.sampleCount === 1)).toBe(true);
+
+    const cum = stats.efficiencyEvolution.cumulative;
+    expect(cum.length).toBeGreaterThanOrEqual(2);
+    const lastCum = cum[cum.length - 1];
+    expect(lastCum.count).toBe(stats.sampleSize);
+    expect(lastCum.efficiencyMin).toBeCloseTo(stats.efficiencyMin);
+    expect(lastCum.efficiencyMax).toBeCloseTo(stats.efficiencyMax);
+    for (const pt of cum) {
+      expect(pt.efficiencyMin).toBeGreaterThanOrEqual(0);
+      expect(pt.efficiencyMin).toBeLessThanOrEqual(pt.efficiencyMax + 1e-12);
+      expect(pt.efficiencyMax).toBeLessThanOrEqual(1 + 1e-12);
+    }
+
+    const binned = stats.efficiencyEvolution.binned;
+    expect(binned.length).toBeGreaterThanOrEqual(2);
+    const totalBinnedCount = binned.reduce((s, b) => s + b.count, 0);
+    expect(totalBinnedCount).toBe(stats.sampleSize);
+    for (const pt of binned) {
+      expect(pt.efficiencyMin).toBeLessThanOrEqual(pt.efficiencyMax + 1e-12);
+    }
   });
 });

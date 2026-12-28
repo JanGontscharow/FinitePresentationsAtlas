@@ -356,6 +356,7 @@ export class StaticJsonGraphStore implements GraphStore {
       standardRepresentativeId: memberIds[0],
       memberIds,
       directEdges,
+      componentEdges,
       composedMaps,
       invariants,
     };

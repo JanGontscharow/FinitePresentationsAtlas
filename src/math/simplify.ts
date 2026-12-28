@@ -1,6 +1,9 @@
 import type {
+  ConjugateProductWitness,
   EliminatedAbbreviation,
   GeneratorMap,
+  IsomorphismWitnessBundle,
+  RawPresentation,
   SignedWord,
 } from './contracts';
 import {
@@ -10,6 +13,13 @@ import {
   rotateWord,
   substituteWord,
 } from './freeGroup';
+import {
+  composeIsomorphismWitnesses,
+  concatWitnesses,
+  conjugateWitness,
+  cyclicallyReduceWithConjugator,
+  witnessEndomorphismDiff,
+} from './witnessAlgebra';
 
 export interface SimplifyResult {
   /** Active generator indices (1..rank) that were NOT eliminated. */
@@ -21,6 +31,8 @@ export interface SimplifyResult {
   /** Maps each surviving active generator back to itself (1..rank). */
   activeToOrig: GeneratorMap;
   eliminated: EliminatedAbbreviation[];
+  /** Populated when `trackWitnesses = true`: exact bundle proving orig <-> active. */
+  witnesses?: IsomorphismWitnessBundle;
 }
 
 interface CandidateElimination {
@@ -123,10 +135,14 @@ function applyEliminationStep(
 export function simplifyPresentation(
   rank: number,
   relators: readonly SignedWord[],
-  tieBreakKey?: (activeGens: number[], rels: SignedWord[]) => string
+  tieBreakKey?: (activeGens: number[], rels: SignedWord[]) => string,
+  trackWitnesses = false
 ): SimplifyResult {
   const eliminatedFlags = new Array<boolean>(rank + 1).fill(false);
   const eliminated: EliminatedAbbreviation[] = [];
+
+  const origGens = Array.from({ length: rank }, (_, i) => i + 1);
+  const origPres: RawPresentation = { generators: origGens, relators: Array.from(relators) };
 
   // Map each original local generator 1..rank -> word in current active generators
   const origToActive: GeneratorMap = {};
@@ -134,7 +150,38 @@ export function simplifyPresentation(
     origToActive[g] = [g];
   }
 
-  let currentRelators = reduceRelators(relators);
+  let currentRelators: number[][];
+  let curActiveGens = origGens.slice();
+  let curActiveToOrig: GeneratorMap = {};
+  for (let g = 1; g <= rank; g++) {
+    curActiveToOrig[g] = [g];
+  }
+  let curWitnesses: IsomorphismWitnessBundle | undefined;
+
+  if (trackWitnesses) {
+    currentRelators = [];
+    const phiRelWit: ConjugateProductWitness[] = [];
+    const psiRelWit: ConjugateProductWitness[] = [];
+    for (let i = 0; i < relators.length; i++) {
+      const { conjugator, core } = cyclicallyReduceWithConjugator(relators[i]);
+      if (core.length === 0) {
+        phiRelWit.push([]);
+      } else {
+        const j = currentRelators.length;
+        currentRelators.push(core);
+        phiRelWit.push([{ conjugator, relatorIndex: j, sign: 1 }]);
+        psiRelWit.push([{ conjugator: invertWord(conjugator), relatorIndex: i, sign: 1 }]);
+      }
+    }
+    curWitnesses = {
+      phiRelatorWitnesses: phiRelWit,
+      psiRelatorWitnesses: psiRelWit,
+      psiPhiIdentityWitnesses: origGens.map(() => []),
+      phiPsiIdentityWitnesses: origGens.map(() => []),
+    };
+  } else {
+    currentRelators = reduceRelators(relators);
+  }
 
   while (true) {
     const candidates = findMinLengthCandidates(rank, currentRelators);
@@ -208,16 +255,116 @@ export function simplifyPresentation(
     eliminatedFlags[gen] = true;
     eliminated.push({ generator: gen, replacement: subWord });
 
-    // Update origToActive by substituting gen -> subWord everywhere
-    const stepMap: GeneratorMap = {};
-    for (let g = 1; g <= rank; g++) {
-      stepMap[g] = g === gen ? subWord : [g];
-    }
-    for (let orig = 1; orig <= rank; orig++) {
-      origToActive[orig] = freelyReduce(substituteWord(origToActive[orig], stepMap));
-    }
+    if (trackWitnesses && curWitnesses) {
+      const k = chosen.cand.relatorIndex;
+      const relK = currentRelators[k];
+      const pos = relK.findIndex((l) => Math.abs(l) === gen);
+      const u = relK.slice(0, pos);
+      const v = relK.slice(pos + 1);
+      const genDiffWit: ConjugateProductWitness =
+        relK[pos] > 0
+          ? [{ conjugator: invertWord(u), relatorIndex: k, sign: -1 }]
+          : [{ conjugator: v, relatorIndex: k, sign: 1 }];
+      const genDiffMap = new Map<number, ConjugateProductWitness>([[gen, genDiffWit]]);
 
-    currentRelators = chosen.nextRelators;
+      const prevPres: RawPresentation = {
+        generators: curActiveGens,
+        relators: currentRelators,
+      };
+      const nextActiveGens = curActiveGens.filter((g) => g !== gen);
+
+      const stepPhi: GeneratorMap = {};
+      for (const g of curActiveGens) {
+        stepPhi[g] = g === gen ? subWord : [g];
+      }
+      const stepPsi: GeneratorMap = {};
+      for (const g of nextActiveGens) {
+        stepPsi[g] = [g];
+      }
+
+      const invSubWord = invertWord(subWord);
+      const nextRelatorsForWit: number[][] = [];
+      const stepPhiRelWit: ConjugateProductWitness[] = [];
+      const stepPsiRelWit: ConjugateProductWitness[] = [];
+
+      for (let idx = 0; idx < currentRelators.length; idx++) {
+        if (idx === k) {
+          stepPhiRelWit.push([]);
+          continue;
+        }
+        const curRel = currentRelators[idx];
+        const replaced: number[] = [];
+        for (let i = 0; i < curRel.length; i++) {
+          const l = curRel[i];
+          if (l === gen) {
+            for (let m = 0; m < subWord.length; m++) replaced.push(subWord[m]);
+          } else if (l === -gen) {
+            for (let m = 0; m < invSubWord.length; m++) replaced.push(invSubWord[m]);
+          } else {
+            replaced.push(l);
+          }
+        }
+        const { conjugator: p, core } = cyclicallyReduceWithConjugator(replaced);
+        if (core.length === 0) {
+          stepPhiRelWit.push([]);
+        } else {
+          const j = nextRelatorsForWit.length;
+          nextRelatorsForWit.push(core);
+          stepPhiRelWit.push([{ conjugator: p, relatorIndex: j, sign: 1 }]);
+          const diffWit = witnessEndomorphismDiff(curRel, genDiffMap);
+          const replacedWit = concatWitnesses(diffWit, [
+            { conjugator: [], relatorIndex: idx, sign: 1 },
+          ]);
+          stepPsiRelWit.push(conjugateWitness(invertWord(p), replacedWit));
+        }
+      }
+
+      const stepPsiPhiIdWit = curActiveGens.map((g) =>
+        g === gen ? genDiffWit : []
+      );
+      const stepPhiPsiIdWit = nextActiveGens.map(() => []);
+
+      const nextPres: RawPresentation = {
+        generators: nextActiveGens,
+        relators: nextRelatorsForWit,
+      };
+
+      const composed = composeIsomorphismWitnesses({
+        source: origPres,
+        middle: prevPres,
+        target: nextPres,
+        phi1: origToActive,
+        psi1: curActiveToOrig,
+        witnesses1: curWitnesses,
+        phi2: stepPhi,
+        psi2: stepPsi,
+        witnesses2: {
+          phiRelatorWitnesses: stepPhiRelWit,
+          psiRelatorWitnesses: stepPsiRelWit,
+          psiPhiIdentityWitnesses: stepPsiPhiIdWit,
+          phiPsiIdentityWitnesses: stepPhiPsiIdWit,
+        },
+      });
+
+      curWitnesses = composed.witnesses;
+      curActiveGens = nextActiveGens;
+      curActiveToOrig = composed.psi;
+      for (let orig = 1; orig <= rank; orig++) {
+        origToActive[orig] = composed.phi[orig];
+      }
+      currentRelators = nextRelatorsForWit;
+    } else {
+      // Update origToActive by substituting gen -> subWord everywhere
+      const stepMap: GeneratorMap = {};
+      for (let g = 1; g <= rank; g++) {
+        stepMap[g] = g === gen ? subWord : [g];
+      }
+      for (let orig = 1; orig <= rank; orig++) {
+        origToActive[orig] = freelyReduce(substituteWord(origToActive[orig], stepMap));
+      }
+
+      currentRelators = chosen.nextRelators;
+    }
   }
 
   const activeGens: number[] = [];
@@ -235,5 +382,6 @@ export function simplifyPresentation(
     origToActive,
     activeToOrig,
     eliminated,
+    witnesses: curWitnesses,
   };
 }

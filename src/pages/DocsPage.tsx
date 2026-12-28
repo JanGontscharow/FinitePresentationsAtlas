@@ -1,84 +1,29 @@
-const DECIDABILITY_ROWS = [
-  {
-    property: 'Abelianization G/[G, G]',
-    status: 'Fully decidable',
-    badge: 'badge-true',
-    method: 'Smith Normal Form over ℤ on the integer relator exponent matrix (implemented live client-side).',
-  },
-  {
-    property: 'Perfect (G = [G, G])',
-    status: 'Fully decidable',
-    badge: 'badge-true',
-    method: 'Check whether the abelianization is trivial (implemented live client-side).',
-  },
-  {
-    property: 'Subgroup of fixed finite index n',
-    status: 'Fully decidable',
-    badge: 'badge-true',
-    method: 'Enumerate transitive homomorphisms φ: G → Sₙ; compute subgroup abelianizations via Reidemeister–Schreier.',
-  },
-  {
-    property: 'Surjection onto fixed finite group Q',
-    status: 'Fully decidable',
-    badge: 'badge-true',
-    method: 'Exhaustively test maps X → Q for relator preservation and surjectivity.',
-  },
-  {
-    property: 'Abelian',
-    status: 'Semi-decidable',
-    badge: 'badge-warn',
-    method: 'Prove [a, b] = 1 for all generator pairs a, b ∈ X via conjugate-product witnesses.',
-  },
-  {
-    property: 'Finite (and exact order |G|)',
-    status: 'Semi-decidable',
-    badge: 'badge-warn',
-    method: 'Todd–Coxeter coset enumeration on {1}; guaranteed to halt if finite.',
-  },
-  {
-    property: 'Nilpotent',
-    status: 'Semi-decidable',
-    badge: 'badge-warn',
-    method: "Test nilpotency class c = 1, 2, 3, ... via Sims's algorithm (1987).",
-  },
-  {
-    property: 'Trivial (G = {1})',
-    status: 'Semi-decidable',
-    badge: 'badge-warn',
-    method: 'Prove x = 1 for every generator x ∈ X via conjugate-product witnesses.',
-  },
-  {
-    property: 'Isomorphic to fixed FP group H',
-    status: 'Semi-decidable',
-    badge: 'badge-warn',
-    method: 'Search for morphism maps (Φ, Ψ) + conjugate-product witnesses (implemented via proof-carrying Knuth-Bendix).',
-  },
-  {
-    property: 'Finite exponent',
-    status: 'Not semi-decidable',
-    badge: 'badge-false',
-    method: 'Checking xⁿ = 1 on generators does not imply gⁿ = 1 for all g ∈ G.',
-  },
-  {
-    property: 'Solvable / Metabelian',
-    status: 'Open problem',
-    badge: 'badge-false',
-    method: 'Free solvable groups are not finitely presented.',
-  },
-];
+import {
+  ALGORITHM_DOCS,
+  getAlgorithmDoc,
+  getDecidabilityBadgeClass,
+  PROPERTY_DOCS,
+} from '../data/knowledgeCatalog';
+import { buildAlgorithmHref, buildPropertyHref } from '../state/router';
 
 export function DocsPage() {
   return (
     <div>
       <section className="card">
         <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.5rem' }}>
-          Mathematical Design &amp; Decidability Boundaries
+          Mathematical Design, Properties &amp; Algorithms
         </h1>
         <p className="muted" style={{ margin: 0 }}>
           Because the isomorphism problem for finitely presented groups is formally
           undecidable (Novikov–Boone Theorem), the Atlas separates{' '}
-          <strong>procedural standard enumeration</strong> from{' '}
-          <strong>machine-verified isomorphism certificates</strong>.
+          <a href={buildAlgorithmHref('hyperoctahedral_standardization')}>
+            procedural standard enumeration
+          </a>{' '}
+          from{' '}
+          <a href={buildAlgorithmHref('conjugate_witness_verification')}>
+            machine-verified isomorphism certificates
+          </a>
+          . Click any property or algorithm below for its dedicated reference page.
         </p>
       </section>
 
@@ -86,7 +31,11 @@ export function DocsPage() {
         <h2 className="card-title">1. Presentation Standardization &amp; Standard ID Grammar</h2>
         <p>
           Every user-supplied presentation <code>⟨X | R⟩</code> is standardized in four
-          deterministic stages (ported from <code>FinitePresentations.jl</code>):
+          deterministic stages via{' '}
+          <a href={buildAlgorithmHref('hyperoctahedral_standardization')}>
+            Hyperoctahedral (Bᵣ) Standardization
+          </a>{' '}
+          (ported from <code>FinitePresentations.jl</code>):
         </p>
         <ol>
           <li>
@@ -132,41 +81,103 @@ export function DocsPage() {
           Each triviality proof is stored as a finite list of conjugate factors{' '}
           <code>(uᵢ, jᵢ, εᵢ)</code> satisfying{' '}
           <code>w = ∏ uᵢ · sⱼᵢ^εᵢ · uᵢ⁻¹</code> in the free group (an algebraic van
-          Kampen diagram). Verification is strictly deterministic and linear-time; the
-          optional Auto-Verifier uses proof-carrying Knuth-Bendix completion inside a
-          Web Worker to synthesize witnesses automatically.
+          Kampen diagram).{' '}
+          <a href={buildAlgorithmHref('conjugate_witness_verification')}>
+            Certificate verification
+          </a>{' '}
+          is strictly deterministic and linear-time; the optional Auto-Verifier uses{' '}
+          <a href={buildAlgorithmHref('proof_knuth_bendix')}>
+            proof-carrying Knuth–Bendix completion
+          </a>{' '}
+          and{' '}
+          <a href={buildAlgorithmHref('tietze_simplification')}>
+            Havas/Nielsen Tietze simplification
+          </a>{' '}
+          to synthesize witnesses automatically.
         </p>
       </section>
 
       <section className="card">
-        <h2 className="card-title">3. Decidability Classification of Group Invariants</h2>
+        <h2 className="card-title">
+          3. Group Properties &amp; Decidability Boundaries ({PROPERTY_DOCS.length})
+        </h2>
         <p className="muted" style={{ marginTop: 0 }}>
           By the Adian–Rabin theorem, all Markov properties of finitely presented
           groups are undecidable in general. The Atlas models invariants with
           three-valued truth states (<code>ProvenTrue</code>,{' '}
           <code>ProvenFalse</code>, <code>Unknown</code>) and propagates proven
-          facts across equivalence classes.
+          facts across isomorphism classes. Click any property or algorithm to learn more.
         </p>
         <table className="table">
           <thead>
             <tr>
               <th>Property</th>
               <th>Decidability</th>
-              <th>Computation / Verification Method</th>
+              <th>Relevant Algorithms</th>
             </tr>
           </thead>
           <tbody>
-            {DECIDABILITY_ROWS.map((row) => (
-              <tr key={row.property}>
-                <td style={{ fontWeight: 600 }}>{row.property}</td>
-                <td>
-                  <span className={`badge ${row.badge}`}>{row.status}</span>
+            {PROPERTY_DOCS.map((prop) => (
+              <tr key={prop.id}>
+                <td style={{ fontWeight: 600 }}>
+                  <a href={buildPropertyHref(prop.id)}>{prop.label}</a>
+                  <div className="muted" style={{ fontSize: '0.78rem', fontWeight: 400 }}>
+                    {prop.summary}
+                  </div>
                 </td>
-                <td>{row.method}</td>
+                <td>
+                  <span className={`badge ${getDecidabilityBadgeClass(prop.decidability)}`}>
+                    {prop.decidability}
+                  </span>
+                </td>
+                <td>
+                  <div className="chips" style={{ marginTop: 0 }}>
+                    {prop.algorithmIds.slice(0, 4).map((aid) => {
+                      const algo = getAlgorithmDoc(aid);
+                      if (!algo) return null;
+                      return (
+                        <a
+                          key={aid}
+                          href={buildAlgorithmHref(algo.id)}
+                          className="chip"
+                        >
+                          {algo.shortName}
+                        </a>
+                      );
+                    })}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">4. Algorithms &amp; Proof Methods ({ALGORITHM_DOCS.length})</h2>
+        <div className="grid-cards">
+          {ALGORITHM_DOCS.map((algo) => (
+            <a
+              key={algo.id}
+              href={buildAlgorithmHref(algo.id)}
+              className="browse-item knowledge-card"
+            >
+              <div className="flex-between" style={{ width: '100%' }}>
+                <strong>{algo.name}</strong>
+                <span
+                  className={`badge ${
+                    algo.implementedInAtlas ? 'badge-true' : 'badge-info'
+                  }`}
+                >
+                  {algo.implementedInAtlas ? 'In Atlas' : 'Reference'}
+                </span>
+              </div>
+              <div className="muted" style={{ fontSize: '0.82rem' }}>
+                {algo.summary}
+              </div>
+            </a>
+          ))}
+        </div>
       </section>
     </div>
   );

@@ -10,6 +10,8 @@ export interface ComponentView {
   standardRepresentativeId: string;
   memberIds: string[];
   directEdges: IsomorphismCertificate[];
+  /** All verified isomorphism edges connecting members within this equivalence class. */
+  componentEdges: IsomorphismCertificate[];
   composedMaps: Map<string, ComposedPathResult>;
   invariants: InvariantRecord[];
 }

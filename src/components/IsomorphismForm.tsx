@@ -1,38 +1,58 @@
-import { useEffect, useMemo, useState } from 'react';
-import { letterToString, wordToAscii, wordToDisplay } from '../math/alphabet';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  decodeStandardId,
-  flattenStandardPresentation,
-} from '../math/standardId';
+  intToSubscript,
+  letterToString,
+  wordToAscii,
+  wordToDisplay,
+} from '../math/alphabet';
 import type {
   ConjugateProductWitness,
   GeneratorMap,
   IsomorphismCertificate,
   IsomorphismWitnessBundle,
-  StandardPresentation,
+  RawPresentation,
+  StandardizationResult,
   VerificationResult,
 } from '../math/contracts';
 import { getMathEngine } from '../math/engine';
+import { formatWitnessExpression } from '../math/formatWitness';
 import {
   computeDecidableInvariants,
   detectInvariantConflicts,
   type InvariantConflict,
 } from '../math/invariants';
-import { parseWord } from '../math/parser';
+import { parsePresentation, parseWord } from '../math/parser';
+import {
+  decodeStandardId,
+  flattenStandardPresentation,
+  formatRawPresentation,
+} from '../math/standardId';
+import { standardizePresentationWithWitnesses } from '../math/standardize';
 import {
   buildIsomorphismObligations,
+  buildRawIsomorphismObligations,
+  validateRawGeneratorMap,
   verifyIsomorphismCertificate,
+  verifyRawIsomorphismCertificate,
 } from '../math/verifyCertificate';
+import {
+  liftCertificateRawToStandard,
+  liftMapsRawToStandard,
+  pullCertificateStandardToRaw,
+  pullMapsStandardToRaw,
+} from '../math/witnessAlgebra';
+import { buildGroupHref, buildIsoHref } from '../state/router';
+import { useWorkbench } from '../state/workbenchContext';
 import {
   buildGitHubSubmissionUrl,
   serializeCertificate,
 } from '../storage/staticJsonStore';
-import { buildIsoHref } from '../state/router';
-import { useWorkbench } from '../state/workbenchContext';
-import { cancelActiveMathWorker } from '../workers/workerClient';
+import {
+  cancelActiveMathWorker,
+  verifyRawIsomorphismWithWorker,
+} from '../workers/workerClient';
 import { ConflictWarningBanner } from './ConflictWarningBanner';
 import { PresentationDisplay } from './PresentationDisplay';
-import { PresentationInput } from './PresentationInput';
 
 interface IsomorphismFormProps {
   initialSourceId?: string;
@@ -41,18 +61,200 @@ interface IsomorphismFormProps {
   onSaved?: (cert: IsomorphismCertificate) => void;
 }
 
+type StandardWithWitnesses = StandardizationResult & {
+  witnesses: IsomorphismWitnessBundle;
+};
+
+interface SideState {
+  inputText: string;
+  raw: RawPresentation | null;
+  parseError: string | null;
+  stdResult: StandardWithWitnesses | null;
+}
+
+interface ScopedVerification {
+  result: VerificationResult;
+  phi: GeneratorMap;
+  psi: GeneratorMap;
+  origin: 'auto' | 'manual' | 'induced';
+  verifiedBy: string;
+}
+
 type ManualFactorDraft = {
   conjugator: string;
   relatorIndex: number;
   sign: 1 | -1;
 };
 
-function defaultIdentityMapStrings(rank: number): Record<number, string> {
+const EMPTY_SIDE: SideState = {
+  inputText: '',
+  raw: null,
+  parseError: null,
+  stdResult: null,
+};
+
+function rawPresentationToInputText(raw: RawPresentation): string {
+  const gens = raw.generators.map((g) => letterToString(g, false)).join(', ');
+  const rels = raw.relators.map((r) => wordToAscii(r) || '1').join(', ');
+  return `${gens} | ${rels}`;
+}
+
+function buildSideFromStandardId(id: string): SideState {
+  try {
+    const sp = decodeStandardId(id);
+    const raw = flattenStandardPresentation(sp);
+    const stdResult = standardizePresentationWithWitnesses(raw);
+    return {
+      inputText: rawPresentationToInputText(raw),
+      raw,
+      parseError: null,
+      stdResult,
+    };
+  } catch {
+    return EMPTY_SIDE;
+  }
+}
+
+function parseSideText(text: string): {
+  raw: RawPresentation | null;
+  parseError: string | null;
+} {
+  if (text.trim() === '') {
+    return { raw: null, parseError: null };
+  }
+  try {
+    const raw = parsePresentation(text);
+    return { raw, parseError: null };
+  } catch (err) {
+    return {
+      raw: null,
+      parseError: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function defaultMapStrings(
+  sourceGens: readonly number[],
+  targetGens: readonly number[]
+): Record<number, string> {
   const out: Record<number, string> = {};
-  for (let g = 1; g <= rank; g++) {
-    out[g] = letterToString(g, false);
+  for (let i = 0; i < sourceGens.length; i++) {
+    out[sourceGens[i]] =
+      i < targetGens.length ? letterToString(targetGens[i], false) : '1';
   }
   return out;
+}
+
+function reconcileMapInputs(
+  prev: Record<number, string>,
+  sourceGens: readonly number[],
+  targetGens: readonly number[]
+): Record<number, string> {
+  const targetSet = new Set<number>(targetGens);
+  const out: Record<number, string> = {};
+  for (let i = 0; i < sourceGens.length; i++) {
+    const g = sourceGens[i];
+    const existing = prev[g];
+    let keep = false;
+    if (existing !== undefined) {
+      try {
+        const w = parseWord(existing);
+        keep = w.every((l) => targetSet.has(Math.abs(l)));
+      } catch {
+        keep = false;
+      }
+    }
+    out[g] = keep
+      ? existing
+      : i < targetGens.length
+        ? letterToString(targetGens[i], false)
+        : '1';
+  }
+  return out;
+}
+
+function mapToInputStrings(
+  map: GeneratorMap,
+  sourceGens: readonly number[]
+): Record<number, string> {
+  const out: Record<number, string> = {};
+  for (const g of sourceGens) {
+    const w = map[g] ?? [];
+    out[g] = w.length === 0 ? '1' : wordToAscii(w);
+  }
+  return out;
+}
+
+function parseAndValidateMapPair(
+  source: RawPresentation | null,
+  target: RawPresentation | null,
+  phiInputs: Record<number, string>,
+  psiInputs: Record<number, string>
+): { phi: GeneratorMap | null; psi: GeneratorMap | null; error: string | null } {
+  if (!source || !target) return { phi: null, psi: null, error: null };
+  try {
+    const phi: GeneratorMap = {};
+    for (const g of source.generators) {
+      phi[g] = parseWord(phiInputs[g] ?? '');
+    }
+    const psi: GeneratorMap = {};
+    for (const g of target.generators) {
+      psi[g] = parseWord(psiInputs[g] ?? '');
+    }
+    const phiErr = validateRawGeneratorMap(
+      phi,
+      source.generators,
+      target.generators,
+      'Φ'
+    );
+    if (phiErr) return { phi: null, psi: null, error: phiErr };
+    const psiErr = validateRawGeneratorMap(
+      psi,
+      target.generators,
+      source.generators,
+      'Ψ'
+    );
+    if (psiErr) return { phi: null, psi: null, error: psiErr };
+    return { phi, psi, error: null };
+  } catch (err) {
+    return {
+      phi: null,
+      psi: null,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function formatMapSummary(
+  map: GeneratorMap,
+  generators: readonly number[],
+  wordStyle: 'case' | 'inverse'
+): string {
+  if (generators.length === 0) return 'trivial';
+  return generators
+    .map(
+      (g) =>
+        `${letterToString(g, true)} ↦ ${wordToDisplay(map[g] ?? [], wordStyle)}`
+    )
+    .join(', ');
+}
+
+function swapManualDraftKeys(
+  prev: Record<string, ManualFactorDraft[]>
+): Record<string, ManualFactorDraft[]> {
+  const swapped: Record<string, ManualFactorDraft[]> = {};
+  for (const [key, val] of Object.entries(prev)) {
+    if (key.startsWith('phi_relator:')) {
+      swapped[key.replace('phi_relator:', 'psi_relator:')] = val;
+    } else if (key.startsWith('psi_relator:')) {
+      swapped[key.replace('psi_relator:', 'phi_relator:')] = val;
+    } else if (key.startsWith('psi_phi_id:')) {
+      swapped[key.replace('psi_phi_id:', 'phi_psi_id:')] = val;
+    } else if (key.startsWith('phi_psi_id:')) {
+      swapped[key.replace('phi_psi_id:', 'psi_phi_id:')] = val;
+    }
+  }
+  return swapped;
 }
 
 export function IsomorphismForm({
@@ -61,225 +263,776 @@ export function IsomorphismForm({
   lockSource = false,
   onSaved,
 }: IsomorphismFormProps) {
-  const { store, bumpGraphVersion, wordStyle, lastStandardized } = useWorkbench();
+  const { store, bumpGraphVersion, wordStyle } = useWorkbench();
 
-  const [source, setSource] = useState<StandardPresentation | null>(() => {
-    if (initialSourceId) {
-      try {
-        return decodeStandardId(initialSourceId);
-      } catch {
-        return null;
-      }
-    }
-    return lastStandardized?.result.standard ?? null;
+  const [sourceSide, setSourceSide] = useState<SideState>(() =>
+    initialSourceId ? buildSideFromStandardId(initialSourceId) : EMPTY_SIDE
+  );
+  const [targetSide, setTargetSide] = useState<SideState>(() =>
+    initialTargetId ? buildSideFromStandardId(initialTargetId) : EMPTY_SIDE
+  );
+
+  const [rawPhiInputs, setRawPhiInputs] = useState<Record<number, string>>(() =>
+    sourceSide.raw && targetSide.raw
+      ? defaultMapStrings(sourceSide.raw.generators, targetSide.raw.generators)
+      : {}
+  );
+  const [rawPsiInputs, setRawPsiInputs] = useState<Record<number, string>>(() =>
+    sourceSide.raw && targetSide.raw
+      ? defaultMapStrings(targetSide.raw.generators, sourceSide.raw.generators)
+      : {}
+  );
+
+  const [stdPhiInputs, setStdPhiInputs] = useState<Record<number, string>>(() => {
+    if (!sourceSide.stdResult || !targetSide.stdResult) return {};
+    const fs = flattenStandardPresentation(sourceSide.stdResult.standard);
+    const ft = flattenStandardPresentation(targetSide.stdResult.standard);
+    return defaultMapStrings(fs.generators, ft.generators);
+  });
+  const [stdPsiInputs, setStdPsiInputs] = useState<Record<number, string>>(() => {
+    if (!sourceSide.stdResult || !targetSide.stdResult) return {};
+    const fs = flattenStandardPresentation(sourceSide.stdResult.standard);
+    const ft = flattenStandardPresentation(targetSide.stdResult.standard);
+    return defaultMapStrings(ft.generators, fs.generators);
   });
 
-  const [target, setTarget] = useState<StandardPresentation | null>(() => {
-    if (initialTargetId) {
-      try {
-        return decodeStandardId(initialTargetId);
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  });
-
-  const [phiInputs, setPhiInputs] = useState<Record<number, string>>({});
-  const [psiInputs, setPsiInputs] = useState<Record<number, string>>({});
-  const [note, setNote] = useState('');
+  const [lastEditedEdge, setLastEditedEdge] = useState<'raw' | 'std'>('raw');
+  const [certScope, setCertScope] = useState<'raw' | 'std'>('raw');
   const [mode, setMode] = useState<'auto' | 'manual'>('auto');
   const [timeoutMs, setTimeoutMs] = useState(4000);
   const [maxRules, setMaxRules] = useState(2500);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<VerificationResult | null>(null);
+
+  const [rawVerification, setRawVerification] =
+    useState<ScopedVerification | null>(null);
+  const [stdVerification, setStdVerification] =
+    useState<ScopedVerification | null>(null);
+
+  const [rawManualDrafts, setRawManualDrafts] = useState<
+    Record<string, ManualFactorDraft[]>
+  >({});
+  const [stdManualDrafts, setStdManualDrafts] = useState<
+    Record<string, ManualFactorDraft[]>
+  >({});
+
+  const [note, setNote] = useState('');
   const [savedCert, setSavedCert] = useState<IsomorphismCertificate | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<InvariantConflict[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
 
-  // Manual witness drafts keyed by `${kind}:${index}`
-  const [manualDrafts, setManualDrafts] = useState<Record<string, ManualFactorDraft[]>>(
-    {}
-  );
+  const prevInitialSourceRef = useRef(initialSourceId);
+  const prevInitialTargetRef = useRef(initialTargetId);
 
-  // Guard flag so swapping Source <-> Target preserves swapped phi/psi & drafts
-  const [skipNextReset, setSkipNextReset] = useState(false);
-
-  const handleSwapSourceTarget = () => {
-    if (!source && !target) return;
-    setSkipNextReset(true);
-    const prevSource = source;
-    const prevTarget = target;
-    const prevPhi = phiInputs;
-    const prevPsi = psiInputs;
-
-    setSource(prevTarget);
-    setTarget(prevSource);
-    setPhiInputs(prevPsi);
-    setPsiInputs(prevPhi);
-
-    // Swap manual witness obligations: phi_relator <-> psi_relator, psi_phi_id <-> phi_psi_id
-    setManualDrafts((prev) => {
-      const swapped: Record<string, ManualFactorDraft[]> = {};
-      for (const [key, val] of Object.entries(prev)) {
-        if (key.startsWith('phi_relator:')) {
-          swapped[key.replace('phi_relator:', 'psi_relator:')] = val;
-        } else if (key.startsWith('psi_relator:')) {
-          swapped[key.replace('psi_relator:', 'phi_relator:')] = val;
-        } else if (key.startsWith('psi_phi_id:')) {
-          swapped[key.replace('psi_phi_id:', 'phi_psi_id:')] = val;
-        } else if (key.startsWith('phi_psi_id:')) {
-          swapped[key.replace('phi_psi_id:', 'psi_phi_id:')] = val;
-        }
-      }
-      return swapped;
-    });
-
-    setResult(null);
-    setSavedCert(null);
-    setSaveError(null);
-  };
-
-  // Sync source/target prop changes
+  // Sync URL prop changes when navigating directly to #/connect?source=...&target=...
   useEffect(() => {
+    if (prevInitialSourceRef.current === initialSourceId) return;
+    prevInitialSourceRef.current = initialSourceId;
     if (initialSourceId) {
-      try {
-        setSource(decodeStandardId(initialSourceId));
-      } catch {
-        // ignore invalid id
+      const nextSource = buildSideFromStandardId(initialSourceId);
+      setSourceSide(nextSource);
+      setRawVerification(null);
+      setStdVerification(null);
+      setSavedCert(null);
+      setSaveError(null);
+      if (nextSource.raw && targetSide.raw) {
+        setRawPhiInputs((prev) =>
+          reconcileMapInputs(
+            prev,
+            nextSource.raw!.generators,
+            targetSide.raw!.generators
+          )
+        );
+        setRawPsiInputs((prev) =>
+          reconcileMapInputs(
+            prev,
+            targetSide.raw!.generators,
+            nextSource.raw!.generators
+          )
+        );
+      }
+      if (nextSource.stdResult && targetSide.stdResult) {
+        const fs = flattenStandardPresentation(nextSource.stdResult.standard);
+        const ft = flattenStandardPresentation(targetSide.stdResult.standard);
+        setStdPhiInputs(defaultMapStrings(fs.generators, ft.generators));
+        setStdPsiInputs(defaultMapStrings(ft.generators, fs.generators));
       }
     }
   }, [initialSourceId]);
 
   useEffect(() => {
+    if (prevInitialTargetRef.current === initialTargetId) return;
+    prevInitialTargetRef.current = initialTargetId;
     if (initialTargetId) {
-      try {
-        setTarget(decodeStandardId(initialTargetId));
-      } catch {
-        // ignore invalid id
+      const nextTarget = buildSideFromStandardId(initialTargetId);
+      setTargetSide(nextTarget);
+      setRawVerification(null);
+      setStdVerification(null);
+      setSavedCert(null);
+      setSaveError(null);
+      if (sourceSide.raw && nextTarget.raw) {
+        setRawPhiInputs((prev) =>
+          reconcileMapInputs(
+            prev,
+            sourceSide.raw!.generators,
+            nextTarget.raw!.generators
+          )
+        );
+        setRawPsiInputs((prev) =>
+          reconcileMapInputs(
+            prev,
+            nextTarget.raw!.generators,
+            sourceSide.raw!.generators
+          )
+        );
+      }
+      if (sourceSide.stdResult && nextTarget.stdResult) {
+        const fs = flattenStandardPresentation(sourceSide.stdResult.standard);
+        const ft = flattenStandardPresentation(nextTarget.stdResult.standard);
+        setStdPhiInputs(defaultMapStrings(fs.generators, ft.generators));
+        setStdPsiInputs(defaultMapStrings(ft.generators, fs.generators));
       }
     }
   }, [initialTargetId]);
 
-  // Reset map fields when source/target rank changes (unless swapped)
-  useEffect(() => {
-    if (skipNextReset) {
-      setSkipNextReset(false);
-      return;
-    }
-    if (source) {
-      setPhiInputs(defaultIdentityMapStrings(source.rank));
-      setResult(null);
-      setSavedCert(null);
-    }
-  }, [source?.id]);
+  const sourceStd = sourceSide.stdResult?.standard ?? null;
+  const targetStd = targetSide.stdResult?.standard ?? null;
+  const bothRawReady = Boolean(sourceSide.raw && targetSide.raw);
+  const bothStdReady = Boolean(sourceSide.stdResult && targetSide.stdResult);
 
-  useEffect(() => {
-    if (skipNextReset) {
-      setSkipNextReset(false);
-      return;
-    }
-    if (target) {
-      setPsiInputs(defaultIdentityMapStrings(target.rank));
-      setResult(null);
-      setSavedCert(null);
-    }
-  }, [target?.id]);
+  const flatSourceStd = useMemo(
+    () => (sourceStd ? flattenStandardPresentation(sourceStd) : null),
+    [sourceStd]
+  );
+  const flatTargetStd = useMemo(
+    () => (targetStd ? flattenStandardPresentation(targetStd) : null),
+    [targetStd]
+  );
 
-  // Run live invariant conflict guard whenever source & target are selected
+  // If standardizations are not both ready, keep certScope on 'raw'
+  const effectiveCertScope: 'raw' | 'std' = bothStdReady ? certScope : 'raw';
+
+  // Run live invariant conflict guard whenever both standardized presentations exist
   useEffect(() => {
-    if (!source || !target) {
+    if (!sourceStd || !targetStd) {
       setConflicts([]);
       return;
     }
     let active = true;
-    Promise.all([store.getComponent(source.id), store.getComponent(target.id)]).then(
-      ([cA, cB]) => {
-        if (!active) return;
-        const invA =
-          cA.invariants.length > 0 ? cA.invariants : computeDecidableInvariants(source);
-        const invB =
-          cB.invariants.length > 0 ? cB.invariants : computeDecidableInvariants(target);
-        setConflicts(detectInvariantConflicts(invA, invB));
-      }
-    );
+    Promise.all([
+      store.getComponent(sourceStd.id),
+      store.getComponent(targetStd.id),
+    ]).then(([cA, cB]) => {
+      if (!active) return;
+      const invA =
+        cA.invariants.length > 0
+          ? cA.invariants
+          : computeDecidableInvariants(sourceStd);
+      const invB =
+        cB.invariants.length > 0
+          ? cB.invariants
+          : computeDecidableInvariants(targetStd);
+      setConflicts(detectInvariantConflicts(invA, invB));
+    });
     return () => {
       active = false;
     };
-  }, [source?.id, target?.id, store]);
+  }, [sourceStd?.id, targetStd?.id, store]);
 
-  const parsedMaps = useMemo<{
-    phi: GeneratorMap | null;
-    psi: GeneratorMap | null;
-    error: string | null;
-  }>(() => {
-    if (!source || !target) return { phi: null, psi: null, error: null };
-    try {
-      const phi: GeneratorMap = {};
-      for (let g = 1; g <= source.rank; g++) {
-        phi[g] = parseWord(phiInputs[g] ?? '');
-      }
-      const psi: GeneratorMap = {};
-      for (let g = 1; g <= target.rank; g++) {
-        psi[g] = parseWord(psiInputs[g] ?? '');
-      }
-      return { phi, psi, error: null };
-    } catch (err) {
-      return {
-        phi: null,
-        psi: null,
-        error: err instanceof Error ? err.message : String(err),
-      };
+  const parsedRawMaps = useMemo(
+    () =>
+      parseAndValidateMapPair(
+        sourceSide.raw,
+        targetSide.raw,
+        rawPhiInputs,
+        rawPsiInputs
+      ),
+    [sourceSide.raw, targetSide.raw, rawPhiInputs, rawPsiInputs]
+  );
+
+  const parsedStdMaps = useMemo(
+    () =>
+      parseAndValidateMapPair(
+        flatSourceStd,
+        flatTargetStd,
+        stdPhiInputs,
+        stdPsiInputs
+      ),
+    [flatSourceStd, flatTargetStd, stdPhiInputs, stdPsiInputs]
+  );
+
+  const rawObligations = useMemo(() => {
+    if (
+      !sourceSide.raw ||
+      !targetSide.raw ||
+      !parsedRawMaps.phi ||
+      !parsedRawMaps.psi
+    ) {
+      return null;
     }
-  }, [source, target, phiInputs, psiInputs]);
-
-  const obligations = useMemo(() => {
-    if (!source || !target || !parsedMaps.phi || !parsedMaps.psi) return null;
     try {
-      return buildIsomorphismObligations(source, target, parsedMaps.phi, parsedMaps.psi);
+      return buildRawIsomorphismObligations(
+        sourceSide.raw,
+        targetSide.raw,
+        parsedRawMaps.phi,
+        parsedRawMaps.psi
+      );
     } catch {
       return null;
     }
-  }, [source, target, parsedMaps.phi, parsedMaps.psi]);
+  }, [sourceSide.raw, targetSide.raw, parsedRawMaps.phi, parsedRawMaps.psi]);
 
-  const handleAutoVerify = async () => {
-    if (!source || !target || !parsedMaps.phi || !parsedMaps.psi) return;
-    setBusy(true);
-    setResult(null);
+  const stdObligations = useMemo(() => {
+    if (
+      !sourceStd ||
+      !targetStd ||
+      !parsedStdMaps.phi ||
+      !parsedStdMaps.psi
+    ) {
+      return null;
+    }
+    try {
+      return buildIsomorphismObligations(
+        sourceStd,
+        targetStd,
+        parsedStdMaps.phi,
+        parsedStdMaps.psi
+      );
+    } catch {
+      return null;
+    }
+  }, [sourceStd, targetStd, parsedStdMaps.phi, parsedStdMaps.psi]);
+
+  // Helper: lift a verified raw certificate into a deterministically verified standard certificate
+  const computeInducedStdVerification = (
+    srcSide: SideState,
+    tgtSide: SideState,
+    phiRaw: GeneratorMap,
+    psiRaw: GeneratorMap,
+    rawWit: IsomorphismWitnessBundle,
+    sourceOrigin: 'auto' | 'manual'
+  ): {
+    phiStd: GeneratorMap;
+    psiStd: GeneratorMap;
+    verification: ScopedVerification;
+  } | null => {
+    if (
+      !srcSide.raw ||
+      !tgtSide.raw ||
+      !srcSide.stdResult ||
+      !tgtSide.stdResult
+    ) {
+      return null;
+    }
+    const flatSrc = flattenStandardPresentation(srcSide.stdResult.standard);
+    const flatTgt = flattenStandardPresentation(tgtSide.stdResult.standard);
+    try {
+      const lifted = liftCertificateRawToStandard({
+        rawSource: srcSide.raw,
+        stdSource: flatSrc,
+        toStdSource: srcSide.stdResult.toStandard,
+        fromStdSource: srcSide.stdResult.fromStandard,
+        sourceStdWitnesses: srcSide.stdResult.witnesses,
+        rawTarget: tgtSide.raw,
+        stdTarget: flatTgt,
+        toStdTarget: tgtSide.stdResult.toStandard,
+        fromStdTarget: tgtSide.stdResult.fromStandard,
+        targetStdWitnesses: tgtSide.stdResult.witnesses,
+        phiRaw,
+        psiRaw,
+        rawWitnesses: rawWit,
+      });
+
+      const verified = verifyIsomorphismCertificate(
+        srcSide.stdResult.standard,
+        tgtSide.stdResult.standard,
+        lifted.phiStd,
+        lifted.psiStd,
+        lifted.stdWitnesses
+      );
+
+      return {
+        phiStd: lifted.phiStd,
+        psiStd: lifted.psiStd,
+        verification: {
+          result: verified,
+          phi: lifted.phiStd,
+          psi: lifted.psiStd,
+          origin: 'induced',
+          verifiedBy:
+            sourceOrigin === 'auto'
+              ? 'proof-kb-lifted-v1'
+              : 'manual-conjugate-lifted-v1',
+        },
+      };
+    } catch (err) {
+      return {
+        phiStd: {},
+        psiStd: {},
+        verification: {
+          result: {
+            valid: false,
+            status: 'invalid',
+            error: `Could not lift certificate: ${err instanceof Error ? err.message : String(err)}`,
+          },
+          phi: {},
+          psi: {},
+          origin: 'induced',
+          verifiedBy: 'lifted-error',
+        },
+      };
+    }
+  };
+
+  // Helper: pull a verified standard certificate back into a deterministically verified raw certificate
+  const computeInducedRawVerification = (
+    srcSide: SideState,
+    tgtSide: SideState,
+    phiStd: GeneratorMap,
+    psiStd: GeneratorMap,
+    stdWit: IsomorphismWitnessBundle,
+    sourceOrigin: 'auto' | 'manual'
+  ): {
+    phiRaw: GeneratorMap;
+    psiRaw: GeneratorMap;
+    verification: ScopedVerification;
+  } | null => {
+    if (
+      !srcSide.raw ||
+      !tgtSide.raw ||
+      !srcSide.stdResult ||
+      !tgtSide.stdResult
+    ) {
+      return null;
+    }
+    const flatSrc = flattenStandardPresentation(srcSide.stdResult.standard);
+    const flatTgt = flattenStandardPresentation(tgtSide.stdResult.standard);
+    try {
+      const pulled = pullCertificateStandardToRaw({
+        rawSource: srcSide.raw,
+        stdSource: flatSrc,
+        toStdSource: srcSide.stdResult.toStandard,
+        fromStdSource: srcSide.stdResult.fromStandard,
+        sourceStdWitnesses: srcSide.stdResult.witnesses,
+        rawTarget: tgtSide.raw,
+        stdTarget: flatTgt,
+        toStdTarget: tgtSide.stdResult.toStandard,
+        fromStdTarget: tgtSide.stdResult.fromStandard,
+        targetStdWitnesses: tgtSide.stdResult.witnesses,
+        phiStd,
+        psiStd,
+        stdWitnesses: stdWit,
+      });
+
+      const verified = verifyRawIsomorphismCertificate(
+        srcSide.raw,
+        tgtSide.raw,
+        pulled.phiRaw,
+        pulled.psiRaw,
+        pulled.rawWitnesses
+      );
+
+      return {
+        phiRaw: pulled.phiRaw,
+        psiRaw: pulled.psiRaw,
+        verification: {
+          result: verified,
+          phi: pulled.phiRaw,
+          psi: pulled.psiRaw,
+          origin: 'induced',
+          verifiedBy:
+            sourceOrigin === 'auto'
+              ? 'proof-kb-pulled-v1'
+              : 'manual-conjugate-pulled-v1',
+        },
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  const clearVerifications = () => {
+    setRawVerification(null);
+    setStdVerification(null);
     setSavedCert(null);
     setSaveError(null);
-    try {
-      const res = await getMathEngine().verifyIsomorphism(
-        source,
-        target,
-        parsedMaps.phi,
-        parsedMaps.psi,
-        undefined,
-        { timeoutMs, maxRules }
+  };
+
+  const handleSideTextChange = (which: 'source' | 'target', text: string) => {
+    const parsed = parseSideText(text);
+    const nextSide: SideState = {
+      inputText: text,
+      raw: parsed.raw,
+      parseError: parsed.parseError,
+      stdResult: null,
+    };
+
+    const nextSource = which === 'source' ? nextSide : sourceSide;
+    const nextTarget = which === 'target' ? nextSide : targetSide;
+
+    if (which === 'source') {
+      setSourceSide(nextSide);
+    } else {
+      setTargetSide(nextSide);
+    }
+
+    clearVerifications();
+    setRawManualDrafts({});
+    setStdManualDrafts({});
+    setStdPhiInputs({});
+    setStdPsiInputs({});
+
+    if (nextSource.raw && nextTarget.raw) {
+      setRawPhiInputs((prev) =>
+        reconcileMapInputs(
+          prev,
+          nextSource.raw!.generators,
+          nextTarget.raw!.generators
+        )
       );
-      setResult(res);
-    } catch (err) {
-      setResult({
-        valid: false,
-        status: 'timeout',
-        error: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setBusy(false);
+      setRawPsiInputs((prev) =>
+        reconcileMapInputs(
+          prev,
+          nextTarget.raw!.generators,
+          nextSource.raw!.generators
+        )
+      );
+    }
+  };
+
+  const handleStandardizeSide = (which: 'source' | 'target') => {
+    const side = which === 'source' ? sourceSide : targetSide;
+    if (!side.raw) return;
+
+    const stdResult = standardizePresentationWithWitnesses(side.raw);
+    const updatedSide: SideState = { ...side, stdResult };
+    const nextSource = which === 'source' ? updatedSide : sourceSide;
+    const nextTarget = which === 'target' ? updatedSide : targetSide;
+
+    if (which === 'source') {
+      setSourceSide(updatedSide);
+    } else {
+      setTargetSide(updatedSide);
+    }
+
+    setSavedCert(null);
+    setSaveError(null);
+
+    // If BOTH standardizations now exist, automatically induce standard maps (and standard certificate if raw is already verified!)
+    if (
+      nextSource.raw &&
+      nextTarget.raw &&
+      nextSource.stdResult &&
+      nextTarget.stdResult
+    ) {
+      const flatSrc = flattenStandardPresentation(nextSource.stdResult.standard);
+      const flatTgt = flattenStandardPresentation(nextTarget.stdResult.standard);
+
+      const rawParsed = parseAndValidateMapPair(
+        nextSource.raw,
+        nextTarget.raw,
+        rawPhiInputs,
+        rawPsiInputs
+      );
+
+      if (rawParsed.phi && rawParsed.psi) {
+        const liftedMaps = liftMapsRawToStandard({
+          sourceStdGenerators: flatSrc.generators,
+          targetStdGenerators: flatTgt.generators,
+          fromStandardSource: nextSource.stdResult.fromStandard,
+          toStandardSource: nextSource.stdResult.toStandard,
+          fromStandardTarget: nextTarget.stdResult.fromStandard,
+          toStandardTarget: nextTarget.stdResult.toStandard,
+          phiRaw: rawParsed.phi,
+          psiRaw: rawParsed.psi,
+        });
+        setStdPhiInputs(mapToInputStrings(liftedMaps.phiStd, flatSrc.generators));
+        setStdPsiInputs(mapToInputStrings(liftedMaps.psiStd, flatTgt.generators));
+        setLastEditedEdge('raw');
+
+        if (rawVerification?.result.valid && rawVerification.result.witnesses) {
+          const induced = computeInducedStdVerification(
+            nextSource,
+            nextTarget,
+            rawParsed.phi,
+            rawParsed.psi,
+            rawVerification.result.witnesses,
+            rawVerification.origin === 'manual' ? 'manual' : 'auto'
+          );
+          if (induced) {
+            setStdVerification(induced.verification);
+          }
+        }
+      } else {
+        setStdPhiInputs(defaultMapStrings(flatSrc.generators, flatTgt.generators));
+        setStdPsiInputs(defaultMapStrings(flatTgt.generators, flatSrc.generators));
+      }
+    }
+  };
+
+  const handleRawMapInputChange = (
+    dir: 'phi' | 'psi',
+    gen: number,
+    value: string
+  ) => {
+    const nextPhiInputs =
+      dir === 'phi' ? { ...rawPhiInputs, [gen]: value } : rawPhiInputs;
+    const nextPsiInputs =
+      dir === 'psi' ? { ...rawPsiInputs, [gen]: value } : rawPsiInputs;
+
+    if (dir === 'phi') setRawPhiInputs(nextPhiInputs);
+    else setRawPsiInputs(nextPsiInputs);
+
+    setLastEditedEdge('raw');
+    clearVerifications();
+
+    // Live-sync induced standard maps when both standardizations exist
+    if (
+      sourceSide.raw &&
+      targetSide.raw &&
+      sourceSide.stdResult &&
+      targetSide.stdResult &&
+      flatSourceStd &&
+      flatTargetStd
+    ) {
+      const parsed = parseAndValidateMapPair(
+        sourceSide.raw,
+        targetSide.raw,
+        nextPhiInputs,
+        nextPsiInputs
+      );
+      if (parsed.phi && parsed.psi) {
+        const lifted = liftMapsRawToStandard({
+          sourceStdGenerators: flatSourceStd.generators,
+          targetStdGenerators: flatTargetStd.generators,
+          fromStandardSource: sourceSide.stdResult.fromStandard,
+          toStandardSource: sourceSide.stdResult.toStandard,
+          fromStandardTarget: targetSide.stdResult.fromStandard,
+          toStandardTarget: targetSide.stdResult.toStandard,
+          phiRaw: parsed.phi,
+          psiRaw: parsed.psi,
+        });
+        setStdPhiInputs(mapToInputStrings(lifted.phiStd, flatSourceStd.generators));
+        setStdPsiInputs(mapToInputStrings(lifted.psiStd, flatTargetStd.generators));
+      }
+    }
+  };
+
+  const handleStdMapInputChange = (
+    dir: 'phi' | 'psi',
+    gen: number,
+    value: string
+  ) => {
+    const nextPhiInputs =
+      dir === 'phi' ? { ...stdPhiInputs, [gen]: value } : stdPhiInputs;
+    const nextPsiInputs =
+      dir === 'psi' ? { ...stdPsiInputs, [gen]: value } : stdPsiInputs;
+
+    if (dir === 'phi') setStdPhiInputs(nextPhiInputs);
+    else setStdPsiInputs(nextPsiInputs);
+
+    setLastEditedEdge('std');
+    clearVerifications();
+
+    // Live-sync pulled raw maps when both standardizations exist
+    if (
+      sourceSide.raw &&
+      targetSide.raw &&
+      sourceSide.stdResult &&
+      targetSide.stdResult &&
+      flatSourceStd &&
+      flatTargetStd
+    ) {
+      const parsed = parseAndValidateMapPair(
+        flatSourceStd,
+        flatTargetStd,
+        nextPhiInputs,
+        nextPsiInputs
+      );
+      if (parsed.phi && parsed.psi) {
+        const pulled = pullMapsStandardToRaw({
+          sourceRawGenerators: sourceSide.raw.generators,
+          targetRawGenerators: targetSide.raw.generators,
+          fromStandardSource: sourceSide.stdResult.fromStandard,
+          toStandardSource: sourceSide.stdResult.toStandard,
+          fromStandardTarget: targetSide.stdResult.fromStandard,
+          toStandardTarget: targetSide.stdResult.toStandard,
+          phiStd: parsed.phi,
+          psiStd: parsed.psi,
+        });
+        setRawPhiInputs(
+          mapToInputStrings(pulled.phiRaw, sourceSide.raw.generators)
+        );
+        setRawPsiInputs(
+          mapToInputStrings(pulled.psiRaw, targetSide.raw.generators)
+        );
+      }
+    }
+  };
+
+  const handleSwapSourceTarget = () => {
+    if (!sourceSide.inputText && !targetSide.inputText) return;
+    setSourceSide(targetSide);
+    setTargetSide(sourceSide);
+    setRawPhiInputs(rawPsiInputs);
+    setRawPsiInputs(rawPhiInputs);
+    setStdPhiInputs(stdPsiInputs);
+    setStdPsiInputs(stdPhiInputs);
+    setRawManualDrafts((prev) => swapManualDraftKeys(prev));
+    setStdManualDrafts((prev) => swapManualDraftKeys(prev));
+    clearVerifications();
+  };
+
+  const handleAutoVerify = async () => {
+    setBusy(true);
+    setSavedCert(null);
+    setSaveError(null);
+
+    if (effectiveCertScope === 'raw') {
+      if (
+        !sourceSide.raw ||
+        !targetSide.raw ||
+        !parsedRawMaps.phi ||
+        !parsedRawMaps.psi
+      ) {
+        setBusy(false);
+        return;
+      }
+      setRawVerification(null);
+      setStdVerification(null);
+      try {
+        const res = await verifyRawIsomorphismWithWorker(
+          sourceSide.raw,
+          targetSide.raw,
+          parsedRawMaps.phi,
+          parsedRawMaps.psi,
+          undefined,
+          { timeoutMs, maxRules }
+        );
+        setRawVerification({
+          result: res,
+          phi: parsedRawMaps.phi,
+          psi: parsedRawMaps.psi,
+          origin: 'auto',
+          verifiedBy: 'proof-kb-v1',
+        });
+
+        if (res.valid && res.witnesses && bothStdReady) {
+          const induced = computeInducedStdVerification(
+            sourceSide,
+            targetSide,
+            parsedRawMaps.phi,
+            parsedRawMaps.psi,
+            res.witnesses,
+            'auto'
+          );
+          if (induced) {
+            setStdVerification(induced.verification);
+            if (flatSourceStd && flatTargetStd) {
+              setStdPhiInputs(
+                mapToInputStrings(induced.phiStd, flatSourceStd.generators)
+              );
+              setStdPsiInputs(
+                mapToInputStrings(induced.psiStd, flatTargetStd.generators)
+              );
+            }
+          }
+        }
+      } catch (err) {
+        setRawVerification({
+          result: {
+            valid: false,
+            status: 'timeout',
+            error: err instanceof Error ? err.message : String(err),
+          },
+          phi: parsedRawMaps.phi,
+          psi: parsedRawMaps.psi,
+          origin: 'auto',
+          verifiedBy: 'proof-kb-v1',
+        });
+      } finally {
+        setBusy(false);
+      }
+    } else {
+      if (
+        !sourceStd ||
+        !targetStd ||
+        !parsedStdMaps.phi ||
+        !parsedStdMaps.psi
+      ) {
+        setBusy(false);
+        return;
+      }
+      setStdVerification(null);
+      setRawVerification(null);
+      try {
+        const res = await getMathEngine().verifyIsomorphism(
+          sourceStd,
+          targetStd,
+          parsedStdMaps.phi,
+          parsedStdMaps.psi,
+          undefined,
+          { timeoutMs, maxRules }
+        );
+        setStdVerification({
+          result: res,
+          phi: parsedStdMaps.phi,
+          psi: parsedStdMaps.psi,
+          origin: 'auto',
+          verifiedBy: 'proof-kb-v1',
+        });
+
+        if (res.valid && res.witnesses && sourceSide.raw && targetSide.raw) {
+          const induced = computeInducedRawVerification(
+            sourceSide,
+            targetSide,
+            parsedStdMaps.phi,
+            parsedStdMaps.psi,
+            res.witnesses,
+            'auto'
+          );
+          if (induced) {
+            setRawVerification(induced.verification);
+            setRawPhiInputs(
+              mapToInputStrings(induced.phiRaw, sourceSide.raw.generators)
+            );
+            setRawPsiInputs(
+              mapToInputStrings(induced.psiRaw, targetSide.raw.generators)
+            );
+          }
+        }
+      } catch (err) {
+        setStdVerification({
+          result: {
+            valid: false,
+            status: 'timeout',
+            error: err instanceof Error ? err.message : String(err),
+          },
+          phi: parsedStdMaps.phi,
+          psi: parsedStdMaps.psi,
+          origin: 'auto',
+          verifiedBy: 'proof-kb-v1',
+        });
+      } finally {
+        setBusy(false);
+      }
     }
   };
 
   const handleManualVerify = () => {
-    if (!source || !target || !parsedMaps.phi || !parsedMaps.psi || !obligations) return;
-    setResult(null);
     setSavedCert(null);
     setSaveError(null);
 
-    const buildList = (kind: string, count: number): ConjugateProductWitness[] => {
+    const activeDrafts =
+      effectiveCertScope === 'raw' ? rawManualDrafts : stdManualDrafts;
+
+    const buildList = (
+      kind: string,
+      count: number
+    ): ConjugateProductWitness[] => {
       const out: ConjugateProductWitness[] = [];
       for (let i = 0; i < count; i++) {
-        const drafts = manualDrafts[`${kind}:${i}`] ?? [];
+        const drafts = activeDrafts[`${kind}:${i}`] ?? [];
         out.push(
           drafts.map((d) => ({
             conjugator: parseWord(d.conjugator),
@@ -291,50 +1044,183 @@ export function IsomorphismForm({
       return out;
     };
 
-    try {
-      const bundle: IsomorphismWitnessBundle = {
-        phiRelatorWitnesses: buildList('phi_relator', obligations.phiRelators.length),
-        psiRelatorWitnesses: buildList('psi_relator', obligations.psiRelators.length),
-        psiPhiIdentityWitnesses: buildList('psi_phi_id', obligations.psiPhiIds.length),
-        phiPsiIdentityWitnesses: buildList('phi_psi_id', obligations.phiPsiIds.length),
-      };
-      const res = verifyIsomorphismCertificate(
-        source,
-        target,
-        parsedMaps.phi,
-        parsedMaps.psi,
-        bundle
-      );
-      setResult(res);
-    } catch (err) {
-      setResult({
-        valid: false,
-        status: 'invalid',
-        error: err instanceof Error ? err.message : String(err),
-      });
+    if (effectiveCertScope === 'raw') {
+      if (
+        !sourceSide.raw ||
+        !targetSide.raw ||
+        !parsedRawMaps.phi ||
+        !parsedRawMaps.psi ||
+        !rawObligations
+      ) {
+        return;
+      }
+      setRawVerification(null);
+      setStdVerification(null);
+      try {
+        const bundle: IsomorphismWitnessBundle = {
+          phiRelatorWitnesses: buildList(
+            'phi_relator',
+            rawObligations.phiRelators.length
+          ),
+          psiRelatorWitnesses: buildList(
+            'psi_relator',
+            rawObligations.psiRelators.length
+          ),
+          psiPhiIdentityWitnesses: buildList(
+            'psi_phi_id',
+            rawObligations.psiPhiIds.length
+          ),
+          phiPsiIdentityWitnesses: buildList(
+            'phi_psi_id',
+            rawObligations.phiPsiIds.length
+          ),
+        };
+        const res = verifyRawIsomorphismCertificate(
+          sourceSide.raw,
+          targetSide.raw,
+          parsedRawMaps.phi,
+          parsedRawMaps.psi,
+          bundle
+        );
+        setRawVerification({
+          result: res,
+          phi: parsedRawMaps.phi,
+          psi: parsedRawMaps.psi,
+          origin: 'manual',
+          verifiedBy: 'manual-conjugate-v1',
+        });
+        if (res.valid && res.witnesses && bothStdReady) {
+          const induced = computeInducedStdVerification(
+            sourceSide,
+            targetSide,
+            parsedRawMaps.phi,
+            parsedRawMaps.psi,
+            res.witnesses,
+            'manual'
+          );
+          if (induced) {
+            setStdVerification(induced.verification);
+            if (flatSourceStd && flatTargetStd) {
+              setStdPhiInputs(
+                mapToInputStrings(induced.phiStd, flatSourceStd.generators)
+              );
+              setStdPsiInputs(
+                mapToInputStrings(induced.psiStd, flatTargetStd.generators)
+              );
+            }
+          }
+        }
+      } catch (err) {
+        setRawVerification({
+          result: {
+            valid: false,
+            status: 'invalid',
+            error: err instanceof Error ? err.message : String(err),
+          },
+          phi: parsedRawMaps.phi,
+          psi: parsedRawMaps.psi,
+          origin: 'manual',
+          verifiedBy: 'manual-conjugate-v1',
+        });
+      }
+    } else {
+      if (
+        !sourceStd ||
+        !targetStd ||
+        !parsedStdMaps.phi ||
+        !parsedStdMaps.psi ||
+        !stdObligations
+      ) {
+        return;
+      }
+      setStdVerification(null);
+      setRawVerification(null);
+      try {
+        const bundle: IsomorphismWitnessBundle = {
+          phiRelatorWitnesses: buildList(
+            'phi_relator',
+            stdObligations.phiRelators.length
+          ),
+          psiRelatorWitnesses: buildList(
+            'psi_relator',
+            stdObligations.psiRelators.length
+          ),
+          psiPhiIdentityWitnesses: buildList(
+            'psi_phi_id',
+            stdObligations.psiPhiIds.length
+          ),
+          phiPsiIdentityWitnesses: buildList(
+            'phi_psi_id',
+            stdObligations.phiPsiIds.length
+          ),
+        };
+        const res = verifyIsomorphismCertificate(
+          sourceStd,
+          targetStd,
+          parsedStdMaps.phi,
+          parsedStdMaps.psi,
+          bundle
+        );
+        setStdVerification({
+          result: res,
+          phi: parsedStdMaps.phi,
+          psi: parsedStdMaps.psi,
+          origin: 'manual',
+          verifiedBy: 'manual-conjugate-v1',
+        });
+        if (res.valid && res.witnesses && sourceSide.raw && targetSide.raw) {
+          const induced = computeInducedRawVerification(
+            sourceSide,
+            targetSide,
+            parsedStdMaps.phi,
+            parsedStdMaps.psi,
+            res.witnesses,
+            'manual'
+          );
+          if (induced) {
+            setRawVerification(induced.verification);
+            setRawPhiInputs(
+              mapToInputStrings(induced.phiRaw, sourceSide.raw.generators)
+            );
+            setRawPsiInputs(
+              mapToInputStrings(induced.psiRaw, targetSide.raw.generators)
+            );
+          }
+        }
+      } catch (err) {
+        setStdVerification({
+          result: {
+            valid: false,
+            status: 'invalid',
+            error: err instanceof Error ? err.message : String(err),
+          },
+          phi: parsedStdMaps.phi,
+          psi: parsedStdMaps.psi,
+          origin: 'manual',
+          verifiedBy: 'manual-conjugate-v1',
+        });
+      }
     }
   };
 
   const handleSave = async () => {
     if (
-      !source ||
-      !target ||
-      !parsedMaps.phi ||
-      !parsedMaps.psi ||
-      !result?.valid ||
-      !result.witnesses
+      !sourceStd ||
+      !targetStd ||
+      !stdVerification?.result.valid ||
+      !stdVerification.result.witnesses
     ) {
       return;
     }
     setSaveError(null);
     const cert: IsomorphismCertificate = {
       id: `local_${Date.now().toString(36)}`,
-      sourceId: source.id,
-      targetId: target.id,
-      phi: parsedMaps.phi,
-      psi: parsedMaps.psi,
-      witnesses: result.witnesses,
-      verifiedBy: mode === 'auto' ? 'proof-kb-v1' : 'manual-conjugate-v1',
+      sourceId: sourceStd.id,
+      targetId: targetStd.id,
+      phi: stdVerification.phi,
+      psi: stdVerification.psi,
+      witnesses: stdVerification.result.witnesses,
+      verifiedBy: stdVerification.verifiedBy,
       createdAt: new Date().toISOString(),
       note: note.trim() || undefined,
     };
@@ -349,11 +1235,23 @@ export function IsomorphismForm({
     onSaved?.(cert);
   };
 
-  const flatSource = source ? flattenStandardPresentation(source) : null;
-  const flatTarget = target ? flattenStandardPresentation(target) : null;
+  const activeObligations =
+    effectiveCertScope === 'raw' ? rawObligations : stdObligations;
+  const activeSourcePres =
+    effectiveCertScope === 'raw' ? sourceSide.raw : flatSourceStd;
+  const activeTargetPres =
+    effectiveCertScope === 'raw' ? targetSide.raw : flatTargetStd;
+  const activeVerification =
+    effectiveCertScope === 'raw' ? rawVerification : stdVerification;
+  const activeDrafts =
+    effectiveCertScope === 'raw' ? rawManualDrafts : stdManualDrafts;
+  const setActiveDrafts =
+    effectiveCertScope === 'raw' ? setRawManualDrafts : setStdManualDrafts;
+  const activeParsedMaps =
+    effectiveCertScope === 'raw' ? parsedRawMaps : parsedStdMaps;
 
   const addFactor = (key: string) => {
-    setManualDrafts((prev) => ({
+    setActiveDrafts((prev) => ({
       ...prev,
       [key]: [...(prev[key] ?? []), { conjugator: '', relatorIndex: 0, sign: 1 }],
     }));
@@ -364,7 +1262,7 @@ export function IsomorphismForm({
     idx: number,
     patch: Partial<ManualFactorDraft>
   ) => {
-    setManualDrafts((prev) => {
+    setActiveDrafts((prev) => {
       const list = (prev[key] ?? []).slice();
       list[idx] = { ...list[idx], ...patch };
       return { ...prev, [key]: list };
@@ -372,53 +1270,252 @@ export function IsomorphismForm({
   };
 
   const removeFactor = (key: string, idx: number) => {
-    setManualDrafts((prev) => ({
+    setActiveDrafts((prev) => ({
       ...prev,
       [key]: (prev[key] ?? []).filter((_, i) => i !== idx),
     }));
   };
 
-  const allObligationRows = obligations
+  const activeObligationRows = activeObligations
     ? [
-        ...obligations.phiRelators.map((o) => ({
+        ...activeObligations.phiRelators.map((o) => ({
           key: `phi_relator:${o.index}`,
-          label: `Φ(r${o.index + 1}) = 1 in Q`,
+          label: `${effectiveCertScope === 'raw' ? 'Φ' : 'Φ_std'}(r${intToSubscript(o.index + 1)}) = 1 in ${effectiveCertScope === 'raw' ? 'Q' : 'Q_std'}`,
           word: o.word,
-          relatorCount: flatTarget?.relators.length ?? 0,
-          relators: flatTarget?.relators ?? [],
+          relatorCount: activeTargetPres?.relators.length ?? 0,
+          relators: activeTargetPres?.relators ?? [],
+          relSym: 's' as const,
+          verifiedWitness:
+            activeVerification?.result.witnesses?.phiRelatorWitnesses[o.index],
         })),
-        ...obligations.psiRelators.map((o) => ({
+        ...activeObligations.psiRelators.map((o) => ({
           key: `psi_relator:${o.index}`,
-          label: `Ψ(s${o.index + 1}) = 1 in P`,
+          label: `${effectiveCertScope === 'raw' ? 'Ψ' : 'Ψ_std'}(s${intToSubscript(o.index + 1)}) = 1 in ${effectiveCertScope === 'raw' ? 'P' : 'P_std'}`,
           word: o.word,
-          relatorCount: flatSource?.relators.length ?? 0,
-          relators: flatSource?.relators ?? [],
+          relatorCount: activeSourcePres?.relators.length ?? 0,
+          relators: activeSourcePres?.relators ?? [],
+          relSym: 'r' as const,
+          verifiedWitness:
+            activeVerification?.result.witnesses?.psiRelatorWitnesses[o.index],
         })),
-        ...obligations.psiPhiIds.map((o) => ({
-          key: `psi_phi_id:${o.index}`,
-          label: `Ψ(Φ(${letterToString(o.index + 1, true)}))·${letterToString(o.index + 1, true)}⁻¹ = 1 in P`,
-          word: o.word,
-          relatorCount: flatSource?.relators.length ?? 0,
-          relators: flatSource?.relators ?? [],
-        })),
-        ...obligations.phiPsiIds.map((o) => ({
-          key: `phi_psi_id:${o.index}`,
-          label: `Φ(Ψ(${letterToString(o.index + 1, true)}))·${letterToString(o.index + 1, true)}⁻¹ = 1 in Q`,
-          word: o.word,
-          relatorCount: flatTarget?.relators.length ?? 0,
-          relators: flatTarget?.relators ?? [],
-        })),
+        ...activeObligations.psiPhiIds.map((o) => {
+          const genSym = letterToString(o.generator ?? o.index + 1, true);
+          return {
+            key: `psi_phi_id:${o.index}`,
+            label: `${effectiveCertScope === 'raw' ? 'Ψ(Φ(' : 'Ψ_std(Φ_std('}${genSym}))·${genSym}⁻¹ = 1 in ${effectiveCertScope === 'raw' ? 'P' : 'P_std'}`,
+            word: o.word,
+            relatorCount: activeSourcePres?.relators.length ?? 0,
+            relators: activeSourcePres?.relators ?? [],
+            relSym: 'r' as const,
+            verifiedWitness:
+              activeVerification?.result.witnesses?.psiPhiIdentityWitnesses[
+                o.index
+              ],
+          };
+        }),
+        ...activeObligations.phiPsiIds.map((o) => {
+          const genSym = letterToString(o.generator ?? o.index + 1, true);
+          return {
+            key: `phi_psi_id:${o.index}`,
+            label: `${effectiveCertScope === 'raw' ? 'Φ(Ψ(' : 'Φ_std(Ψ_std('}${genSym}))·${genSym}⁻¹ = 1 in ${effectiveCertScope === 'raw' ? 'Q' : 'Q_std'}`,
+            word: o.word,
+            relatorCount: activeTargetPres?.relators.length ?? 0,
+            relators: activeTargetPres?.relators ?? [],
+            relSym: 's' as const,
+            verifiedWitness:
+              activeVerification?.result.witnesses?.phiPsiIdentityWitnesses[
+                o.index
+              ],
+          };
+        }),
       ]
     : [];
+
+  const renderSideColumn = (which: 'source' | 'target') => {
+    const isSource = which === 'source';
+    const side = isSource ? sourceSide : targetSide;
+    const locked = isSource && lockSource;
+    const title = isSource ? 'Source Presentation (P)' : 'Target Presentation (Q)';
+    const stdTitle = isSource ? 'Standard Source (P_std)' : 'Standard Target (Q_std)';
+    const arrowLabel = isSource ? 'α_P : P ⇄ P_std' : 'α_Q : Q ⇄ Q_std';
+    const placeholder = isSource
+      ? 'e.g. r, s | r^3, s^2, srsr'
+      : 'e.g. x, y | x^2, y^2, (xy)^3';
+
+    const flatStd = side.stdResult
+      ? flattenStandardPresentation(side.stdResult.standard)
+      : null;
+
+    return (
+      <div className="square-column">
+        <div className="square-node">
+          <div className="flex-between" style={{ marginBottom: '0.55rem' }}>
+            <h3 className="card-title" style={{ fontSize: '1rem', margin: 0 }}>
+              {title}
+            </h3>
+            {side.raw && (
+              <span
+                className={`badge ${side.stdResult ? 'badge-true' : 'badge-info'}`}
+              >
+                {side.stdResult ? 'Standardized' : 'Raw entered'}
+              </span>
+            )}
+          </div>
+
+          {locked && side.stdResult ? (
+            <PresentationDisplay
+              presentation={side.stdResult.standard}
+              showFactors={false}
+            />
+          ) : (
+            <>
+              <input
+                className="input"
+                value={side.inputText}
+                onChange={(e) => handleSideTextChange(which, e.target.value)}
+                placeholder={placeholder}
+                spellCheck={false}
+                aria-label={title}
+              />
+              {!side.inputText.trim() && (
+                <div className="muted" style={{ fontSize: '0.8rem', marginTop: '0.35rem' }}>
+                  Format: <code>generators | relators</code> (commutators{' '}
+                  <code>[a,b]</code>, equations <code>aba = bab</code>, powers{' '}
+                  <code>a^3</code> supported)
+                </div>
+              )}
+              {side.parseError && (
+                <div
+                  className={
+                    side.inputText.includes('|')
+                      ? 'alert alert-error'
+                      : 'muted'
+                  }
+                  style={{
+                    marginTop: '0.45rem',
+                    marginBottom: 0,
+                    padding: side.inputText.includes('|')
+                      ? '0.5rem 0.7rem'
+                      : undefined,
+                    fontSize: '0.84rem',
+                  }}
+                >
+                  {side.parseError}
+                </div>
+              )}
+
+              {side.raw && (
+                <div style={{ marginTop: '0.7rem' }}>
+                  <div className="flex-between" style={{ gap: '0.5rem' }}>
+                    <span className="math-expr" style={{ fontSize: '1rem' }}>
+                      {formatRawPresentation(side.raw, wordStyle)}
+                    </span>
+                    {!side.stdResult && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleStandardizeSide(which)}
+                      >
+                        ↓ Standardize {isSource ? 'Source' : 'Target'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {!locked && side.raw && side.stdResult && flatStd && (
+          <>
+            <div className="square-vertical-connector">
+              <div className="square-vertical-line" aria-hidden="true">
+                <div className="square-vertical-shaft" />
+                <span>⇅</span>
+                <div className="square-vertical-shaft" />
+              </div>
+              <div className="square-vertical-meta">
+                <div className="flex-between" style={{ marginBottom: '0.2rem' }}>
+                  <strong>{arrowLabel}</strong>
+                  <span className="badge badge-true" style={{ fontSize: '0.72rem' }}>
+                    ✓ Witnessed
+                  </span>
+                </div>
+                <div style={{ fontFamily: 'var(--mono)', fontSize: '0.8rem' }}>
+                  <div>
+                    <span className="muted">to std:</span>{' '}
+                    {formatMapSummary(
+                      side.stdResult.toStandard,
+                      side.raw.generators,
+                      wordStyle
+                    )}
+                  </div>
+                  <div>
+                    <span className="muted">from std:</span>{' '}
+                    {formatMapSummary(
+                      side.stdResult.fromStandard,
+                      flatStd.generators,
+                      wordStyle
+                    )}
+                  </div>
+                </div>
+                {side.stdResult.eliminatedAbbreviations.length > 0 && (
+                  <div className="muted" style={{ fontSize: '0.78rem', marginTop: '0.2rem' }}>
+                    Eliminated:{' '}
+                    {side.stdResult.eliminatedAbbreviations
+                      .map(
+                        (ab) =>
+                          `${letterToString(ab.generator, true)} = ${wordToDisplay(
+                            ab.replacement,
+                            wordStyle
+                          )}`
+                      )
+                      .join(', ')}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="square-node square-node-std">
+              <div className="flex-between" style={{ marginBottom: '0.45rem' }}>
+                <span
+                  className="muted"
+                  style={{ fontSize: '0.78rem', fontWeight: 650, textTransform: 'uppercase' }}
+                >
+                  {stdTitle}
+                </span>
+                <a
+                  href={buildGroupHref(side.stdResult.standard.id)}
+                  style={{ fontSize: '0.8rem' }}
+                >
+                  Open Entry ↗
+                </a>
+              </div>
+              <PresentationDisplay
+                presentation={side.stdResult.standard}
+                showFactors={false}
+              />
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div>
       {!lockSource && (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.5rem' }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            marginBottom: '0.5rem',
+          }}
+        >
           <button
             type="button"
             className="btn btn-sm"
-            disabled={!source && !target}
+            disabled={!sourceSide.inputText && !targetSide.inputText}
             onClick={handleSwapSourceTarget}
             title="Swap Source and Target presentations along with Φ and Ψ"
           >
@@ -427,425 +1524,763 @@ export function IsomorphismForm({
         </div>
       )}
 
-      <div className="grid-2" style={{ marginBottom: '1rem' }}>
-        <div className="card" style={{ marginBottom: 0 }}>
-          <h3 className="card-title" style={{ fontSize: '1rem' }}>
-            Source Presentation (P)
-          </h3>
-          {source ? (
-            <div style={{ marginBottom: lockSource ? 0 : '0.75rem' }}>
-              <PresentationDisplay presentation={source} showFactors={false} />
-            </div>
-          ) : (
-            <p className="muted">Standardize a source presentation below.</p>
-          )}
-          {!lockSource && (
-            <PresentationInput
-              label=""
-              buttonText="Set Source"
-              showExamples={false}
-              onStandardized={(res) => setSource(res.standard)}
-            />
-          )}
-        </div>
-
-        <div className="card" style={{ marginBottom: 0 }}>
-          <h3 className="card-title" style={{ fontSize: '1rem' }}>
-            Target Presentation (Q)
-          </h3>
-          {target ? (
-            <div style={{ marginBottom: '0.75rem' }}>
-              <PresentationDisplay presentation={target} showFactors={false} />
-            </div>
-          ) : (
-            <p className="muted">
-              Enter and standardize any target presentation inline (no retyping needed).
-            </p>
-          )}
-          <PresentationInput
-            label=""
-            buttonText="Standardize Target"
-            showExamples={false}
-            onStandardized={(res) => setTarget(res.standard)}
-          />
-        </div>
+      {/* Commutative Square Columns: P ↓ P_std and Q ↓ Q_std */}
+      <div className="square-columns">
+        {renderSideColumn('source')}
+        {renderSideColumn('target')}
       </div>
 
       <ConflictWarningBanner conflicts={conflicts} />
 
-      {source && target && (
-        <div className="card">
-          <h3 className="card-title">Generator Maps (Φ: P → Q, Ψ: Q → P)</h3>
-          <div className="grid-2" style={{ marginBottom: '1rem' }}>
-            <div>
-              <div style={{ fontWeight: 600, marginBottom: '0.4rem' }}>
-                Forward map Φ (source → target)
-              </div>
-              {source.rank === 0 ? (
-                <p className="muted">Trivial source has 0 generators.</p>
-              ) : (
-                Array.from({ length: source.rank }, (_, idx) => {
-                  const g = idx + 1;
-                  return (
-                    <div
-                      key={`phi-${g}`}
-                      className="flex-row"
-                      style={{ marginBottom: '0.4rem' }}
-                    >
-                      <span className="math-expr" style={{ minWidth: 56, textAlign: 'center' }}>
-                        {letterToString(g, true)} ↦
-                      </span>
-                      <input
-                        className="input"
-                        style={{ flex: 1 }}
-                        value={phiInputs[g] ?? ''}
-                        onChange={(e) =>
-                          setPhiInputs((p) => ({ ...p, [g]: e.target.value }))
-                        }
-                        placeholder="word in target gens (e.g. ab or 1)"
-                        spellCheck={false}
-                      />
-                    </div>
-                  );
-                })
-              )}
+      {bothRawReady && sourceSide.raw && targetSide.raw && (
+        <>
+          {/* Commutative Square Overview Bar */}
+          <div className="square-summary-bar">
+            <div className="flex-row" style={{ gap: '0.45rem' }}>
+              <strong>Commutative Square:</strong>
+              <span className="badge badge-info">
+                P ⇄ Q{' '}
+                {rawVerification?.result.valid
+                  ? rawVerification.origin === 'induced'
+                    ? '✓ Induced'
+                    : '✓ Verified'
+                  : parsedRawMaps.phi && parsedRawMaps.psi
+                    ? 'maps ready'
+                    : 'incomplete'}
+              </span>
+              <span className="muted">→</span>
+              <span
+                className={`badge ${
+                  stdVerification?.result.valid
+                    ? 'badge-true'
+                    : bothStdReady
+                      ? 'badge-info'
+                      : ''
+                }`}
+              >
+                P_std ⇄ Q_std{' '}
+                {stdVerification?.result.valid
+                  ? stdVerification.origin === 'induced'
+                    ? '✓ Induced'
+                    : '✓ Verified'
+                  : bothStdReady
+                    ? 'induced maps ready'
+                    : 'standardize both sides'}
+              </span>
             </div>
-
-            <div>
-              <div style={{ fontWeight: 600, marginBottom: '0.4rem' }}>
-                Inverse map Ψ (target → source)
-              </div>
-              {target.rank === 0 ? (
-                <p className="muted">Trivial target has 0 generators.</p>
-              ) : (
-                Array.from({ length: target.rank }, (_, idx) => {
-                  const g = idx + 1;
-                  return (
-                    <div
-                      key={`psi-${g}`}
-                      className="flex-row"
-                      style={{ marginBottom: '0.4rem' }}
-                    >
-                      <span className="math-expr" style={{ minWidth: 56, textAlign: 'center' }}>
-                        {letterToString(g, true)} ↦
-                      </span>
-                      <input
-                        className="input"
-                        style={{ flex: 1 }}
-                        value={psiInputs[g] ?? ''}
-                        onChange={(e) =>
-                          setPsiInputs((p) => ({ ...p, [g]: e.target.value }))
-                        }
-                        placeholder="word in source gens (e.g. aB or 1)"
-                        spellCheck={false}
-                      />
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          {parsedMaps.error && (
-            <div className="alert alert-error">Map parse error: {parsedMaps.error}</div>
-          )}
-
-          <div style={{ marginBottom: '1rem' }}>
-            <label style={{ display: 'block', fontWeight: 600, marginBottom: '0.3rem' }}>
-              Optional note (e.g. group name or proof reference)
-            </label>
-            <input
-              className="input"
-              style={{ fontFamily: 'var(--sans)' }}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="e.g. Tietze change of basis for S₃"
-            />
-          </div>
-
-          <div className="tabs">
-            <button
-              type="button"
-              className={`tab-btn ${mode === 'auto' ? 'active' : ''}`}
-              onClick={() => setMode('auto')}
-            >
-              Auto-Verify (Web Worker Knuth-Bendix)
-            </button>
-            <button
-              type="button"
-              className={`tab-btn ${mode === 'manual' ? 'active' : ''}`}
-              onClick={() => setMode('manual')}
-            >
-              Manual Conjugate-Product Witnesses ({allObligationRows.length} obligations)
-            </button>
-          </div>
-
-          {mode === 'auto' ? (
-            <div>
-              <p className="muted" style={{ marginTop: 0 }}>
-                Runs proof-carrying Knuth-Bendix completion inside a background Web Worker
-                to synthesize exact conjugate-product witnesses, then verifies them
-                deterministically in the free group.
-              </p>
-              <div className="flex-row" style={{ marginBottom: '0.85rem' }}>
-                <label className="muted">
-                  Timeout (ms):{' '}
-                  <input
-                    type="number"
-                    className="input"
-                    style={{ width: 100, display: 'inline-block' }}
-                    value={timeoutMs}
-                    min={500}
-                    max={30000}
-                    step={500}
-                    onChange={(e) => setTimeoutMs(Number(e.target.value) || 4000)}
-                  />
-                </label>
-                <label className="muted">
-                  Max rules:{' '}
-                  <input
-                    type="number"
-                    className="input"
-                    style={{ width: 100, display: 'inline-block' }}
-                    value={maxRules}
-                    min={100}
-                    max={20000}
-                    step={500}
-                    onChange={(e) => setMaxRules(Number(e.target.value) || 2500)}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busy || !parsedMaps.phi || !parsedMaps.psi}
-                  onClick={handleAutoVerify}
-                >
-                  {busy ? 'Searching for witness...' : 'Auto-Verify Isomorphism'}
-                </button>
-                {busy && (
+            {!bothStdReady && (
+              <div className="flex-row">
+                {!sourceSide.stdResult && (
                   <button
                     type="button"
-                    className="btn btn-danger"
-                    onClick={() => {
-                      cancelActiveMathWorker();
-                      setBusy(false);
-                    }}
+                    className="btn btn-sm"
+                    onClick={() => handleStandardizeSide('source')}
                   >
-                    Cancel
+                    ↓ Standardize Source
+                  </button>
+                )}
+                {!targetSide.stdResult && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => handleStandardizeSide('target')}
+                  >
+                    ↓ Standardize Target
                   </button>
                 )}
               </div>
-            </div>
-          ) : (
-            <div>
-              <p className="muted" style={{ marginTop: 0 }}>
-                For each obligation word <code>w</code>, specify conjugate factors{' '}
-                <code>uᵢ · rⱼ^εᵢ · uᵢ⁻¹</code> whose free-group product equals{' '}
-                <code>w</code>. Empty words (<code>ε</code>) require 0 factors.
-              </p>
-              {allObligationRows.map((row) => {
-                const factors = manualDrafts[row.key] ?? [];
-                return (
-                  <div
-                    key={row.key}
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: 8,
-                      padding: '0.7rem',
-                      marginBottom: '0.6rem',
-                    }}
-                  >
-                    <div className="flex-between" style={{ marginBottom: '0.4rem' }}>
-                      <div>
-                        <strong>{row.label}</strong>:{' '}
-                        <span className="math-expr">
-                          {wordToDisplay(row.word, wordStyle)}
-                        </span>
-                      </div>
-                      {row.relatorCount > 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => addFactor(row.key)}
-                        >
-                          + Add Factor
-                        </button>
-                      )}
-                    </div>
+            )}
+          </div>
 
-                    {factors.length === 0 ? (
-                      <div className="muted" style={{ fontSize: '0.82rem' }}>
-                        {row.word.length === 0
-                          ? 'Already trivial in the free group (0 factors needed).'
-                          : 'No factors yet.'}
-                      </div>
-                    ) : (
-                      factors.map((f, fIdx) => (
-                        <div
-                          key={fIdx}
-                          className="flex-row"
-                          style={{ marginTop: '0.35rem' }}
+          {/* Generator Maps Card (Top = Raw, Bottom = Standard, Bidirectionally Synced) */}
+          <div className="card">
+            <h3 className="card-title">
+              Generator Maps Across the Commutative Square
+            </h3>
+
+            {/* Raw Isomorphism (Top Edge) */}
+            <div className="square-map-section">
+              <div className="flex-between" style={{ marginBottom: '0.65rem' }}>
+                <div>
+                  <strong>Non-Standard Isomorphism (Φ: P → Q, Ψ: Q → P)</strong>
+                </div>
+                {bothStdReady && lastEditedEdge === 'std' && (
+                  <span className="badge badge-info">
+                    Auto-pulled from standard maps
+                  </span>
+                )}
+              </div>
+
+              <div className="grid-2">
+                <div>
+                  <div style={{ fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}>
+                    Forward map Φ (P → Q)
+                  </div>
+                  {sourceSide.raw.generators.length === 0 ? (
+                    <p className="muted" style={{ margin: 0 }}>
+                      Source presentation has 0 generators.
+                    </p>
+                  ) : (
+                    sourceSide.raw.generators.map((g) => (
+                      <div
+                        key={`raw-phi-${g}`}
+                        className="flex-row"
+                        style={{ marginBottom: '0.4rem' }}
+                      >
+                        <span
+                          className="math-expr"
+                          style={{ minWidth: 56, textAlign: 'center' }}
                         >
+                          {letterToString(g, true)} ↦
+                        </span>
+                        <input
+                          className="input"
+                          style={{ flex: 1 }}
+                          value={rawPhiInputs[g] ?? ''}
+                          onChange={(e) =>
+                            handleRawMapInputChange('phi', g, e.target.value)
+                          }
+                          placeholder="word in Q generators (or 1)"
+                          spellCheck={false}
+                        />
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div>
+                  <div style={{ fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}>
+                    Inverse map Ψ (Q → P)
+                  </div>
+                  {targetSide.raw.generators.length === 0 ? (
+                    <p className="muted" style={{ margin: 0 }}>
+                      Target presentation has 0 generators.
+                    </p>
+                  ) : (
+                    targetSide.raw.generators.map((g) => (
+                      <div
+                        key={`raw-psi-${g}`}
+                        className="flex-row"
+                        style={{ marginBottom: '0.4rem' }}
+                      >
+                        <span
+                          className="math-expr"
+                          style={{ minWidth: 56, textAlign: 'center' }}
+                        >
+                          {letterToString(g, true)} ↦
+                        </span>
+                        <input
+                          className="input"
+                          style={{ flex: 1 }}
+                          value={rawPsiInputs[g] ?? ''}
+                          onChange={(e) =>
+                            handleRawMapInputChange('psi', g, e.target.value)
+                          }
+                          placeholder="word in P generators (or 1)"
+                          spellCheck={false}
+                        />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {parsedRawMaps.error && (
+                <div className="alert alert-error" style={{ marginBottom: 0 }}>
+                  Raw map error: {parsedRawMaps.error}
+                </div>
+              )}
+            </div>
+
+            {/* Induced / Editable Standard Isomorphism (Bottom Edge) */}
+            {bothStdReady && flatSourceStd && flatTargetStd && (
+              <div
+                className="square-map-section square-map-section-std"
+                style={{ marginTop: '0.85rem' }}
+              >
+                <div className="flex-between" style={{ marginBottom: '0.65rem' }}>
+                  <div>
+                    <strong>
+                      Induced Standard Isomorphism (Φ_std: P_std → Q_std, Ψ_std:
+                      Q_std → P_std)
+                    </strong>
+                    <div className="muted" style={{ fontSize: '0.8rem' }}>
+                      Φ_std = α_Q ∘ Φ ∘ α_P⁻¹ &nbsp;·&nbsp; Ψ_std = α_P ∘ Ψ ∘ α_Q⁻¹
+                      (editable in either direction)
+                    </div>
+                  </div>
+                  {lastEditedEdge === 'raw' && (
+                    <span className="badge badge-info">
+                      Auto-induced from raw maps
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid-2">
+                  <div>
+                    <div style={{ fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}>
+                      Standard forward map Φ_std (P_std → Q_std)
+                    </div>
+                    {flatSourceStd.generators.length === 0 ? (
+                      <p className="muted" style={{ margin: 0 }}>
+                        Trivial standard source has 0 generators.
+                      </p>
+                    ) : (
+                      flatSourceStd.generators.map((g) => (
+                        <div
+                          key={`std-phi-${g}`}
+                          className="flex-row"
+                          style={{ marginBottom: '0.4rem' }}
+                        >
+                          <span
+                            className="math-expr"
+                            style={{ minWidth: 56, textAlign: 'center' }}
+                          >
+                            {letterToString(g, true)} ↦
+                          </span>
                           <input
                             className="input"
-                            style={{ width: 150 }}
-                            value={f.conjugator}
+                            style={{ flex: 1 }}
+                            value={stdPhiInputs[g] ?? ''}
                             onChange={(e) =>
-                              updateFactor(row.key, fIdx, { conjugator: e.target.value })
+                              handleStdMapInputChange('phi', g, e.target.value)
                             }
-                            placeholder="conjugator u (or empty)"
+                            placeholder="word in Q_std generators (or 1)"
+                            spellCheck={false}
                           />
-                          <select
-                            className="select"
-                            style={{ width: 200 }}
-                            value={f.relatorIndex}
-                            onChange={(e) =>
-                              updateFactor(row.key, fIdx, {
-                                relatorIndex: Number(e.target.value),
-                              })
-                            }
-                          >
-                            {row.relators.map((rel, rIdx) => (
-                              <option key={rIdx} value={rIdx}>
-                                r{rIdx + 1}: {wordToDisplay(rel, wordStyle)}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            className="select"
-                            style={{ width: 80 }}
-                            value={f.sign}
-                            onChange={(e) =>
-                              updateFactor(row.key, fIdx, {
-                                sign: Number(e.target.value) === -1 ? -1 : 1,
-                              })
-                            }
-                          >
-                            <option value={1}>+1</option>
-                            <option value={-1}>-1</option>
-                          </select>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-danger"
-                            onClick={() => removeFactor(row.key, fIdx)}
-                          >
-                            ×
-                          </button>
                         </div>
                       ))
                     )}
                   </div>
-                );
-              })}
 
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={!parsedMaps.phi || !parsedMaps.psi}
-                onClick={handleManualVerify}
-              >
-                Verify Witnesses Deterministically
-              </button>
-            </div>
-          )}
-
-          {result && (
-            <div
-              className={`alert ${
-                result.valid
-                  ? 'alert-success'
-                  : result.status === 'timeout'
-                    ? 'alert-warning'
-                    : 'alert-error'
-              }`}
-              style={{ marginTop: '1rem' }}
-            >
-              {result.valid ? (
-                <div>
-                  <strong>Certificate Verified!</strong> All{' '}
-                  {allObligationRows.length} conjugate-product identities passed
-                  deterministic free-group verification.
-                  <div className="flex-row" style={{ marginTop: '0.75rem' }}>
-                    {!savedCert ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={conflicts.length > 0}
-                        onClick={handleSave}
-                      >
-                        Save to Local Atlas
-                      </button>
+                  <div>
+                    <div style={{ fontWeight: 600, marginBottom: '0.4rem', fontSize: '0.9rem' }}>
+                      Standard inverse map Ψ_std (Q_std → P_std)
+                    </div>
+                    {flatTargetStd.generators.length === 0 ? (
+                      <p className="muted" style={{ margin: 0 }}>
+                        Trivial standard target has 0 generators.
+                      </p>
                     ) : (
-                      <>
-                        <span className="badge badge-true">
-                          Saved locally ({savedCert.id})
-                        </span>
-                        <a
-                          href={buildIsoHref(savedCert.sourceId, savedCert.targetId)}
-                          className="btn btn-sm btn-primary"
+                      flatTargetStd.generators.map((g) => (
+                        <div
+                          key={`std-psi-${g}`}
+                          className="flex-row"
+                          style={{ marginBottom: '0.4rem' }}
                         >
-                          Open Isomorphism Page →
-                        </a>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(
-                              JSON.stringify(serializeCertificate(savedCert), null, 2)
-                            );
-                            setCopiedJson(true);
-                            setTimeout(() => setCopiedJson(false), 1500);
-                          }}
-                        >
-                          {copiedJson ? 'Copied JSON!' : 'Copy Certificate JSON'}
-                        </button>
-                        <a
-                          href={buildGitHubSubmissionUrl(savedCert)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn btn-sm"
-                        >
-                          Submit to GitHub Atlas ↗
-                        </a>
-                      </>
+                          <span
+                            className="math-expr"
+                            style={{ minWidth: 56, textAlign: 'center' }}
+                          >
+                            {letterToString(g, true)} ↦
+                          </span>
+                          <input
+                            className="input"
+                            style={{ flex: 1 }}
+                            value={stdPsiInputs[g] ?? ''}
+                            onChange={(e) =>
+                              handleStdMapInputChange('psi', g, e.target.value)
+                            }
+                            placeholder="word in P_std generators (or 1)"
+                            spellCheck={false}
+                          />
+                        </div>
+                      ))
                     )}
                   </div>
-                  {saveError && (
-                    <div className="alert alert-error" style={{ marginTop: '0.5rem' }}>
-                      {saveError}
-                    </div>
-                  )}
                 </div>
-              ) : (
-                <div>
-                  <strong>
-                    {result.status === 'timeout'
-                      ? 'Could not verify automatically within budget'
-                      : 'Verification Failed'}
-                  </strong>
-                  <div>{result.error}</div>
-                  {result.failedObligation && (
-                    <div style={{ marginTop: '0.35rem', fontFamily: 'var(--mono)' }}>
-                      Expected:{' '}
-                      {wordToAscii(result.failedObligation.expectedWord) || 'ε'} |
-                      Got: {wordToAscii(result.failedObligation.actualWord) || 'ε'}
-                    </div>
+
+                {parsedStdMaps.error && (
+                  <div className="alert alert-error" style={{ marginBottom: 0 }}>
+                    Standard map error: {parsedStdMaps.error}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Certificates & Verification Card */}
+          <div className="card">
+            <div className="flex-between" style={{ marginBottom: '0.85rem' }}>
+              <div>
+                <h3 className="card-title" style={{ margin: 0 }}>
+                  Certificates &amp; Verification
+                </h3>
+                <div className="muted" style={{ fontSize: '0.84rem' }}>
+                  Certify either edge—the induced certificate on the other edge is
+                  generated algebraically with zero extra search.
+                </div>
+              </div>
+
+              <div className="scope-pills" role="tablist" aria-label="Certificate target">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveCertScope === 'raw'}
+                  className={`scope-pill ${effectiveCertScope === 'raw' ? 'active' : ''}`}
+                  onClick={() => setCertScope('raw')}
+                >
+                  Non-Standard (P ⇄ Q)
+                  {rawVerification?.result.valid && (
+                    <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
+                      {rawVerification.origin === 'induced' ? 'Induced' : 'Verified'}
+                    </span>
                   )}
-                  {result.status === 'timeout' && mode === 'auto' && (
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveCertScope === 'std'}
+                  disabled={!bothStdReady}
+                  className={`scope-pill ${effectiveCertScope === 'std' ? 'active' : ''}`}
+                  onClick={() => setCertScope('std')}
+                  title={
+                    bothStdReady
+                      ? 'Verify directly on the standard presentations'
+                      : 'Standardize both Source and Target to unlock'
+                  }
+                >
+                  Standard (P_std ⇄ Q_std)
+                  {stdVerification?.result.valid && (
+                    <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
+                      {stdVerification.origin === 'induced' ? 'Induced' : 'Verified'}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="tabs">
+              <button
+                type="button"
+                className={`tab-btn ${mode === 'auto' ? 'active' : ''}`}
+                onClick={() => setMode('auto')}
+              >
+                Auto-Verify (Web Worker Knuth-Bendix)
+              </button>
+              <button
+                type="button"
+                className={`tab-btn ${mode === 'manual' ? 'active' : ''}`}
+                onClick={() => setMode('manual')}
+              >
+                Manual Conjugate-Product Witnesses ({activeObligationRows.length}{' '}
+                obligations)
+              </button>
+            </div>
+
+            {mode === 'auto' ? (
+              <div>
+                <p className="muted" style={{ marginTop: 0 }}>
+                  Runs proof-carrying Knuth-Bendix completion inside a background Web
+                  Worker on{' '}
+                  <strong>
+                    {effectiveCertScope === 'raw'
+                      ? 'the non-standard presentations (P ⇄ Q)'
+                      : 'the standard presentations (P_std ⇄ Q_std)'}
+                  </strong>{' '}
+                  to synthesize exact conjugate-product witnesses, then verifies them
+                  deterministically in the free group.
+                </p>
+                <div className="flex-row" style={{ marginBottom: '0.85rem' }}>
+                  <label className="muted">
+                    Timeout (ms):{' '}
+                    <input
+                      type="number"
+                      className="input"
+                      style={{ width: 100, display: 'inline-block' }}
+                      value={timeoutMs}
+                      min={500}
+                      max={30000}
+                      step={500}
+                      onChange={(e) => setTimeoutMs(Number(e.target.value) || 4000)}
+                    />
+                  </label>
+                  <label className="muted">
+                    Max rules:{' '}
+                    <input
+                      type="number"
+                      className="input"
+                      style={{ width: 100, display: 'inline-block' }}
+                      value={maxRules}
+                      min={100}
+                      max={20000}
+                      step={500}
+                      onChange={(e) => setMaxRules(Number(e.target.value) || 2500)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={
+                      busy || !activeParsedMaps.phi || !activeParsedMaps.psi
+                    }
+                    onClick={handleAutoVerify}
+                  >
+                    {busy
+                      ? 'Searching for witness...'
+                      : effectiveCertScope === 'raw'
+                        ? 'Auto-Verify Raw Isomorphism'
+                        : 'Auto-Verify Standard Isomorphism'}
+                  </button>
+                  {busy && (
                     <button
                       type="button"
-                      className="btn btn-sm"
-                      style={{ marginTop: '0.5rem' }}
-                      onClick={() => setMode('manual')}
+                      className="btn btn-danger"
+                      onClick={() => {
+                        cancelActiveMathWorker();
+                        setBusy(false);
+                      }}
                     >
-                      Switch to Manual Witness Editor →
+                      Cancel
                     </button>
                   )}
                 </div>
+              </div>
+            ) : (
+              <div>
+                <p className="muted" style={{ marginTop: 0 }}>
+                  For each obligation word <code>w</code> on{' '}
+                  <strong>
+                    {effectiveCertScope === 'raw' ? 'P ⇄ Q' : 'P_std ⇄ Q_std'}
+                  </strong>
+                  , specify conjugate factors <code>uᵢ · rⱼ^εᵢ · uᵢ⁻¹</code> whose
+                  free-group product equals <code>w</code>. Empty words (<code>ε</code>)
+                  require 0 factors.
+                </p>
+                {activeObligationRows.map((row) => {
+                  const factors = activeDrafts[row.key] ?? [];
+                  return (
+                    <div
+                      key={row.key}
+                      style={{
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        padding: '0.7rem',
+                        marginBottom: '0.6rem',
+                      }}
+                    >
+                      <div className="flex-between" style={{ marginBottom: '0.4rem' }}>
+                        <div>
+                          <strong>{row.label}</strong>:{' '}
+                          <span className="math-expr">
+                            {wordToDisplay(row.word, wordStyle)}
+                          </span>
+                        </div>
+                        {row.relatorCount > 0 && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => addFactor(row.key)}
+                          >
+                            + Add Factor
+                          </button>
+                        )}
+                      </div>
+
+                      {factors.length === 0 ? (
+                        <div className="muted" style={{ fontSize: '0.82rem' }}>
+                          {row.word.length === 0
+                            ? 'Already trivial in the free group (0 factors needed).'
+                            : 'No factors yet.'}
+                        </div>
+                      ) : (
+                        factors.map((f, fIdx) => (
+                          <div
+                            key={fIdx}
+                            className="flex-row"
+                            style={{ marginTop: '0.35rem' }}
+                          >
+                            <input
+                              className="input"
+                              style={{ width: 150 }}
+                              value={f.conjugator}
+                              onChange={(e) =>
+                                updateFactor(row.key, fIdx, {
+                                  conjugator: e.target.value,
+                                })
+                              }
+                              placeholder="conjugator u (or empty)"
+                            />
+                            <select
+                              className="select"
+                              style={{ width: 200 }}
+                              value={f.relatorIndex}
+                              onChange={(e) =>
+                                updateFactor(row.key, fIdx, {
+                                  relatorIndex: Number(e.target.value),
+                                })
+                              }
+                            >
+                              {row.relators.map((rel, rIdx) => (
+                                <option key={rIdx} value={rIdx}>
+                                  {row.relSym}
+                                  {rIdx + 1}: {wordToDisplay(rel, wordStyle)}
+                                </option>
+                              ))}
+                            </select>
+                            <select
+                              className="select"
+                              style={{ width: 80 }}
+                              value={f.sign}
+                              onChange={(e) =>
+                                updateFactor(row.key, fIdx, {
+                                  sign: Number(e.target.value) === -1 ? -1 : 1,
+                                })
+                              }
+                            >
+                              <option value={1}>+1</option>
+                              <option value={-1}>-1</option>
+                            </select>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              onClick={() => removeFactor(row.key, fIdx)}
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={!activeParsedMaps.phi || !activeParsedMaps.psi}
+                  onClick={handleManualVerify}
+                >
+                  Verify {effectiveCertScope === 'raw' ? 'Raw' : 'Standard'}{' '}
+                  Witnesses Deterministically
+                </button>
+              </div>
+            )}
+
+            {/* Verification Feedback for Active Scope */}
+            {activeVerification && (
+              <div
+                className={`alert ${
+                  activeVerification.result.valid
+                    ? 'alert-success'
+                    : activeVerification.result.status === 'timeout'
+                      ? 'alert-warning'
+                      : 'alert-error'
+                }`}
+                style={{ marginTop: '1rem', marginBottom: 0 }}
+              >
+                {activeVerification.result.valid ? (
+                  <div>
+                    <strong>
+                      {effectiveCertScope === 'raw'
+                        ? activeVerification.origin === 'induced'
+                          ? 'Non-Standard Certificate Induced & Verified!'
+                          : 'Non-Standard Certificate Verified!'
+                        : activeVerification.origin === 'induced'
+                          ? 'Standard Certificate Automatically Induced & Verified!'
+                          : 'Standard Certificate Verified!'}
+                    </strong>{' '}
+                    All {activeObligationRows.length} conjugate-product identities
+                    passed deterministic free-group verification.
+                    {activeObligationRows.length > 0 && (
+                      <details style={{ marginTop: '0.55rem' }}>
+                        <summary>
+                          Inspect {activeObligationRows.length} verified
+                          conjugate-product witnesses
+                        </summary>
+                        <div className="witness-list">
+                          {activeObligationRows.map((row) => (
+                            <div key={row.key} className="witness-row">
+                              <div className="witness-meta">{row.label}</div>
+                              <div>
+                                {wordToDisplay(row.word, wordStyle)} ={' '}
+                                {formatWitnessExpression(
+                                  row.verifiedWitness ?? [],
+                                  row.relators,
+                                  row.relSym,
+                                  wordStyle,
+                                  false
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <strong>
+                      {activeVerification.result.status === 'timeout'
+                        ? 'Could not verify automatically within budget'
+                        : 'Verification Failed'}
+                    </strong>
+                    <div>{activeVerification.result.error}</div>
+                    {activeVerification.result.failedObligation && (
+                      <div
+                        style={{ marginTop: '0.35rem', fontFamily: 'var(--mono)' }}
+                      >
+                        Expected:{' '}
+                        {wordToAscii(
+                          activeVerification.result.failedObligation.expectedWord
+                        ) || 'ε'}{' '}
+                        | Got:{' '}
+                        {wordToAscii(
+                          activeVerification.result.failedObligation.actualWord
+                        ) || 'ε'}
+                      </div>
+                    )}
+                    {activeVerification.result.status === 'timeout' &&
+                      mode === 'auto' && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ marginTop: '0.5rem' }}
+                          onClick={() => setMode('manual')}
+                        >
+                          Switch to Manual Witness Editor →
+                        </button>
+                      )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Link Standard Presentations in Atlas */}
+          {stdVerification?.result.valid && sourceStd && targetStd ? (
+            <div
+              className="card"
+              style={{
+                borderColor: 'var(--success-border)',
+                background: 'var(--success-bg)',
+              }}
+            >
+              <div className="flex-between" style={{ marginBottom: '0.65rem' }}>
+                <div>
+                  <h3 className="card-title" style={{ margin: 0, color: 'var(--success)' }}>
+                    Ready to Link Standard Presentations
+                  </h3>
+                  <div style={{ fontSize: '0.9rem', marginTop: '0.2rem' }}>
+                    <span className="math-id">{sourceStd.id}</span> ≅{' '}
+                    <span className="math-id">{targetStd.id}</span>
+                    {stdVerification.origin === 'induced' && (
+                      <span
+                        className="badge badge-true"
+                        style={{ marginLeft: '0.55rem' }}
+                      >
+                        Lifted from non-standard certificate
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ marginBottom: '0.8rem' }}>
+                <label
+                  style={{
+                    display: 'block',
+                    fontWeight: 600,
+                    marginBottom: '0.3rem',
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  Optional note (e.g. group name or proof reference)
+                </label>
+                <input
+                  className="input"
+                  style={{ fontFamily: 'var(--sans)', background: '#fff' }}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="e.g. Tietze change of basis for S₃"
+                />
+              </div>
+
+              <div className="flex-row">
+                {!savedCert ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={conflicts.length > 0}
+                    onClick={handleSave}
+                  >
+                    Link &amp; Save to Local Atlas
+                  </button>
+                ) : (
+                  <>
+                    <span className="badge badge-true">
+                      Saved locally ({savedCert.id})
+                    </span>
+                    <a
+                      href={buildIsoHref(savedCert.sourceId, savedCert.targetId)}
+                      className="btn btn-sm btn-primary"
+                    >
+                      Open Isomorphism Page →
+                    </a>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(
+                          JSON.stringify(serializeCertificate(savedCert), null, 2)
+                        );
+                        setCopiedJson(true);
+                        setTimeout(() => setCopiedJson(false), 1500);
+                      }}
+                    >
+                      {copiedJson ? 'Copied JSON!' : 'Copy Certificate JSON'}
+                    </button>
+                    <a
+                      href={buildGitHubSubmissionUrl(savedCert)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-sm"
+                    >
+                      Submit to GitHub Atlas ↗
+                    </a>
+                  </>
+                )}
+              </div>
+
+              {saveError && (
+                <div className="alert alert-error" style={{ marginTop: '0.6rem', marginBottom: 0 }}>
+                  {saveError}
+                </div>
               )}
             </div>
-          )}
-        </div>
+          ) : rawVerification?.result.valid && !bothStdReady ? (
+            <div className="alert alert-info">
+              <div className="flex-between">
+                <div>
+                  <strong>Non-standard isomorphism verified!</strong> Standardize the
+                  remaining presentation{!sourceSide.stdResult && !targetSide.stdResult ? 's' : ''}{' '}
+                  to automatically induce the standard isomorphism certificate and link
+                  them in the Atlas.
+                </div>
+                <div className="flex-row">
+                  {!sourceSide.stdResult && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleStandardizeSide('source')}
+                    >
+                      ↓ Standardize Source
+                    </button>
+                  )}
+                  {!targetSide.stdResult && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleStandardizeSide('target')}
+                    >
+                      ↓ Standardize Target
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </>
       )}
     </div>
   );

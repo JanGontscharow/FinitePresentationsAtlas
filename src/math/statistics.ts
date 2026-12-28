@@ -6,6 +6,36 @@ import {
 } from './invariants';
 import type { GraphStore } from '../storage/graphStore';
 
+export interface SampledClassSummary {
+  componentId: string;
+  standardRepresentativeId: string;
+  sampleCount: number;
+  abelianization: string;
+  finiteness: 'finite' | 'infinite' | 'unknown';
+  sampleMemberIds: string[];
+}
+
+export interface EfficiencyEvolutionPoint {
+  /** 0-based inclusive start index within the sampled array. */
+  startIndex: number;
+  /** 0-based inclusive end index within the sampled array. */
+  endIndex: number;
+  /** Number of presentations covered by this point (prefix length or slice width). */
+  count: number;
+  knownClassCount: number;
+  provablyDistinctCount: number;
+  efficiencyMin: number;
+  efficiencyMax: number;
+  gap: number;
+}
+
+export interface EfficiencyEvolutionSeries {
+  /** Cumulative bounds over prefixes [0..k] across the sampled interval. */
+  cumulative: EfficiencyEvolutionPoint[];
+  /** Local bounds over contiguous bins [lo..hi] partitioning the sampled interval. */
+  binned: EfficiencyEvolutionPoint[];
+}
+
 export interface SampleEfficiencyStats {
   /** Total number of enumerated presentations in the sample (N). */
   sampleSize: number;
@@ -48,12 +78,16 @@ export interface SampleEfficiencyStats {
   abelianizationDistribution: Array<{ label: string; count: number }>;
   /** Distribution of known isomorphism class sizes inside the sample. */
   classSizeDistribution: Array<{ classSize: number; classCount: number }>;
+  /** All known isomorphism classes appearing in the sample, sorted by sampleCount descending. */
+  classesInSample: SampledClassSummary[];
   /** Largest known equivalence classes found in the sample (size >= 2). */
   mergedClassesInSample: Array<{
     componentId: string;
     membersInSample: string[];
     abelianization: string;
   }>;
+  /** Cumulative and local/binned efficiency evolution across the interval. */
+  efficiencyEvolution: EfficiencyEvolutionSeries;
   /** Measured compute timing for feasibility analysis. */
   timing: {
     enumerationMs: number;
@@ -71,26 +105,13 @@ function invariantSetSignature(records: readonly InvariantRecord[]): string {
 }
 
 /**
- * Given a list of invariant-record sets that all share the same abelianization,
+ * Given deduplicated invariant-record sets that all share the same abelianization,
  * computes a provably valid lower bound on the number of pairwise non-isomorphic
  * groups among them by finding a greedy clique of pairwise-conflicting classes.
  */
-function maxPairwiseConflictingCount(
-  classInvariantSets: readonly (readonly InvariantRecord[])[]
+function maxPairwiseConflictingCountUnique(
+  uniqueSets: readonly (readonly InvariantRecord[])[]
 ): number {
-  if (classInvariantSets.length <= 1) return classInvariantSets.length;
-
-  // Deduplicate identical invariant signatures (identical sets can never conflict with each other)
-  const seenSig = new Set<string>();
-  const uniqueSets: (readonly InvariantRecord[])[] = [];
-  for (const invs of classInvariantSets) {
-    const sig = invariantSetSignature(invs);
-    if (!seenSig.has(sig)) {
-      seenSig.add(sig);
-      uniqueSets.push(invs);
-    }
-  }
-
   const n = uniqueSets.length;
   if (n <= 1) return n;
 
@@ -135,8 +156,9 @@ export interface SampleStatisticsOptions {
 }
 
 /**
- * Computes comprehensive enumeration efficiency bounds [η_min, η_max] and invariant
- * statistics over any sample of standard presentations (first N or range [a, b]).
+ * Computes comprehensive enumeration efficiency bounds [η_min, η_max], interval
+ * evolution series (cumulative & local bins), and invariant statistics over any
+ * sample of standard presentations (first N or range [a, b]).
  */
 export async function computeSampleStatistics(
   presentations: readonly StandardPresentation[],
@@ -168,7 +190,9 @@ export async function computeSampleStatistics(
       infiniteShareIsExact: true,
       abelianizationDistribution: [],
       classSizeDistribution: [],
+      classesInSample: [],
       mergedClassesInSample: [],
+      efficiencyEvolution: { cumulative: [], binned: [] },
       timing: {
         enumerationMs,
         analysisMs: 0,
@@ -184,9 +208,12 @@ export async function computeSampleStatistics(
 
   // Group sampled presentations by their known GraphStore componentId
   const classMembers = new Map<string, string[]>();
+  const classRepId = new Map<string, string>();
   const classInvariants = new Map<string, InvariantRecord[]>();
+  const classSignature = new Map<string, string>();
   const classAbelianization = new Map<string, string>();
   const classFreeRank = new Map<string, number>();
+  const sampleClassIds = new Array<string>(sampleSize);
 
   for (let i = 0; i < presentations.length; i++) {
     if (options?.shouldAbort?.()) {
@@ -199,13 +226,17 @@ export async function computeSampleStatistics(
 
     const comp = await store.getComponent(cp.id);
     const cid = comp.componentId;
+    sampleClassIds[i] = cid;
+
     let members = classMembers.get(cid);
     if (!members) {
       members = [];
       classMembers.set(cid, members);
+      classRepId.set(cid, comp.standardRepresentativeId);
       const invs =
         comp.invariants.length > 0 ? comp.invariants : computeDecidableInvariants(cp);
       classInvariants.set(cid, invs);
+      classSignature.set(cid, invariantSetSignature(invs));
       classAbelianization.set(cid, ab.formatted);
       classFreeRank.set(cid, ab.freeRank);
     }
@@ -224,19 +255,22 @@ export async function computeSampleStatistics(
   const knownClassCount = classMembers.size;
 
   const countProvablyDistinctClasses = (cids: readonly string[]): number => {
-    const byAb = new Map<string, InvariantRecord[][]>();
+    const byAb = new Map<string, Map<string, InvariantRecord[]>>();
     for (const cid of cids) {
       const abLabel = classAbelianization.get(cid)!;
-      let list = byAb.get(abLabel);
-      if (!list) {
-        list = [];
-        byAb.set(abLabel, list);
+      const sig = classSignature.get(cid)!;
+      let sigMap = byAb.get(abLabel);
+      if (!sigMap) {
+        sigMap = new Map();
+        byAb.set(abLabel, sigMap);
       }
-      list.push(classInvariants.get(cid)!);
+      if (!sigMap.has(sig)) {
+        sigMap.set(sig, classInvariants.get(cid)!);
+      }
     }
     let total = 0;
-    for (const invSets of byAb.values()) {
-      total += maxPairwiseConflictingCount(invSets);
+    for (const sigMap of byAb.values()) {
+      total += maxPairwiseConflictingCountUnique(Array.from(sigMap.values()));
     }
     return Math.min(total, cids.length);
   };
@@ -248,6 +282,7 @@ export async function computeSampleStatistics(
   const infiniteClassIds: string[] = [];
   const finiteClassIds: string[] = [];
   const unknownFinitenessClassIds: string[] = [];
+  const classFiniteness = new Map<string, 'finite' | 'infinite' | 'unknown'>();
 
   for (const cid of allClassIds) {
     const invs = classInvariants.get(cid) ?? [];
@@ -263,9 +298,16 @@ export async function computeSampleStatistics(
           (r.property === 'trivial' && r.status === 'ProvenTrue')
       );
 
-    if (isProvenInfinite) infiniteClassIds.push(cid);
-    else if (isProvenFinite) finiteClassIds.push(cid);
-    else unknownFinitenessClassIds.push(cid);
+    if (isProvenInfinite) {
+      infiniteClassIds.push(cid);
+      classFiniteness.set(cid, 'infinite');
+    } else if (isProvenFinite) {
+      finiteClassIds.push(cid);
+      classFiniteness.set(cid, 'finite');
+    } else {
+      unknownFinitenessClassIds.push(cid);
+      classFiniteness.set(cid, 'unknown');
+    }
   }
 
   const knownInfiniteClassCount = infiniteClassIds.length;
@@ -291,6 +333,100 @@ export async function computeSampleStatistics(
   const efficiencyMin = provablyDistinctCount / sampleSize;
   const efficiencyMax = knownClassCount / sampleSize;
 
+  // --- Efficiency evolution across the interval ---
+  // 1) Cumulative series over prefixes [0..k] (up to 40 checkpoints, incrementally cached per abelianization)
+  const cumulative: EfficiencyEvolutionPoint[] = [];
+  const targetCumPoints = Math.min(sampleSize, 40);
+  const checkpointSet = new Set<number>();
+  for (let p = 1; p <= targetCumPoints; p++) {
+    const k = Math.max(1, Math.round((p * sampleSize) / targetCumPoints));
+    checkpointSet.add(k);
+  }
+  checkpointSet.add(1);
+  checkpointSet.add(sampleSize);
+  const checkpoints = Array.from(checkpointSet).sort((a, b) => a - b);
+
+  const seenClassSet = new Set<string>();
+  const prefixByAb = new Map<string, Map<string, InvariantRecord[]>>();
+  const prefixAbCount = new Map<string, number>();
+  const dirtyAbs = new Set<string>();
+  let runningDistinctTotal = 0;
+  let cursor = 0;
+
+  for (const k of checkpoints) {
+    while (cursor < k) {
+      const cid = sampleClassIds[cursor++];
+      if (!seenClassSet.has(cid)) {
+        seenClassSet.add(cid);
+        const abLabel = classAbelianization.get(cid)!;
+        const sig = classSignature.get(cid)!;
+        let sigMap = prefixByAb.get(abLabel);
+        if (!sigMap) {
+          sigMap = new Map();
+          prefixByAb.set(abLabel, sigMap);
+        }
+        if (!sigMap.has(sig)) {
+          sigMap.set(sig, classInvariants.get(cid)!);
+          dirtyAbs.add(abLabel);
+        }
+      }
+    }
+    for (const abLabel of dirtyAbs) {
+      const prev = prefixAbCount.get(abLabel) ?? 0;
+      const next = maxPairwiseConflictingCountUnique(
+        Array.from(prefixByAb.get(abLabel)!.values())
+      );
+      runningDistinctTotal += next - prev;
+      prefixAbCount.set(abLabel, next);
+    }
+    dirtyAbs.clear();
+
+    const cKnown = seenClassSet.size;
+    const pDistinct = Math.min(runningDistinctTotal, cKnown);
+    const eMin = pDistinct / k;
+    const eMax = cKnown / k;
+    cumulative.push({
+      startIndex: 0,
+      endIndex: k - 1,
+      count: k,
+      knownClassCount: cKnown,
+      provablyDistinctCount: pDistinct,
+      efficiencyMin: eMin,
+      efficiencyMax: eMax,
+      gap: Math.max(0, eMax - eMin),
+    });
+  }
+
+  // 2) Local/binned series partitioning [0..sampleSize-1] into contiguous slices
+  const binned: EfficiencyEvolutionPoint[] = [];
+  const binCount =
+    sampleSize <= 1 ? 1 : Math.min(24, Math.max(2, Math.ceil(sampleSize / Math.max(1, Math.ceil(sampleSize / 24)))));
+  for (let b = 0; b < binCount; b++) {
+    const lo = Math.floor((b * sampleSize) / binCount);
+    const hi = Math.floor(((b + 1) * sampleSize) / binCount) - 1;
+    if (hi < lo) continue;
+    const count = hi - lo + 1;
+    const sliceClasses = new Set<string>();
+    for (let i = lo; i <= hi; i++) {
+      sliceClasses.add(sampleClassIds[i]);
+    }
+    const cids = Array.from(sliceClasses);
+    const cKnown = cids.length;
+    const pDistinct = countProvablyDistinctClasses(cids);
+    const eMin = pDistinct / count;
+    const eMax = cKnown / count;
+    binned.push({
+      startIndex: lo,
+      endIndex: hi,
+      count,
+      knownClassCount: cKnown,
+      provablyDistinctCount: pDistinct,
+      efficiencyMin: eMin,
+      efficiencyMax: eMax,
+      gap: Math.max(0, eMax - eMin),
+    });
+  }
+
   const abelianizationDistribution = Array.from(abCounts.entries())
     .map(([label, count]) => ({ label, count }))
     .sort(
@@ -299,17 +435,32 @@ export async function computeSampleStatistics(
     );
 
   const sizeHist = new Map<number, number>();
+  const classesInSample: SampledClassSummary[] = [];
   const mergedClassesInSample: SampleEfficiencyStats['mergedClassesInSample'] = [];
   for (const [cid, members] of classMembers.entries()) {
     sizeHist.set(members.length, (sizeHist.get(members.length) ?? 0) + 1);
+    const abLabel = classAbelianization.get(cid) ?? '?';
+    classesInSample.push({
+      componentId: cid,
+      standardRepresentativeId: classRepId.get(cid) ?? cid,
+      sampleCount: members.length,
+      abelianization: abLabel,
+      finiteness: classFiniteness.get(cid) ?? 'unknown',
+      sampleMemberIds: members,
+    });
     if (members.length >= 2) {
       mergedClassesInSample.push({
         componentId: cid,
         membersInSample: members,
-        abelianization: classAbelianization.get(cid) ?? '?',
+        abelianization: abLabel,
       });
     }
   }
+  classesInSample.sort(
+    (a, b) =>
+      b.sampleCount - a.sampleCount ||
+      (a.componentId < b.componentId ? -1 : a.componentId > b.componentId ? 1 : 0)
+  );
   mergedClassesInSample.sort(
     (a, b) => b.membersInSample.length - a.membersInSample.length
   );
@@ -340,7 +491,9 @@ export async function computeSampleStatistics(
     infiniteShareIsExact: Math.abs(infiniteShareMax - infiniteShareMin) < 1e-12,
     abelianizationDistribution,
     classSizeDistribution,
+    classesInSample,
     mergedClassesInSample,
+    efficiencyEvolution: { cumulative, binned },
     timing: {
       enumerationMs,
       analysisMs,

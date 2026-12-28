@@ -31,9 +31,10 @@ export function ConnectPage({ sourceId, targetId }: ConnectPageProps) {
           Verify &amp; Link Isomorphic Presentations
         </h1>
         <p className="muted" style={{ margin: 0 }}>
-          Supply two presentations and mutually inverse generator maps (Φ, Ψ).
-          Either let the Web Worker synthesize conjugate-product witnesses automatically,
-          or enter explicit conjugate factors for deterministic verification.
+          Enter source and target presentations, standardize either side on demand,
+          and define mutually inverse generator maps (Φ, Ψ). Maps and certificates
+          automatically lift across the commutative square so you can verify on either
+          the non-standard or standard presentations and link the standard entries in the Atlas.
         </p>
       </div>
 

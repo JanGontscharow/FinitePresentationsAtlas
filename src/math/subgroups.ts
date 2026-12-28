@@ -24,6 +24,12 @@ export interface LowIndexSubgroupSummary {
   formatted: string;
   /** True if at least one subgroup of this index has infinite abelianization (proves G infinite). */
   provesInfinite: boolean;
+  /** True if at least one subgroup of this index has torsion in H/[H,H] (disproves G free). */
+  hasTorsionSubgroup: boolean;
+  /** Minimum Betti number β₁(H) across subgroups of this index (null if none). */
+  minSubgroupFreeRank: number | null;
+  /** Maximum Betti number β₁(H) across subgroups of this index (null if none). */
+  maxSubgroupFreeRank: number | null;
 }
 
 export interface MetabelianQuotientResult {
@@ -191,6 +197,9 @@ export function computeIndex2SubgroupInvariants(
       conjugacyClassCount: 0,
       formatted: 'none',
       provesInfinite: false,
+      hasTorsionSubgroup: false,
+      minSubgroupFreeRank: null,
+      maxSubgroupFreeRank: null,
     };
   }
 
@@ -213,6 +222,9 @@ export function computeIndex2SubgroupInvariants(
       conjugacyClassCount: 0,
       formatted: 'none',
       provesInfinite: false,
+      hasTorsionSubgroup: false,
+      minSubgroupFreeRank: null,
+      maxSubgroupFreeRank: null,
     };
   }
   if (d2 > 5 || rank > 60) return null;
@@ -220,6 +232,9 @@ export function computeIndex2SubgroupInvariants(
   const numSubs = (1 << d2) - 1;
   const counts = new Map<string, number>();
   let provesInfinite = false;
+  let hasTorsionSubgroup = false;
+  let minSubgroupFreeRank = Infinity;
+  let maxSubgroupFreeRank = -Infinity;
 
   for (let mask = 1; mask <= numSubs; mask++) {
     const genAction: number[][] = new Array(rank);
@@ -234,6 +249,9 @@ export function computeIndex2SubgroupInvariants(
     }
     const subAb = computeSubgroupAbelianization(rank, flat.relators, 2, genAction);
     if (subAb.freeRank > 0) provesInfinite = true;
+    if (subAb.torsionFactors.length > 0) hasTorsionSubgroup = true;
+    if (subAb.freeRank < minSubgroupFreeRank) minSubgroupFreeRank = subAb.freeRank;
+    if (subAb.freeRank > maxSubgroupFreeRank) maxSubgroupFreeRank = subAb.freeRank;
     const key = `[${subAb.formatted}]`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
@@ -244,6 +262,13 @@ export function computeIndex2SubgroupInvariants(
     conjugacyClassCount: numSubs,
     formatted: formatSubgroupMultiset(counts),
     provesInfinite,
+    hasTorsionSubgroup,
+    minSubgroupFreeRank: Number.isFinite(minSubgroupFreeRank)
+      ? minSubgroupFreeRank
+      : null,
+    maxSubgroupFreeRank: Number.isFinite(maxSubgroupFreeRank)
+      ? maxSubgroupFreeRank
+      : null,
   };
 }
 
@@ -264,6 +289,9 @@ export function computeLowIndexSnSubgroupInvariants(
       conjugacyClassCount: 0,
       formatted: 'none',
       provesInfinite: false,
+      hasTorsionSubgroup: false,
+      minSubgroupFreeRank: null,
+      maxSubgroupFreeRank: null,
     };
   }
   if (index === 3 && rank > 4) return null;
@@ -273,6 +301,9 @@ export function computeLowIndexSnSubgroupInvariants(
   const counts = new Map<string, number>();
   let subgroupCount = 0;
   let provesInfinite = false;
+  let hasTorsionSubgroup = false;
+  let minSubgroupFreeRank = Infinity;
+  let maxSubgroupFreeRank = -Infinity;
 
   for (const orb of orbits) {
     subgroupCount += orb.conjugacyClassSize;
@@ -283,6 +314,9 @@ export function computeLowIndexSnSubgroupInvariants(
       orb.genAction
     );
     if (subAb.freeRank > 0) provesInfinite = true;
+    if (subAb.torsionFactors.length > 0) hasTorsionSubgroup = true;
+    if (subAb.freeRank < minSubgroupFreeRank) minSubgroupFreeRank = subAb.freeRank;
+    if (subAb.freeRank > maxSubgroupFreeRank) maxSubgroupFreeRank = subAb.freeRank;
     // Include conjugacy class size c = [G : N_G(H)] (normal iff c=1)
     const key =
       orb.conjugacyClassSize === 1
@@ -297,6 +331,13 @@ export function computeLowIndexSnSubgroupInvariants(
     conjugacyClassCount: orbits.length,
     formatted: formatSubgroupMultiset(counts),
     provesInfinite,
+    hasTorsionSubgroup,
+    minSubgroupFreeRank: Number.isFinite(minSubgroupFreeRank)
+      ? minSubgroupFreeRank
+      : null,
+    maxSubgroupFreeRank: Number.isFinite(maxSubgroupFreeRank)
+      ? maxSubgroupFreeRank
+      : null,
   };
 }
 

@@ -10,8 +10,11 @@ export type AtlasRoute =
     }
   | { page: 'stats'; maxgen?: number; partition?: number[]; totalLength?: number }
   | { page: 'group'; id: string }
+  | { page: 'class'; id: string }
   | { page: 'iso'; sourceId: string; targetId: string }
   | { page: 'connect'; sourceId?: string; targetId?: string }
+  | { page: 'property'; id: string }
+  | { page: 'algorithm'; id: string }
   | { page: 'docs' };
 
 export function parseHashRoute(hash: string): AtlasRoute {
@@ -59,12 +62,24 @@ export function parseHashRoute(hash: string): AtlasRoute {
     return { page: 'group', id: decodeURIComponent(segments.slice(1).join('/')) };
   }
 
+  if (segments[0] === 'class' && segments[1]) {
+    return { page: 'class', id: decodeURIComponent(segments.slice(1).join('/')) };
+  }
+
   if (segments[0] === 'iso' && segments[1] && segments[2]) {
     return {
       page: 'iso',
       sourceId: decodeURIComponent(segments[1]),
       targetId: decodeURIComponent(segments[2]),
     };
+  }
+
+  if (segments[0] === 'property' && segments[1]) {
+    return { page: 'property', id: decodeURIComponent(segments[1]) };
+  }
+
+  if (segments[0] === 'algorithm' && segments[1]) {
+    return { page: 'algorithm', id: decodeURIComponent(segments[1]) };
   }
 
   if (segments[0] === 'connect') {
@@ -86,8 +101,20 @@ export function buildGroupHref(standardId: string): string {
   return `#/group/${encodeURIComponent(standardId)}`;
 }
 
+export function buildClassHref(representativeId: string): string {
+  return `#/class/${encodeURIComponent(representativeId)}`;
+}
+
 export function buildIsoHref(sourceId: string, targetId: string): string {
   return `#/iso/${encodeURIComponent(sourceId)}/${encodeURIComponent(targetId)}`;
+}
+
+export function buildPropertyHref(propertyId: string): string {
+  return `#/property/${encodeURIComponent(propertyId)}`;
+}
+
+export function buildAlgorithmHref(algorithmId: string): string {
+  return `#/algorithm/${encodeURIComponent(algorithmId)}`;
 }
 
 export function buildBrowseHref(

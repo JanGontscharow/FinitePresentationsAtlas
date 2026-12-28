@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  PartitionPicker,
+  PartitionPictogram,
+} from '../components/PartitionPictogram';
 import { formatStandardPresentation } from '../math/standardId';
 import type { StandardPresentation } from '../math/contracts';
 import {
@@ -524,11 +528,17 @@ export function BrowsePartitionPage({
   };
 
   const renderSectionTitle = (sec: StreamSection) => {
-    const partText = sec.partition.length > 0 ? `(${sec.partition.join(', ')})` : '(∅)';
     return (
       <>
-        <span>
-          Rank {sec.rank} · {partText}
+        <span className="stream-divider-label">
+          <span>Rank {sec.rank}</span>
+          <span aria-hidden="true">·</span>
+          <PartitionPictogram
+            partition={sec.partition}
+            cellSize={5.5}
+            gap={1.5}
+            tooltipPrefix={`Rank ${sec.rank}`}
+          />
         </span>
         {sec.isNonTrivialEmpty && (
           <span className="stream-empty-label">empty</span>
@@ -594,24 +604,14 @@ export function BrowsePartitionPage({
             </select>
           </label>
 
-          <label className="selector-field muted">
+          <div className="selector-field muted">
             <span>Partition</span>
-            <select
-              className="select"
-              style={{ width: 155 }}
-              value={controlPartKey}
-              onChange={(e) => handlePartitionJump(e.target.value)}
-            >
-              {selectablePartitions.map((part) => {
-                const key = part.join('-');
-                return (
-                  <option key={key} value={key}>
-                    ({part.join(', ')})
-                  </option>
-                );
-              })}
-            </select>
-          </label>
+            <PartitionPicker
+              partitions={selectablePartitions}
+              selectedKey={controlPartKey}
+              onChange={handlePartitionJump}
+            />
+          </div>
 
           <label className="selector-field muted">
             <span>Filter</span>
@@ -740,12 +740,13 @@ export function BrowsePartitionPage({
               {streamProgress ? (
                 <>
                   Scanning{' '}
-                  <strong>
-                    Rank {streamProgress.rank} · (
-                    {streamProgress.partition.length > 0
-                      ? streamProgress.partition.join(', ')
-                      : '∅'}
-                    )
+                  <strong style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', verticalAlign: 'middle' }}>
+                    <span>Rank {streamProgress.rank} ·</span>
+                    <PartitionPictogram
+                      partition={streamProgress.partition}
+                      cellSize={5}
+                      gap={1.4}
+                    />
                   </strong>
                   {' — '}
                   {streamProgress.scanned.toLocaleString()} scanned

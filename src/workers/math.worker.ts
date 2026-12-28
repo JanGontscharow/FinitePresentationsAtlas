@@ -1,9 +1,13 @@
-import { autoProveIsomorphism } from '../math/autoProver';
+import {
+  autoProveIsomorphism,
+  autoProveRawIsomorphism,
+} from '../math/autoProver';
 import { buildStandardPresentation } from '../math/standardId';
 import type {
   EnumerateResult,
   GeneratorMap,
   PartitionSpec,
+  RawPresentation,
   StandardComponent,
   StandardPresentation,
   VerificationResult,
@@ -113,6 +117,15 @@ export type WorkerRequest =
       phi: GeneratorMap;
       psi: GeneratorMap;
       options?: VerifyOptions;
+    }
+  | {
+      id: number;
+      type: 'autoProveRaw';
+      source: RawPresentation;
+      target: RawPresentation;
+      phi: GeneratorMap;
+      psi: GeneratorMap;
+      options?: VerifyOptions;
     };
 
 export type WorkerResponse =
@@ -130,6 +143,7 @@ export type WorkerResponse =
   | { id: number; ok: true; type: 'locate'; index: number | null; scanned: number }
   | { id: number; ok: true; type: 'countBucket'; count: number | null }
   | { id: number; ok: true; type: 'autoProve'; result: VerificationResult }
+  | { id: number; ok: true; type: 'autoProveRaw'; result: VerificationResult }
   | { id: number; ok: false; error: string };
 
 interface CursorState {
@@ -498,6 +512,23 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
         id: req.id,
         ok: true,
         type: 'autoProve',
+        result,
+      } satisfies WorkerResponse);
+      return;
+    }
+
+    if (req.type === 'autoProveRaw') {
+      const result = autoProveRawIsomorphism(
+        req.source,
+        req.target,
+        req.phi,
+        req.psi,
+        req.options
+      );
+      self.postMessage({
+        id: req.id,
+        ok: true,
+        type: 'autoProveRaw',
         result,
       } satisfies WorkerResponse);
       return;

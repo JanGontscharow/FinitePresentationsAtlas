@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ClassBubbleChart } from '../components/ClassBubbleChart';
+import { EfficiencyEvolutionChart } from '../components/EfficiencyEvolutionChart';
+import { PartitionPicker } from '../components/PartitionPictogram';
 import { formatStandardPresentation } from '../math/standardId';
 import type { StandardPresentation } from '../math/contracts';
 import {
@@ -9,7 +12,12 @@ import {
   computeSampleStatistics,
   type SampleEfficiencyStats,
 } from '../math/statistics';
-import { buildBrowseHref, buildGroupHref } from '../state/router';
+import {
+  buildBrowseHref,
+  buildClassHref,
+  buildGroupHref,
+  buildPropertyHref,
+} from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 import {
   cancelActiveMathWorker,
@@ -362,24 +370,14 @@ export function StatisticsPage({
               )}
 
               {scopeMode === 'partition' && (
-                <label className="selector-field muted">
+                <div className="selector-field muted">
                   <span>Partition</span>
-                  <select
-                    className="select"
-                    style={{ width: 155 }}
-                    value={activePart?.join('-') ?? ''}
-                    onChange={(e) => setPartKey(e.target.value)}
-                  >
-                    {selectablePartitions.map((part) => {
-                      const key = part.join('-');
-                      return (
-                        <option key={key} value={key}>
-                          ({part.join(', ')})
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
+                  <PartitionPicker
+                    partitions={selectablePartitions}
+                    selectedKey={activePart?.join('-') ?? ''}
+                    onChange={setPartKey}
+                  />
+                </div>
               )}
             </>
           )}
@@ -481,7 +479,9 @@ export function StatisticsPage({
             <div className="efficiency-bar-block">
               <div className="flex-between" style={{ marginBottom: '0.4rem' }}>
                 <h2 className="card-title" style={{ margin: 0 }}>
-                  Infinite Groups (up to ≅)
+                  <a href={buildPropertyHref('finite')} className="knowledge-link">
+                    Infinite Groups (up to ≅)
+                  </a>
                 </h2>
                 <span
                   className={`badge ${stats.infiniteShareIsExact ? 'badge-true' : 'badge-info'}`}
@@ -553,7 +553,11 @@ export function StatisticsPage({
                 </div>
               </div>
               <div className="stat-box">
-                <div className="stat-label">Perfect</div>
+                <div className="stat-label">
+                  <a href={buildPropertyHref('perfect')} className="knowledge-link">
+                    Perfect
+                  </a>
+                </div>
                 <div className="stat-value">{stats.perfectCount}</div>
               </div>
               <div className="stat-box">
@@ -565,10 +569,43 @@ export function StatisticsPage({
             </div>
           </section>
 
+          <section className="card">
+            <div className="flex-between" style={{ marginBottom: '0.5rem' }}>
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Efficiency Evolution Across Interval
+              </h2>
+              <span className="muted" style={{ fontSize: '0.82rem' }}>
+                Spot where the gap η_max − η_min is widest
+              </span>
+            </div>
+            <EfficiencyEvolutionChart
+              evolution={stats.efficiencyEvolution}
+              startOffset={appliedStartOffset}
+            />
+          </section>
+
+          <section className="card">
+            <div className="flex-between" style={{ marginBottom: '0.5rem' }}>
+              <h2 className="card-title" style={{ margin: 0 }}>
+                Isomorphism Classes Bubble View ({stats.knownClassCount.toLocaleString()} classes)
+              </h2>
+              <span className="muted" style={{ fontSize: '0.82rem' }}>
+                {stats.mergedClassesInSample.length} multi-presentation{' '}
+                {stats.mergedClassesInSample.length === 1 ? 'class' : 'classes'} in sample
+              </span>
+            </div>
+            <ClassBubbleChart
+              classes={stats.classesInSample}
+              wordStyle={wordStyle}
+            />
+          </section>
+
           <div className="grid-2">
             <section className="card">
               <h2 className="card-title">
-                Abelianizations ({stats.abelianizationDistribution.length} distinct)
+                <a href={buildPropertyHref('abelianization')} className="knowledge-link">
+                  Abelianizations ({stats.abelianizationDistribution.length} distinct)
+                </a>
               </h2>
               <table className="table">
                 <thead>
@@ -610,7 +647,12 @@ export function StatisticsPage({
                     }}
                   >
                     <div className="flex-between">
-                      <strong>{cls.membersInSample.length} merged</strong>
+                      <a
+                        href={buildClassHref(cls.componentId)}
+                        style={{ fontWeight: 700 }}
+                      >
+                        {cls.membersInSample.length} merged · Class {cls.componentId} →
+                      </a>
                       <span className="badge">{cls.abelianization}</span>
                     </div>
                     <div className="chips">

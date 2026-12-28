@@ -72,6 +72,12 @@ export interface StandardizationResult {
    */
   fromStandard: GeneratorMap;
   eliminatedAbbreviations: EliminatedAbbreviation[];
+  /**
+   * Optional deterministic conjugate-product witness bundle proving
+   * (toStandard, fromStandard) is an isomorphism between the raw input
+   * presentation and the flattened standard presentation.
+   */
+  witnesses?: IsomorphismWitnessBundle;
 }
 
 export interface ConjugateFactor {

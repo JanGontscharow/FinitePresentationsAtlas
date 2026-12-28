@@ -4,6 +4,7 @@ import type {
   ConjugateProductWitness,
   GeneratorMap,
   IsomorphismWitnessBundle,
+  RawPresentation,
   SignedWord,
   StandardPresentation,
   VerificationResult,
@@ -16,9 +17,9 @@ import {
   wordsEqual,
 } from './freeGroup';
 import {
-  buildIsomorphismObligations,
-  validateGeneratorMap,
-  verifyIsomorphismCertificate,
+  buildRawIsomorphismObligations,
+  validateRawGeneratorMap,
+  verifyRawIsomorphismCertificate,
 } from './verifyCertificate';
 
 // ============================================================================
@@ -147,9 +148,9 @@ interface ProofRule {
 class ProofRewritingSystem {
   rules: ProofRule[] = [];
 
-  constructor(rank: number, relators: readonly SignedWord[]) {
+  constructor(generators: readonly number[], relators: readonly SignedWord[]) {
     // Free-group cancellation rules (zero relator witness needed)
-    for (let g = 1; g <= rank; g++) {
+    for (const g of generators) {
       this.pushRule([g, -g], [], EMPTY_PROOF);
       this.pushRule([-g, g], [], EMPTY_PROOF);
     }
@@ -308,13 +309,12 @@ interface WordTrivialityOutcome {
 }
 
 /**
- * Runs proof-carrying Knuth-Bendix completion on a batch of words in `presentation`
- * (sharing the growing rewriting system across all words for speed, just like Julia's
- * `check_all_trivial`).
+ * Runs proof-carrying Knuth-Bendix completion on a batch of words in a presentation
+ * over arbitrary positive generator indices `generators`.
  */
-export function proveWordsTrivial(
+export function proveWordsTrivialForGenerators(
   words: readonly SignedWord[],
-  rank: number,
+  generators: readonly number[],
   relators: readonly SignedWord[],
   options: VerifyOptions = {}
 ): {
@@ -327,7 +327,7 @@ export function proveWordsTrivial(
   const maxRules = options.maxRules ?? 1500;
   const deadline = Date.now() + timeoutMs;
 
-  const rws = new ProofRewritingSystem(rank, relators);
+  const rws = new ProofRewritingSystem(generators, relators);
   const queue: Array<[number, number]> = [];
   for (let j = 0; j < rws.rules.length; j++) {
     for (let i = 0; i <= j; i++) {
@@ -416,30 +416,56 @@ export function proveWordsTrivial(
 }
 
 /**
- * Semi-decidable auto-prover: given standard presentations (source, target) and
- * candidate maps (phi, psi), attempts to synthesize a complete IsomorphismWitnessBundle
- * using proof-carrying Knuth-Bendix completion, then runs the independent deterministic
- * verifier (`verifyIsomorphismCertificate`) as a final soundness gate.
+ * Convenience wrapper for standard presentations over generators 1..rank.
  */
-export function autoProveIsomorphism(
-  source: StandardPresentation,
-  target: StandardPresentation,
+export function proveWordsTrivial(
+  words: readonly SignedWord[],
+  rank: number,
+  relators: readonly SignedWord[],
+  options: VerifyOptions = {}
+): {
+  status: 'verified' | 'invalid' | 'timeout';
+  witnesses?: ConjugateProductWitness[];
+  failedIndex?: number;
+  error?: string;
+} {
+  const gens = Array.from({ length: rank }, (_, i) => i + 1);
+  return proveWordsTrivialForGenerators(words, gens, relators, options);
+}
+
+/**
+ * Semi-decidable auto-prover for arbitrary raw presentations (source, target) and
+ * candidate maps (phi, psi). Synthesizes a complete IsomorphismWitnessBundle using
+ * proof-carrying Knuth-Bendix completion, then runs the independent deterministic
+ * verifier (`verifyRawIsomorphismCertificate`) as a mandatory soundness gate.
+ */
+export function autoProveRawIsomorphism(
+  source: RawPresentation,
+  target: RawPresentation,
   phi: GeneratorMap,
   psi: GeneratorMap,
   options: VerifyOptions = {}
 ): VerificationResult {
-  const phiErr = validateGeneratorMap(phi, source.rank, target.rank, 'phi');
+  const phiErr = validateRawGeneratorMap(
+    phi,
+    source.generators,
+    target.generators,
+    'phi'
+  );
   if (phiErr) {
     return { valid: false, status: 'invalid', error: phiErr };
   }
-  const psiErr = validateGeneratorMap(psi, target.rank, source.rank, 'psi');
+  const psiErr = validateRawGeneratorMap(
+    psi,
+    target.generators,
+    source.generators,
+    'psi'
+  );
   if (psiErr) {
     return { valid: false, status: 'invalid', error: psiErr };
   }
 
-  const obligations = buildIsomorphismObligations(source, target, phi, psi);
-  const flatSource = flattenStandardPresentation(source);
-  const flatTarget = flattenStandardPresentation(target);
+  const obligations = buildRawIsomorphismObligations(source, target, phi, psi);
 
   // Split timeout budget cleanly across the two target groups (Q and P)
   const totalTimeout = options.timeoutMs ?? 4000;
@@ -451,10 +477,10 @@ export function autoProveIsomorphism(
     ...obligations.phiRelators.map((o) => o.word),
     ...obligations.phiPsiIds.map((o) => o.word),
   ];
-  const targetRes = proveWordsTrivial(
+  const targetRes = proveWordsTrivialForGenerators(
     targetWords,
-    target.rank,
-    flatTarget.relators,
+    target.generators,
+    target.relators,
     { timeoutMs: Math.max(200, Math.floor(totalTimeout * 0.5)), maxRules }
   );
   if (targetRes.status !== 'verified') {
@@ -481,10 +507,10 @@ export function autoProveIsomorphism(
     ...obligations.psiRelators.map((o) => o.word),
     ...obligations.psiPhiIds.map((o) => o.word),
   ];
-  const sourceRes = proveWordsTrivial(
+  const sourceRes = proveWordsTrivialForGenerators(
     sourceWords,
-    source.rank,
-    flatSource.relators,
+    source.generators,
+    source.relators,
     { timeoutMs: remainingMs, maxRules }
   );
   if (sourceRes.status !== 'verified') {
@@ -515,5 +541,27 @@ export function autoProveIsomorphism(
   };
 
   // Mandatory soundness gate: every auto-synthesized witness must pass the deterministic verifier
-  return verifyIsomorphismCertificate(source, target, phi, psi, bundle);
+  return verifyRawIsomorphismCertificate(source, target, phi, psi, bundle);
+}
+
+/**
+ * Semi-decidable auto-prover: given standard presentations (source, target) and
+ * candidate maps (phi, psi), attempts to synthesize a complete IsomorphismWitnessBundle
+ * using proof-carrying Knuth-Bendix completion, then runs the independent deterministic
+ * verifier (`verifyIsomorphismCertificate`) as a final soundness gate.
+ */
+export function autoProveIsomorphism(
+  source: StandardPresentation,
+  target: StandardPresentation,
+  phi: GeneratorMap,
+  psi: GeneratorMap,
+  options: VerifyOptions = {}
+): VerificationResult {
+  return autoProveRawIsomorphism(
+    flattenStandardPresentation(source),
+    flattenStandardPresentation(target),
+    phi,
+    psi,
+    options
+  );
 }

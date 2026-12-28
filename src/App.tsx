@@ -1,11 +1,14 @@
 import { Layout } from './components/Layout';
 import { setMathEngine } from './math/engine';
+import { AlgorithmPage } from './pages/AlgorithmPage';
 import { BrowsePartitionPage } from './pages/BrowsePartitionPage';
 import { ConnectPage } from './pages/ConnectPage';
 import { DocsPage } from './pages/DocsPage';
 import { GroupEntryPage } from './pages/GroupEntryPage';
 import { HomePage } from './pages/HomePage';
+import { IsomorphismClassPage } from './pages/IsomorphismClassPage';
 import { IsomorphismEntryPage } from './pages/IsomorphismEntryPage';
+import { PropertyPage } from './pages/PropertyPage';
 import { StatisticsPage } from './pages/StatisticsPage';
 import { useHashRoute } from './state/router';
 import { WorkbenchProvider } from './state/workbenchContext';
@@ -43,6 +46,9 @@ function AtlasRouterView() {
     case 'group':
       content = <GroupEntryPage id={route.id} />;
       break;
+    case 'class':
+      content = <IsomorphismClassPage id={route.id} />;
+      break;
     case 'iso':
       content = (
         <IsomorphismEntryPage
@@ -55,6 +61,12 @@ function AtlasRouterView() {
       content = (
         <ConnectPage sourceId={route.sourceId} targetId={route.targetId} />
       );
+      break;
+    case 'property':
+      content = <PropertyPage id={route.id} />;
+      break;
+    case 'algorithm':
+      content = <AlgorithmPage id={route.id} />;
       break;
     case 'docs':
       content = <DocsPage />;

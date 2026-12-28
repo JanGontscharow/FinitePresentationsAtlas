@@ -9,10 +9,16 @@ import type {
   IsomorphismCertificate,
   StandardPresentation,
 } from '../math/contracts';
+import {
+  formatProofMethodLabel,
+  getAlgorithmDoc,
+} from '../data/knowledgeCatalog';
 import { formatCertificateProofGroups } from '../math/formatWitness';
 import type { ComponentView } from '../storage/graphStore';
 import { serializeCertificate } from '../storage/staticJsonStore';
 import {
+  buildAlgorithmHref,
+  buildClassHref,
   buildConnectHref,
   buildGroupHref,
   buildIsoHref,
@@ -251,6 +257,14 @@ export function IsomorphismEntryPage({
           </div>
 
           <div className="flex-row">
+            {hasAnyIsomorphism && sourceComponent && (
+              <a
+                href={buildClassHref(sourceComponent.standardRepresentativeId)}
+                className="btn btn-sm"
+              >
+                Isomorphism Class ({sourceComponent.memberIds.length}) →
+              </a>
+            )}
             {source.id !== target.id && (
               <a
                 href={buildIsoHref(target.id, source.id)}
@@ -324,7 +338,21 @@ export function IsomorphismEntryPage({
                 <div className="flex-between">
                   <div className="flex-row">
                     <strong>{edge.note ?? edge.id}</strong>
-                    <span className="badge badge-true">{edge.verifiedBy}</span>
+                    {(() => {
+                      const algoDoc = getAlgorithmDoc(edge.verifiedBy);
+                      return algoDoc ? (
+                        <a
+                          href={buildAlgorithmHref(algoDoc.id)}
+                          className="badge badge-true"
+                          style={{ textDecoration: 'none' }}
+                          title={`Algorithm: ${algoDoc.name} (${edge.verifiedBy})`}
+                        >
+                          {formatProofMethodLabel(edge.verifiedBy)}
+                        </a>
+                      ) : (
+                        <span className="badge badge-true">{edge.verifiedBy}</span>
+                      );
+                    })()}
                     {isLocal && <span className="badge badge-info">Local Draft</span>}
                   </div>
                   {isLocal && (

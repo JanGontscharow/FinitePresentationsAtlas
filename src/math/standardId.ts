@@ -135,13 +135,20 @@ export function flattenStandardPresentation(
   return { generators, relators };
 }
 
+export function formatRawPresentation(
+  raw: RawPresentation,
+  wordStyle: 'case' | 'inverse' = 'case'
+): string {
+  if (raw.generators.length === 0 && raw.relators.length === 0) return '⟨ | ⟩';
+  const gens = raw.generators.map((g) => letterToString(g, true)).join(', ');
+  const rels = raw.relators.map((r) => wordToDisplay(r, wordStyle)).join(', ');
+  return `⟨${gens} | ${rels}⟩`;
+}
+
 export function formatStandardPresentation(
   sp: StandardPresentation,
   wordStyle: 'case' | 'inverse' = 'case'
 ): string {
   if (sp.isTrivial) return '⟨ | ⟩';
-  const flat = flattenStandardPresentation(sp);
-  const gens = flat.generators.map((g) => letterToString(g, true)).join(', ');
-  const rels = flat.relators.map((r) => wordToDisplay(r, wordStyle)).join(', ');
-  return `⟨${gens} | ${rels}⟩`;
+  return formatRawPresentation(flattenStandardPresentation(sp), wordStyle);
 }

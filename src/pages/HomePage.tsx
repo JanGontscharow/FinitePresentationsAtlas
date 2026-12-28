@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { PartitionPicker } from '../components/PartitionPictogram';
 import { PresentationDisplay } from '../components/PresentationDisplay';
 import { PresentationInput } from '../components/PresentationInput';
 import { decodeStandardId, formatStandardPresentation } from '../math/standardId';
@@ -165,24 +166,14 @@ export function HomePage() {
               </select>
             </label>
 
-            <label className="selector-field muted" style={{ flex: 1, minWidth: 130 }}>
+            <div className="selector-field muted" style={{ flex: 1, minWidth: 130 }}>
               <span>Partition</span>
-              <select
-                className="select"
-                style={{ width: 'auto', minWidth: 120 }}
-                value={activePart?.join('-') ?? ''}
-                onChange={(e) => setSelectedPartKey(e.target.value)}
-              >
-                {selectablePartitions.map((part) => {
-                  const key = part.join('-');
-                  return (
-                    <option key={key} value={key}>
-                      ({part.join(', ')})
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
+              <PartitionPicker
+                partitions={selectablePartitions}
+                selectedKey={activePart?.join('-') ?? ''}
+                onChange={setSelectedPartKey}
+              />
+            </div>
           </div>
 
           <div className="flex-row">

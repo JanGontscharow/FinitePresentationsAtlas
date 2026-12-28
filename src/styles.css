@@ -756,5 +756,502 @@ pre.code-block {
   font-size: 0.88rem;
 }
 
+/* Commutative square layout on Verify & Link */
+.square-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 1.25rem;
+  margin-bottom: 1.25rem;
+}
+
+.square-column {
+  display: flex;
+  flex-direction: column;
+}
+
+.square-node {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.1rem 1.2rem;
+}
+
+.square-node-std {
+  border-color: #c5d7fb;
+  background: #fbfdff;
+}
+
+.square-vertical-connector {
+  display: flex;
+  align-items: stretch;
+  gap: 0.75rem;
+  padding: 0.45rem 0.75rem 0.45rem 1.15rem;
+}
+
+.square-vertical-line {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1;
+  min-width: 18px;
+}
+
+.square-vertical-shaft {
+  width: 2px;
+  flex: 1;
+  min-height: 16px;
+  background: #9bb8f5;
+}
+
+.square-vertical-meta {
+  flex: 1;
+  font-size: 0.82rem;
+  background: var(--surface-subtle);
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  padding: 0.45rem 0.65rem;
+}
+
+.square-map-section {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  background: var(--surface);
+}
+
+.square-map-section-std {
+  border-color: #c5d7fb;
+  background: #fbfdff;
+}
+
+.square-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  margin-bottom: 1.1rem;
+  font-size: 0.86rem;
+}
+
+.scope-pills {
+  display: inline-flex;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.scope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.86rem;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.scope-pill:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.scope-pill.active {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--border-strong);
+  box-shadow: 0 1px 2px rgba(24, 32, 44, 0.06);
+}
+
+.scope-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 
 
+
+
+/* Partition Pictogram & Visual Partition Picker */
+.partition-pictogram {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  color: var(--accent);
+  line-height: 1;
+}
+
+.partition-pictogram svg {
+  display: block;
+}
+
+.partition-cell {
+  fill: currentColor;
+  opacity: 0.85;
+}
+
+.partition-pictogram:hover .partition-cell {
+  opacity: 1;
+}
+
+.partition-hover-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--text);
+  color: #ffffff;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  z-index: 40;
+  box-shadow: 0 3px 10px rgba(24, 32, 44, 0.22);
+}
+
+.partition-pictogram:hover .partition-hover-tip {
+  opacity: 1;
+}
+
+.partition-picker {
+  position: relative;
+  display: inline-block;
+}
+
+.partition-picker-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 96px;
+  min-height: 36px;
+  padding: 0.35rem 0.65rem;
+  cursor: pointer;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.partition-picker-caret {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  margin-left: auto;
+}
+
+.partition-picker-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: 170px;
+  max-width: 310px;
+  max-height: 280px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  box-shadow: 0 10px 28px rgba(24, 32, 44, 0.14);
+  padding: 0.4rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  z-index: 50;
+}
+
+.partition-picker-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.partition-picker-option:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.partition-picker-option.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.stream-divider-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+/* Clickable Properties & Algorithms */
+.knowledge-link {
+  color: var(--text);
+  text-decoration: none;
+  border-bottom: 1px dashed var(--border-strong);
+}
+
+.knowledge-link:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  text-decoration: none;
+}
+
+.algo-inline-link {
+  color: var(--text-muted);
+  border-bottom: 1px dotted var(--border-strong);
+  text-decoration: none;
+}
+
+.algo-inline-link:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  text-decoration: none;
+}
+
+.knowledge-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.chip-active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Isomorphism Class Preview & Class Page */
+.class-preview-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.class-preview-empty {
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  padding: 0.9rem;
+  background: var(--surface-subtle);
+}
+
+.class-preview-more {
+  display: block;
+  text-align: center;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.85rem;
+  margin-top: 0.5rem;
+}
+
+.class-preview-more:hover {
+  text-decoration: none;
+  background: #dce7fc;
+}
+
+.class-graph-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.class-graph-svg {
+  width: 100%;
+  max-height: 360px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.class-graph-node,
+.class-graph-edge {
+  cursor: pointer;
+}
+
+.class-graph-caption {
+  font-size: 0.84rem;
+  min-height: 1.4rem;
+}
+
+.member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.member-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.6rem 0.75rem;
+}
+
+.member-row-main {
+  min-width: 0;
+}
+
+/* Statistics Visualizations: Bubble Packing & Efficiency Evolution */
+.bubble-chart-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.bubble-legend,
+.evolution-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.bubble-legend-item,
+.evolution-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.bubble-swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+}
+
+.bubble-chart-svg {
+  width: 100%;
+  max-height: 380px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.bubble-node {
+  cursor: pointer;
+}
+
+.bubble-node circle {
+  transition: r 0.12s ease, stroke-width 0.12s ease;
+}
+
+.bubble-status-bar {
+  font-size: 0.84rem;
+  min-height: 1.4rem;
+}
+
+.bubble-group-drawer {
+  border: 1px solid var(--warning-border);
+  background: var(--warning-bg);
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+}
+
+.evolution-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.evolution-line-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.evolution-band-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 10px;
+  border-radius: 2px;
+  background: rgba(245, 158, 11, 0.32);
+  border: 1px solid rgba(217, 119, 6, 0.5);
+}
+
+.segmented-toggle {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  gap: 2px;
+}
+
+.segmented-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.32rem 0.65rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.segmented-btn.active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(24, 32, 44, 0.08);
+}
+
+.evolution-chart-svg {
+  width: 100%;
+  max-height: 250px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.evolution-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  font-size: 0.84rem;
+}

@@ -113,6 +113,12 @@ export const TARGET_INVARIANT_CATALOG: readonly InvariantCatalogEntry[] = [
     hint: 'Prove via Todd–Coxeter coset enumeration, or disprove via infinite abelianization / quotient.',
   },
   {
+    property: 'free',
+    label: 'Free (and rank r)',
+    decidability: 'Semi-decidable',
+    hint: 'Prove G ≅ F_r (showing rank r) via isomorphism certificate or Whitehead primitivity; disprove via torsion, Nielsen–Schreier subgroup ranks, or γ₂/γ₃.',
+  },
+  {
     property: 'abelian',
     label: 'Abelian',
     decidability: 'Semi-decidable',
@@ -226,6 +232,7 @@ export function computeAbelianization(
  */
 const CANONICAL_VALUE_INVARIANTS: ReadonlySet<string> = new Set([
   'abelianization',
+  'free',
   'lcs_2',
   'p_central_series',
   'alexander_polynomial',
@@ -316,6 +323,16 @@ export function computeDecidableInvariants(
     });
   }
 
+  // Torsion in G/[G,G] immediately disproves freeness (since F_r^ab = Z^r is torsion-free).
+  if (ab.torsionFactors.length > 0) {
+    setRec({
+      property: 'free',
+      status: 'ProvenFalse',
+      value: `Non-trivial torsion in G/[G,G] (${ab.formatted})`,
+      proofMethod: 'smith_normal_form',
+    });
+  }
+
   // If abelianization is infinite (freeRank > 0), the group is provably infinite!
   if (ab.freeRank > 0) {
     setRec({
@@ -332,6 +349,9 @@ export function computeDecidableInvariants(
     });
   }
 
+  const formatFreeRank = (r: number): string =>
+    r === 0 ? 'Rank 0 (F₀ = {1})' : r === 1 ? 'Rank 1 (F₁ ≅ ℤ)' : `Rank ${r} (F_${r})`;
+
   if (cp.isTrivial) {
     setRec({
       property: 'trivial',
@@ -343,6 +363,12 @@ export function computeDecidableInvariants(
       property: 'finite',
       status: 'ProvenTrue',
       value: '1',
+      proofMethod: 'empty_presentation',
+    });
+    setRec({
+      property: 'free',
+      status: 'ProvenTrue',
+      value: formatFreeRank(0),
       proofMethod: 'empty_presentation',
     });
     setRec({
@@ -375,7 +401,19 @@ export function computeDecidableInvariants(
       value: 'Exponent 1',
       proofMethod: 'empty_presentation',
     });
-  } else if (cp.rank === 1) {
+  } else {
+    // Relator-free presentation (all free-product factors have 0 relators) => free group F_r!
+    if (cp.components.every((c) => c.relators.length === 0)) {
+      setRec({
+        property: 'free',
+        status: 'ProvenTrue',
+        value: formatFreeRank(cp.rank),
+        proofMethod: 'relator_free_presentation',
+      });
+    }
+  }
+
+  if (!cp.isTrivial && cp.rank === 1) {
     // Rank-1 groups are cyclic (completely classified, both finite and infinite ℤ!)
     setRec({
       property: 'abelian',
@@ -415,6 +453,12 @@ export function computeDecidableInvariants(
           property: 'trivial',
           status: 'ProvenTrue',
           value: '|G| = 1 (gcd of exponents = 1)',
+          proofMethod: 'rank_1_classification',
+        });
+        setRec({
+          property: 'free',
+          status: 'ProvenTrue',
+          value: formatFreeRank(0),
           proofMethod: 'rank_1_classification',
         });
         setRec({
@@ -458,6 +502,18 @@ export function computeDecidableInvariants(
         proofMethod: 'nilpotent_quotient_c2',
       });
     }
+    // Witt's formula: for F_r (where r = β₁), γ₂(F_r)/γ₃(F_r) ≅ ℤ^(r(r-1)/2) (torsion-free)
+    if (ab.torsionFactors.length === 0) {
+      const expectedLcs2Rank = (ab.freeRank * (ab.freeRank - 1)) / 2;
+      if (lcs2.torsionFactors.length > 0 || lcs2.freeRank !== expectedLcs2Rank) {
+        setRec({
+          property: 'free',
+          status: 'ProvenFalse',
+          value: `γ₂(G)/γ₃(G) = ${lcs2.formatted} ≠ ℤ^${expectedLcs2Rank} expected for F_${ab.freeRank}`,
+          proofMethod: 'nilpotent_quotient_c2',
+        });
+      }
+    }
   }
 
   const pSeries = computeExponentPCentralSeries(cp);
@@ -478,6 +534,12 @@ export function computeDecidableInvariants(
     if (flat2.relators.length === 1) {
       if (isPrimitiveInF2(flat2.relators[0])) {
         setRec({
+          property: 'free',
+          status: 'ProvenTrue',
+          value: formatFreeRank(1),
+          proofMethod: 'whitehead_primitivity_f2',
+        });
+        setRec({
           property: 'abelian',
           status: 'ProvenTrue',
           value: 'Cyclic ℤ (primitive relator in F₂)',
@@ -496,6 +558,12 @@ export function computeDecidableInvariants(
           proofMethod: 'whitehead_primitivity_f2',
         });
       } else {
+        setRec({
+          property: 'free',
+          status: 'ProvenFalse',
+          value: 'Non-primitive relator in F₂ with G^ab ≅ ℤ (cannot be F₁ = ℤ)',
+          proofMethod: 'whitehead_primitivity_f2',
+        });
         setRec({
           property: 'abelian',
           status: 'ProvenFalse',
@@ -516,10 +584,51 @@ export function computeDecidableInvariants(
         value: alex.formatted,
         proofMethod: 'fox_calculus',
       });
+      if (ab.torsionFactors.length === 0 && alex.formatted !== '1') {
+        setRec({
+          property: 'free',
+          status: 'ProvenFalse',
+          value: `Non-trivial Alexander polynomial Δ(t) = ${alex.formatted} (Δ(t) = 1 for F₁ = ℤ)`,
+          proofMethod: 'fox_calculus',
+        });
+      }
     }
   }
 
   // 2) Low-index subgroup abelianizations (index 2, 3, 4) via Reidemeister-Schreier
+  const checkNielsenSchreierObstruction = (
+    index: 2 | 3 | 4,
+    sub: {
+      subgroupCount: number;
+      hasTorsionSubgroup: boolean;
+      minSubgroupFreeRank: number | null;
+      maxSubgroupFreeRank: number | null;
+    }
+  ): void => {
+    if (sub.subgroupCount === 0 || ab.torsionFactors.length > 0) return;
+    const expectedSubRank = 1 + index * (ab.freeRank - 1);
+    if (sub.hasTorsionSubgroup) {
+      setRec({
+        property: 'free',
+        status: 'ProvenFalse',
+        value: `Index-${index} subgroup has torsion in H/[H,H] (violates Nielsen–Schreier)`,
+        proofMethod: 'reidemeister_schreier',
+      });
+    } else if (
+      sub.minSubgroupFreeRank !== null &&
+      sub.maxSubgroupFreeRank !== null &&
+      (sub.minSubgroupFreeRank !== expectedSubRank ||
+        sub.maxSubgroupFreeRank !== expectedSubRank)
+    ) {
+      setRec({
+        property: 'free',
+        status: 'ProvenFalse',
+        value: `Index-${index} subgroup rank violates Nielsen–Schreier (expected β₁ = ${expectedSubRank} for F_${ab.freeRank})`,
+        proofMethod: 'reidemeister_schreier',
+      });
+    }
+  };
+
   const idx2 = computeIndex2SubgroupInvariants(cp);
   if (idx2) {
     setRec({
@@ -528,6 +637,7 @@ export function computeDecidableInvariants(
       value: idx2.formatted,
       proofMethod: 'reidemeister_schreier',
     });
+    checkNielsenSchreierObstruction(2, idx2);
     if (idx2.subgroupCount > 0) {
       setRec({
         property: 'trivial',
@@ -567,6 +677,7 @@ export function computeDecidableInvariants(
       value: sub.formatted,
       proofMethod: 'reidemeister_schreier',
     });
+    checkNielsenSchreierObstruction(idx, sub);
     if (sub.subgroupCount > 0) {
       setRec({
         property: 'trivial',
@@ -681,6 +792,42 @@ export function computeDecidableInvariants(
       status: 'ProvenTrue',
       value: homParts.join(', '),
       proofMethod: 'aut_orbit_hom_search',
+    });
+  }
+
+  // Cross-property free-group obstructions:
+  // (a) Non-trivial perfect group cannot be free (F_r^ab = Z^r is trivial only for r=0 => trivial group).
+  if (ab.isTrivial && byProp.get('trivial')?.status === 'ProvenFalse') {
+    setRec({
+      property: 'free',
+      status: 'ProvenFalse',
+      value: 'Non-trivial perfect group (only free group with G/[G,G] = 0 is F₀ = {1})',
+      proofMethod: 'free_group_obstruction',
+    });
+  }
+  // (b) Non-abelian group with β₁ ≤ 1 (and no torsion) cannot be free (F₀ and F₁ = ℤ are abelian).
+  if (
+    ab.torsionFactors.length === 0 &&
+    ab.freeRank <= 1 &&
+    byProp.get('abelian')?.status === 'ProvenFalse'
+  ) {
+    setRec({
+      property: 'free',
+      status: 'ProvenFalse',
+      value: `Non-abelian group with G/[G,G] = ${ab.formatted} (F₀ and F₁ are abelian)`,
+      proofMethod: 'free_group_obstruction',
+    });
+  }
+  // (c) Non-trivial finite group cannot be free (every free group of rank ≥ 1 is infinite).
+  if (
+    byProp.get('finite')?.status === 'ProvenTrue' &&
+    byProp.get('trivial')?.status === 'ProvenFalse'
+  ) {
+    setRec({
+      property: 'free',
+      status: 'ProvenFalse',
+      value: 'Non-trivial finite group (free groups of rank ≥ 1 are infinite)',
+      proofMethod: 'free_group_obstruction',
     });
   }
 

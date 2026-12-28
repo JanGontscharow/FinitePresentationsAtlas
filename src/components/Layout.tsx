@@ -51,7 +51,13 @@ export function Layout({ route, children }: LayoutProps) {
             </a>
             <a
               href="#/docs"
-              className={`nav-link ${route.page === 'docs' ? 'active' : ''}`}
+              className={`nav-link ${
+                route.page === 'docs' ||
+                route.page === 'property' ||
+                route.page === 'algorithm'
+                  ? 'active'
+                  : ''
+              }`}
             >
               Docs
             </a>

@@ -1,4 +1,7 @@
-import { autoProveIsomorphism } from '../math/autoProver';
+import {
+  autoProveIsomorphism,
+  autoProveRawIsomorphism,
+} from '../math/autoProver';
 import {
   buildStandardPresentation,
   decodeStandardId,
@@ -34,7 +37,10 @@ import {
   computeDecidableInvariants,
 } from '../math/invariants';
 import { standardizePresentation } from '../math/standardize';
-import { verifyIsomorphismCertificate } from '../math/verifyCertificate';
+import {
+  verifyIsomorphismCertificate,
+  verifyRawIsomorphismCertificate,
+} from '../math/verifyCertificate';
 import type {
   BrowseFilterSpec,
   FilteredChunkResult,
@@ -561,6 +567,38 @@ export async function locateInPartition(
     // ignore
   }
   return { index: null, source: 'worker' };
+}
+
+export async function verifyRawIsomorphismWithWorker(
+  source: RawPresentation,
+  target: RawPresentation,
+  phi: GeneratorMap,
+  psi: GeneratorMap,
+  witnesses?: IsomorphismWitnessBundle,
+  options?: VerifyOptions
+): Promise<VerificationResult> {
+  if (witnesses) {
+    return verifyRawIsomorphismCertificate(source, target, phi, psi, witnesses);
+  }
+  try {
+    const resp = await workerClient.request({
+      type: 'autoProveRaw',
+      source,
+      target,
+      phi,
+      psi,
+      options,
+    });
+    if (resp.ok && resp.type === 'autoProveRaw') {
+      return resp.result;
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === 'Cancelled by user') {
+      throw err;
+    }
+    // Fallback synchronously only when Web Workers are unavailable
+  }
+  return autoProveRawIsomorphism(source, target, phi, psi, options);
 }
 
 export const browserMathEngine: AtlasMathEngine = {
