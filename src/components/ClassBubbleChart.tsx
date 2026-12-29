@@ -11,9 +11,7 @@ import type {
 } from '../math/graph/statistics';
 import { buildClassHref, buildConnectHref, navigateTo } from '../state/router';
 
-export type BubbleColorInvariant =
-  | BubbleBooleanInvariantProperty
-  | 'abelianization';
+export type BubbleColorInvariant = BubbleBooleanInvariantProperty;
 
 interface BubbleColorScheme {
   fill: string;
@@ -24,12 +22,10 @@ interface BubbleColorScheme {
 interface BooleanInvariantConfig {
   key: BubbleBooleanInvariantProperty;
   label: string;
+  sidebarLabel: string;
   trueLabel: string;
   falseLabel: string;
   unknownLabel: string;
-  trueColors: BubbleColorScheme;
-  falseColors: BubbleColorScheme;
-  unknownColors: BubbleColorScheme;
 }
 
 const GREEN_SCHEME: BubbleColorScheme = {
@@ -38,33 +34,23 @@ const GREEN_SCHEME: BubbleColorScheme = {
   text: '#14532d',
 };
 
-const BLUE_SCHEME: BubbleColorScheme = {
-  fill: '#dbeafe',
-  stroke: '#1d4ed8',
-  text: '#1e3a8a',
-};
-
-const ROSE_SCHEME: BubbleColorScheme = {
+const RED_SCHEME: BubbleColorScheme = {
   fill: '#ffe4e6',
   stroke: '#be123c',
   text: '#881337',
 };
 
-const SLATE_SCHEME: BubbleColorScheme = {
+const GRAY_SCHEME: BubbleColorScheme = {
   fill: '#f1f5f9',
   stroke: '#64748b',
   text: '#334155',
 };
 
-const ABELIANIZATION_PALETTE: readonly BubbleColorScheme[] = [
-  { fill: '#dbeafe', stroke: '#1d4ed8', text: '#1e3a8a' },
-  { fill: '#dcfce7', stroke: '#15803d', text: '#14532d' },
-  { fill: '#ede9fe', stroke: '#6d28d9', text: '#4c1d95' },
-  { fill: '#ffedd5', stroke: '#c2410c', text: '#7c2d12' },
-  { fill: '#fce7f3', stroke: '#be185d', text: '#831843' },
-  { fill: '#cffafe', stroke: '#0e7490', text: '#164e63' },
-  { fill: '#fef9c3', stroke: '#a16207', text: '#713f12' },
-];
+const SPLIT_BAR_COLORS = {
+  true: '#22c55e',
+  false: '#f43f5e',
+  unknown: '#cbd5e1',
+} as const;
 
 const BOOLEAN_INVARIANT_CONFIGS: Record<
   BubbleBooleanInvariantProperty,
@@ -73,95 +59,78 @@ const BOOLEAN_INVARIANT_CONFIGS: Record<
   finite: {
     key: 'finite',
     label: 'Finiteness (Finite / Infinite)',
+    sidebarLabel: 'Finite',
     trueLabel: 'Finite',
     falseLabel: 'Infinite',
-    unknownLabel: 'Unknown finiteness',
-    trueColors: GREEN_SCHEME,
-    falseColors: BLUE_SCHEME,
-    unknownColors: SLATE_SCHEME,
+    unknownLabel: 'Unknown',
   },
   abelian: {
     key: 'abelian',
     label: 'Abelian',
+    sidebarLabel: 'Abelian',
     trueLabel: 'Abelian',
     falseLabel: 'Non-abelian',
     unknownLabel: 'Unknown',
-    trueColors: GREEN_SCHEME,
-    falseColors: ROSE_SCHEME,
-    unknownColors: SLATE_SCHEME,
   },
   free: {
     key: 'free',
     label: 'Free',
+    sidebarLabel: 'Free',
     trueLabel: 'Free',
     falseLabel: 'Non-free',
     unknownLabel: 'Unknown',
-    trueColors: GREEN_SCHEME,
-    falseColors: ROSE_SCHEME,
-    unknownColors: SLATE_SCHEME,
   },
   nilpotent: {
     key: 'nilpotent',
     label: 'Nilpotent',
+    sidebarLabel: 'Nilpotent',
     trueLabel: 'Nilpotent',
     falseLabel: 'Non-nilpotent',
     unknownLabel: 'Unknown',
-    trueColors: GREEN_SCHEME,
-    falseColors: ROSE_SCHEME,
-    unknownColors: SLATE_SCHEME,
   },
   solvable: {
     key: 'solvable',
     label: 'Solvable',
+    sidebarLabel: 'Solvable',
     trueLabel: 'Solvable',
     falseLabel: 'Non-solvable',
     unknownLabel: 'Unknown',
-    trueColors: GREEN_SCHEME,
-    falseColors: ROSE_SCHEME,
-    unknownColors: SLATE_SCHEME,
   },
   perfect: {
     key: 'perfect',
     label: 'Perfect (G = [G,G])',
+    sidebarLabel: 'Perfect (G = [G,G])',
     trueLabel: 'Perfect',
     falseLabel: 'Non-perfect',
     unknownLabel: 'Unknown',
-    trueColors: GREEN_SCHEME,
-    falseColors: BLUE_SCHEME,
-    unknownColors: SLATE_SCHEME,
   },
   trivial: {
     key: 'trivial',
     label: 'Trivial (|G| = 1)',
+    sidebarLabel: 'Trivial (|G| = 1)',
     trueLabel: 'Trivial',
     falseLabel: 'Non-trivial',
     unknownLabel: 'Unknown',
-    trueColors: GREEN_SCHEME,
-    falseColors: BLUE_SCHEME,
-    unknownColors: SLATE_SCHEME,
   },
   has_finite_index_subgroup: {
     key: 'has_finite_index_subgroup',
     label: 'Proper finite-index subgroup',
+    sidebarLabel: 'Finite-index subgroup',
     trueLabel: 'Has finite-index subgroup',
     falseLabel: 'No proper finite-index subgroup',
     unknownLabel: 'Unknown',
-    trueColors: GREEN_SCHEME,
-    falseColors: ROSE_SCHEME,
-    unknownColors: SLATE_SCHEME,
   },
 };
 
-const COLOR_OPTIONS: ReadonlyArray<{ value: BubbleColorInvariant; label: string }> = [
-  { value: 'finite', label: 'Finiteness (Finite / Infinite)' },
-  { value: 'abelian', label: 'Abelian' },
-  { value: 'free', label: 'Free' },
-  { value: 'nilpotent', label: 'Nilpotent' },
-  { value: 'solvable', label: 'Solvable' },
-  { value: 'perfect', label: 'Perfect (G = [G,G])' },
-  { value: 'trivial', label: 'Trivial (|G| = 1)' },
-  { value: 'has_finite_index_subgroup', label: 'Proper finite-index subgroup' },
-  { value: 'abelianization', label: 'Abelianization G/[G,G]' },
+const PROPERTY_ORDER: readonly BubbleBooleanInvariantProperty[] = [
+  'finite',
+  'abelian',
+  'free',
+  'nilpotent',
+  'solvable',
+  'perfect',
+  'trivial',
+  'has_finite_index_subgroup',
 ];
 
 type BubbleItem =
@@ -187,32 +156,341 @@ interface PlacedBubble {
   y: number;
 }
 
-interface AggregatedBubbleEdge {
+interface RawBubbleEdge {
   key: string;
   sourceBubbleKey: string;
   targetBubbleKey: string;
+  isDirectSinglePair: boolean;
+  pairs: PotentialIsomorphismPair[];
+}
+
+interface AggregatedBubbleEdge extends RawBubbleEdge {
   x1: number;
   y1: number;
   x2: number;
   y2: number;
-  isDirectSinglePair: boolean;
-  pairs: PotentialIsomorphismPair[];
+  cx?: number;
+  cy?: number;
 }
 
 const MAX_INDIVIDUAL_BUBBLES = 36;
 const MAX_TIER_UNGROUPED = 14;
 const MAX_RENDERED_BUBBLE_EDGES = 120;
 
-function packCircles(items: readonly BubbleItem[]): {
+interface ZoneBox {
   placed: PlacedBubble[];
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
+}
+
+function computeBounds(placed: readonly PlacedBubble[]): {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
 } {
-  const sorted = items.slice().sort((a, b) => b.radius - a.radius);
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of placed) {
+    minX = Math.min(minX, p.x - p.item.radius);
+    maxX = Math.max(maxX, p.x + p.item.radius);
+    minY = Math.min(minY, p.y - p.item.radius);
+    maxY = Math.max(maxY, p.y + p.item.radius);
+  }
+  if (!Number.isFinite(minX)) {
+    return { minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+function layoutConnectedComponent(
+  comp: readonly BubbleItem[],
+  singleAdj: ReadonlyMap<string, ReadonlySet<string>>,
+  linkedToGroup: ReadonlySet<string>
+): ZoneBox {
+  const n = comp.length;
+  if (n === 0) return { placed: [], minX: 0, maxX: 0, minY: 0, maxY: 0 };
+
+  if (n === 1) {
+    const placed: PlacedBubble[] = [{ item: comp[0], x: 0, y: 0 }];
+    return { placed, ...computeBounds(placed) };
+  }
+
+  if (n === 2) {
+    const [a, b] = comp;
+    const sep = a.radius + b.radius + 46;
+    const placed: PlacedBubble[] = [
+      { item: a, x: -sep / 2, y: 0 },
+      { item: b, x: sep / 2, y: 0 },
+    ];
+    return { placed, ...computeBounds(placed) };
+  }
+
+  // Initial deterministic circular arrangement with group-linked nodes on the left
+  const circumference = comp.reduce((sum, item) => sum + item.radius * 2 + 36, 0);
+  const ringR = Math.max(62, circumference / (2 * Math.PI));
+  const px = new Float64Array(n);
+  const py = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const angle = Math.PI + (2 * Math.PI * i) / n;
+    px[i] = ringR * Math.cos(angle);
+    py[i] = ringR * Math.sin(angle);
+  }
+
+  const fx = new Float64Array(n);
+  const fy = new Float64Array(n);
+  const iterations = 150;
+
+  for (let iter = 0; iter < iterations; iter++) {
+    fx.fill(0);
+    fy.fill(0);
+    const t = iter / iterations;
+    const stepScale = 0.36 * (1 - t) + 0.06 * t;
+
+    for (let i = 0; i < n; i++) {
+      const itemI = comp[i];
+      const neighborsI = singleAdj.get(itemI.key);
+      for (let j = i + 1; j < n; j++) {
+        const itemJ = comp[j];
+        let dx = px[j] - px[i];
+        let dy = py[j] - py[i];
+        let dist = Math.hypot(dx, dy);
+        if (dist < 0.01) {
+          // Deterministic tie-break direction
+          const a = ((i * 7 + j * 13) % 16) * (Math.PI / 8);
+          dx = Math.cos(a) * 0.5;
+          dy = Math.sin(a) * 0.5;
+          dist = 0.5;
+        }
+        const ux = dx / dist;
+        const uy = dy / dist;
+
+        const isEdge = neighborsI?.has(itemJ.key) ?? false;
+        const minGap = itemI.radius + itemJ.radius + 26;
+
+        if (isEdge) {
+          const ideal = itemI.radius + itemJ.radius + 48;
+          const spring = (dist - ideal) * 0.14;
+          fx[i] += ux * spring;
+          fy[i] += uy * spring;
+          fx[j] -= ux * spring;
+          fy[j] -= uy * spring;
+        } else {
+          const softLimit = itemI.radius + itemJ.radius + 74;
+          if (dist < softLimit) {
+            const repulse = (softLimit - dist) * 0.18;
+            fx[i] -= ux * repulse;
+            fy[i] -= uy * repulse;
+            fx[j] += ux * repulse;
+            fy[j] += uy * repulse;
+          }
+        }
+
+        if (dist < minGap) {
+          const push = (minGap - dist) * 0.55;
+          fx[i] -= ux * push;
+          fy[i] -= uy * push;
+          fx[j] += ux * push;
+          fy[j] += uy * push;
+        }
+      }
+
+      if (linkedToGroup.has(itemI.key)) {
+        fx[i] -= 1.8;
+      }
+      // Mild centering pull to prevent drift
+      fx[i] -= px[i] * 0.012;
+      fy[i] -= py[i] * 0.012;
+    }
+
+    for (let i = 0; i < n; i++) {
+      const mag = Math.hypot(fx[i], fy[i]);
+      const capped = mag > 22 ? 22 / mag : 1;
+      px[i] += fx[i] * capped * stepScale;
+      py[i] += fy[i] * capped * stepScale;
+    }
+  }
+
+  // Final strict non-overlap pass
+  for (let pass = 0; pass < 40; pass++) {
+    let moved = false;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        let dx = px[j] - px[i];
+        let dy = py[j] - py[i];
+        let dist = Math.hypot(dx, dy);
+        const minGap = comp[i].radius + comp[j].radius + 24;
+        if (dist < minGap) {
+          if (dist < 0.01) {
+            dx = 1;
+            dy = 0;
+            dist = 1;
+          }
+          const shift = (minGap - dist) * 0.52;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          px[i] -= ux * shift;
+          py[i] -= uy * shift;
+          px[j] += ux * shift;
+          py[j] += uy * shift;
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
+
+  const placed: PlacedBubble[] = comp.map((item, i) => ({
+    item,
+    x: px[i],
+    y: py[i],
+  }));
+  return { placed, ...computeBounds(placed) };
+}
+
+function layoutConnectedMiddleZone(
+  connectedSingles: readonly BubbleItem[],
+  singleAdj: ReadonlyMap<string, ReadonlySet<string>>,
+  linkedToGroup: ReadonlySet<string>
+): ZoneBox {
+  if (connectedSingles.length === 0) {
+    return { placed: [], minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  }
+
+  const byKey = new Map<string, BubbleItem>();
+  for (const item of connectedSingles) byKey.set(item.key, item);
+
+  // Extract connected components among single-class bubbles
+  const visited = new Set<string>();
+  const components: BubbleItem[][] = [];
+
+  for (const start of connectedSingles) {
+    if (visited.has(start.key)) continue;
+    const comp: BubbleItem[] = [];
+    const queue: BubbleItem[] = [start];
+    visited.add(start.key);
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      comp.push(curr);
+      const neighbors = singleAdj.get(curr.key);
+      if (!neighbors) continue;
+      for (const nKey of neighbors) {
+        if (!visited.has(nKey)) {
+          const nextItem = byKey.get(nKey);
+          if (nextItem) {
+            visited.add(nKey);
+            queue.push(nextItem);
+          }
+        }
+      }
+    }
+
+    // Order nodes inside component: group-linked first, then degree desc, then radius desc
+    comp.sort((a, b) => {
+      const aG = linkedToGroup.has(a.key) ? 1 : 0;
+      const bG = linkedToGroup.has(b.key) ? 1 : 0;
+      if (aG !== bG) return bG - aG;
+      const aDeg = singleAdj.get(a.key)?.size ?? 0;
+      const bDeg = singleAdj.get(b.key)?.size ?? 0;
+      if (aDeg !== bDeg) return bDeg - aDeg;
+      if (a.radius !== b.radius) return b.radius - a.radius;
+      return a.key < b.key ? -1 : 1;
+    });
+    components.push(comp);
+  }
+
+  // Sort components: group-linked components first (so they land on the left side of rows), then larger components first
+  const compBoxes = components
+    .map((comp) => {
+      const box = layoutConnectedComponent(comp, singleAdj, linkedToGroup);
+      const hasGroupLink = comp.some((c) => linkedToGroup.has(c.key));
+      return {
+        box,
+        width: box.maxX - box.minX,
+        height: box.maxY - box.minY,
+        count: comp.length,
+        hasGroupLink,
+      };
+    })
+    .sort((a, b) => {
+      if (a.hasGroupLink !== b.hasGroupLink) return a.hasGroupLink ? -1 : 1;
+      if (a.count !== b.count) return b.count - a.count;
+      return b.width * b.height - a.width * a.height;
+    });
+
+  // Pack component bounding boxes into clean rows with generous separation
+  const compGap = 40;
+  let maxCompW = 0;
+  let totalArea = 0;
+  for (const cb of compBoxes) {
+    maxCompW = Math.max(maxCompW, cb.width);
+    totalArea += (cb.width + compGap) * (cb.height + compGap);
+  }
+  const targetRowWidth = Math.max(maxCompW, Math.sqrt(totalArea * 1.15));
+
+  interface RowBucket {
+    items: typeof compBoxes;
+    width: number;
+    height: number;
+  }
+  const rows: RowBucket[] = [];
+  let currentRow: RowBucket = { items: [], width: 0, height: 0 };
+
+  for (const cb of compBoxes) {
+    const projectedW =
+      currentRow.items.length === 0
+        ? cb.width
+        : currentRow.width + compGap + cb.width;
+    if (currentRow.items.length > 0 && projectedW > targetRowWidth) {
+      rows.push(currentRow);
+      currentRow = { items: [cb], width: cb.width, height: cb.height };
+    } else {
+      currentRow.items.push(cb);
+      currentRow.width = projectedW;
+      currentRow.height = Math.max(currentRow.height, cb.height);
+    }
+  }
+  if (currentRow.items.length > 0) rows.push(currentRow);
+
   const placed: PlacedBubble[] = [];
-  const pad = 6;
+  let cursorY = 0;
+  for (const row of rows) {
+    let cursorX = 0;
+    for (const cb of row.items) {
+      const offsetX = cursorX - cb.box.minX;
+      const offsetY = cursorY + (row.height - cb.height) / 2 - cb.box.minY;
+      for (const p of cb.box.placed) {
+        placed.push({ item: p.item, x: p.x + offsetX, y: p.y + offsetY });
+      }
+      cursorX += cb.width + compGap;
+    }
+    cursorY += row.height + compGap;
+  }
+
+  const rawBounds = computeBounds(placed);
+  const cy = (rawBounds.minY + rawBounds.maxY) / 2;
+  const centered = placed.map((p) => ({ item: p.item, x: p.x, y: p.y - cy }));
+  return { placed: centered, ...computeBounds(centered) };
+}
+
+function packIsolatedCircles(
+  items: readonly BubbleItem[],
+  scaleX: number,
+  scaleY: number
+): ZoneBox {
+  if (items.length === 0) {
+    return { placed: [], minX: 0, maxX: 0, minY: 0, maxY: 0 };
+  }
+
+  const sorted = items
+    .slice()
+    .sort((a, b) => b.radius - a.radius || (a.key < b.key ? -1 : 1));
+  const placed: PlacedBubble[] = [];
+  const pad = 16;
 
   for (const item of sorted) {
     if (placed.length === 0) {
@@ -223,14 +501,12 @@ function packCircles(items: readonly BubbleItem[]): {
     let bestX = 0;
     let bestY = 0;
     let found = false;
-    // Archimedean spiral search for tight, deterministic non-overlapping placement
-    const maxSteps = 2200;
+    const maxSteps = 2800;
     for (let step = 1; step <= maxSteps; step++) {
       const angle = step * 0.34;
-      const dist = 3.2 * Math.sqrt(step) * 2.2;
-      // Slightly wider horizontal aspect ratio (1.55:1) to fit landscape cards nicely
-      const x = dist * Math.cos(angle) * 1.45;
-      const y = dist * Math.sin(angle) * 0.88;
+      const dist = 3.6 * Math.sqrt(step) * 2.4;
+      const x = dist * Math.cos(angle) * scaleX;
+      const y = dist * Math.sin(angle) * scaleY;
       let overlaps = false;
       for (let j = 0; j < placed.length; j++) {
         const other = placed[j];
@@ -250,29 +526,241 @@ function packCircles(items: readonly BubbleItem[]): {
       }
     }
     if (!found) {
-      bestX = placed[placed.length - 1].x + item.radius * 2 + pad;
-      bestY = 0;
+      const last = placed[placed.length - 1];
+      bestX = last.x + item.radius + last.item.radius + pad;
+      bestY = last.y;
     }
     placed.push({ item, x: bestX, y: bestY });
   }
 
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const p of placed) {
-    minX = Math.min(minX, p.x - p.item.radius);
-    maxX = Math.max(maxX, p.x + p.item.radius);
-    minY = Math.min(minY, p.y - p.item.radius);
-    maxY = Math.max(maxY, p.y + p.item.radius);
+  const rawBounds = computeBounds(placed);
+  const cy = (rawBounds.minY + rawBounds.maxY) / 2;
+  const centered = placed.map((p) => ({ item: p.item, x: p.x, y: p.y - cy }));
+  return { placed: centered, ...computeBounds(centered) };
+}
+
+function layoutLeftSummaryZone(
+  groupItems: readonly BubbleItem[],
+  middlePlacedByKey: ReadonlyMap<string, PlacedBubble>,
+  groupToMiddleKeys: ReadonlyMap<string, ReadonlySet<string>>
+): ZoneBox {
+  if (groupItems.length === 0) {
+    return { placed: [], minX: 0, maxX: 0, minY: 0, maxY: 0 };
   }
-  if (!Number.isFinite(minX)) {
-    minX = -60;
-    maxX = 60;
-    minY = -40;
-    maxY = 40;
+
+  const targetYByKey = new Map<string, number>();
+  for (const g of groupItems) {
+    const linked = groupToMiddleKeys.get(g.key);
+    if (linked && linked.size > 0) {
+      let sumY = 0;
+      let count = 0;
+      for (const mk of linked) {
+        const pb = middlePlacedByKey.get(mk);
+        if (pb) {
+          sumY += pb.y;
+          count++;
+        }
+      }
+      if (count > 0) targetYByKey.set(g.key, sumY / count);
+    }
   }
-  return { placed, minX, maxX, minY, maxY };
+
+  // Order squares: those linked to middle sorted by target Y (to reduce edge crossings), then unlinked by size desc
+  const sorted = groupItems.slice().sort((a, b) => {
+    const aHas = targetYByKey.has(a.key);
+    const bHas = targetYByKey.has(b.key);
+    if (aHas && bHas) return targetYByKey.get(a.key)! - targetYByKey.get(b.key)!;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    return b.radius - a.radius || (a.key < b.key ? -1 : 1);
+  });
+
+  const pad = 22;
+  const cols = sorted.length > 4 ? 2 : 1;
+  const perCol = Math.ceil(sorted.length / cols);
+
+  // Put group-linked items into the rightmost column of the left zone (closest to the middle zone)
+  const columns: BubbleItem[][] = Array.from({ length: cols }, () => []);
+  if (cols === 1) {
+    columns[0] = sorted;
+  } else {
+    // First perCol (including linked ones) go in right column (index 1); remaining go in left column (index 0)
+    columns[1] = sorted.slice(0, perCol);
+    columns[0] = sorted.slice(perCol);
+  }
+
+  const placed: PlacedBubble[] = [];
+  let cursorX = 0;
+
+  for (const col of columns) {
+    if (col.length === 0) continue;
+    const colHalfW = Math.max(...col.map((g) => g.radius));
+    const colCenterX = cursorX + colHalfW;
+    let cursorY = 0;
+    const colPlaced: PlacedBubble[] = [];
+
+    for (const item of col) {
+      colPlaced.push({ item, x: colCenterX, y: cursorY + item.radius });
+      cursorY += item.radius * 2 + pad;
+    }
+
+    const colBounds = computeBounds(colPlaced);
+    const colMidY = (colBounds.minY + colBounds.maxY) / 2;
+
+    // If this column has squares linked to middle bubbles, bias vertical centering gently toward their average target Y
+    let targetShift = 0;
+    let linkedCount = 0;
+    for (const p of colPlaced) {
+      const ty = targetYByKey.get(p.item.key);
+      if (ty !== undefined) {
+        targetShift += ty - (p.y - colMidY);
+        linkedCount++;
+      }
+    }
+    const desiredCenterY =
+      linkedCount > 0
+        ? Math.max(-70, Math.min(70, targetShift / linkedCount))
+        : 0;
+
+    for (const p of colPlaced) {
+      placed.push({ item: p.item, x: p.x, y: p.y - colMidY + desiredCenterY });
+    }
+    cursorX += colHalfW * 2 + pad;
+  }
+
+  return { placed, ...computeBounds(placed) };
+}
+
+function layoutThreeZones(
+  items: readonly BubbleItem[],
+  rawEdges: readonly RawBubbleEdge[]
+): {
+  placed: PlacedBubble[];
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+} {
+  if (items.length === 0) {
+    return { placed: [], minX: -60, maxX: 60, minY: -40, maxY: 40 };
+  }
+
+  const byKey = new Map<string, BubbleItem>();
+  for (const item of items) byKey.set(item.key, item);
+
+  const singleAdj = new Map<string, Set<string>>();
+  const linkedToGroup = new Set<string>();
+  const groupToMiddleKeys = new Map<string, Set<string>>();
+  const connectedSingleKeys = new Set<string>();
+
+  for (const edge of rawEdges) {
+    const a = byKey.get(edge.sourceBubbleKey);
+    const b = byKey.get(edge.targetBubbleKey);
+    if (!a || !b) continue;
+
+    if (a.kind === 'single' && b.kind === 'single') {
+      connectedSingleKeys.add(a.key);
+      connectedSingleKeys.add(b.key);
+      let sA = singleAdj.get(a.key);
+      if (!sA) {
+        sA = new Set();
+        singleAdj.set(a.key, sA);
+      }
+      sA.add(b.key);
+      let sB = singleAdj.get(b.key);
+      if (!sB) {
+        sB = new Set();
+        singleAdj.set(b.key, sB);
+      }
+      sB.add(a.key);
+    } else if (a.kind === 'group' && b.kind === 'single') {
+      connectedSingleKeys.add(b.key);
+      linkedToGroup.add(b.key);
+      let set = groupToMiddleKeys.get(a.key);
+      if (!set) {
+        set = new Set();
+        groupToMiddleKeys.set(a.key, set);
+      }
+      set.add(b.key);
+    } else if (a.kind === 'single' && b.kind === 'group') {
+      connectedSingleKeys.add(a.key);
+      linkedToGroup.add(a.key);
+      let set = groupToMiddleKeys.get(b.key);
+      if (!set) {
+        set = new Set();
+        groupToMiddleKeys.set(b.key, set);
+      }
+      set.add(a.key);
+    }
+  }
+
+  const groupItems = items.filter((i) => i.kind === 'group');
+  const connectedSingles = items.filter(
+    (i) => i.kind === 'single' && connectedSingleKeys.has(i.key)
+  );
+  const isolatedSingles = items.filter(
+    (i) => i.kind === 'single' && !connectedSingleKeys.has(i.key)
+  );
+
+  // 1. Middle zone: connected single-class bubbles (edge-aware spread layout)
+  const middleZone = layoutConnectedMiddleZone(
+    connectedSingles,
+    singleAdj,
+    linkedToGroup
+  );
+  const middlePlacedByKey = new Map<string, PlacedBubble>();
+  for (const p of middleZone.placed) middlePlacedByKey.set(p.item.key, p);
+
+  // 2. Left zone: multi-class summary squares
+  const leftZone = layoutLeftSummaryZone(
+    groupItems,
+    middlePlacedByKey,
+    groupToMiddleKeys
+  );
+
+  // 3. Right zone: unconnected single-class bubbles
+  const hasOtherZones =
+    leftZone.placed.length > 0 || middleZone.placed.length > 0;
+  const rightZone = packIsolatedCircles(
+    isolatedSingles,
+    hasOtherZones ? 1.0 : 1.45,
+    hasOtherZones ? 1.15 : 0.9
+  );
+
+  // Assemble zones left -> middle -> right with clear spacing
+  const combined: PlacedBubble[] = [];
+  let cursorX = 0;
+
+  if (leftZone.placed.length > 0) {
+    const shiftX = cursorX - leftZone.minX;
+    for (const p of leftZone.placed) {
+      combined.push({ item: p.item, x: p.x + shiftX, y: p.y });
+    }
+    cursorX += leftZone.maxX - leftZone.minX;
+  }
+
+  if (middleZone.placed.length > 0) {
+    if (leftZone.placed.length > 0) {
+      cursorX += linkedToGroup.size > 0 ? 68 : 48;
+    }
+    const shiftX = cursorX - middleZone.minX;
+    for (const p of middleZone.placed) {
+      combined.push({ item: p.item, x: p.x + shiftX, y: p.y });
+    }
+    cursorX += middleZone.maxX - middleZone.minX;
+  }
+
+  if (rightZone.placed.length > 0) {
+    if (leftZone.placed.length > 0 || middleZone.placed.length > 0) {
+      cursorX += 52;
+    }
+    const shiftX = cursorX - rightZone.minX;
+    for (const p of rightZone.placed) {
+      combined.push({ item: p.item, x: p.x + shiftX, y: p.y });
+    }
+  }
+
+  const bounds = computeBounds(combined);
+  return { placed: combined, ...bounds };
 }
 
 function getClassStatusForProperty(
@@ -292,6 +780,22 @@ function getClassStatusForProperty(
   return 'Unknown';
 }
 
+function getGroupStatusCounts(
+  groupClasses: readonly SampledClassSummary[],
+  prop: BubbleBooleanInvariantProperty
+): { trueCount: number; falseCount: number; unknownCount: number } {
+  let trueCount = 0;
+  let falseCount = 0;
+  let unknownCount = 0;
+  for (const c of groupClasses) {
+    const st = getClassStatusForProperty(c, prop);
+    if (st === 'ProvenTrue') trueCount++;
+    else if (st === 'ProvenFalse') falseCount++;
+    else unknownCount++;
+  }
+  return { trueCount, falseCount, unknownCount };
+}
+
 interface ClassBubbleChartProps {
   classes: readonly SampledClassSummary[];
   potentiallyIsomorphicPairs?: readonly PotentialIsomorphismPair[];
@@ -305,201 +809,210 @@ export function ClassBubbleChart({
   totalPotentiallyIsomorphicPairs,
   wordStyle,
 }: ClassBubbleChartProps) {
-  const [colorBy, setColorBy] = useState<BubbleColorInvariant>('finite');
+  const [pinnedProperty, setPinnedProperty] =
+    useState<BubbleColorInvariant>('finite');
+  const [hoveredProperty, setHoveredProperty] =
+    useState<BubbleColorInvariant | null>(null);
   const [showEdges, setShowEdges] = useState(true);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [hoveredEdgeKey, setHoveredEdgeKey] = useState<string | null>(null);
   const [expandedGroupSize, setExpandedGroupSize] = useState<number | null>(null);
   const [expandedEdgeKey, setExpandedEdgeKey] = useState<string | null>(null);
 
+  const activeProperty = hoveredProperty ?? pinnedProperty;
+
   const effectiveTotalPairs =
     totalPotentiallyIsomorphicPairs ?? potentiallyIsomorphicPairs.length;
 
-  const { bubbles, layout } = useMemo(() => {
-    if (classes.length === 0) {
-      return {
-        bubbles: [] as BubbleItem[],
-        layout: packCircles([]),
-      };
-    }
-
-    // Group classes by sampleCount (size) from largest to smallest
-    const bySize = new Map<number, SampledClassSummary[]>();
-    for (const c of classes) {
-      let arr = bySize.get(c.sampleCount);
-      if (!arr) {
-        arr = [];
-        bySize.set(c.sampleCount, arr);
+  const { bubbles, layout, bubbleEdges, intraGroupPairsByKey, edgesTruncated } =
+    useMemo(() => {
+      if (classes.length === 0) {
+        return {
+          bubbles: [] as BubbleItem[],
+          layout: layoutThreeZones([], []),
+          bubbleEdges: [] as AggregatedBubbleEdge[],
+          intraGroupPairsByKey: new Map<string, PotentialIsomorphismPair[]>(),
+          edgesTruncated: false,
+        };
       }
-      arr.push(c);
-    }
-    const sizesDesc = Array.from(bySize.keys()).sort((a, b) => b - a);
-    const maxSingleSize = sizesDesc[0] ?? 1;
 
-    const singleRadius = (size: number): number => {
-      if (maxSingleSize <= 1) return 18;
-      // Area proportional to class size, clamped to [14, 52]
-      const ratio = Math.sqrt(size / maxSingleSize);
-      return Math.max(14, Math.min(52, 14 + ratio * 38));
-    };
+      // Group classes by sampleCount (size) from largest to smallest
+      const bySize = new Map<number, SampledClassSummary[]>();
+      for (const c of classes) {
+        let arr = bySize.get(c.sampleCount);
+        if (!arr) {
+          arr = [];
+          bySize.set(c.sampleCount, arr);
+        }
+        arr.push(c);
+      }
+      const sizesDesc = Array.from(bySize.keys()).sort((a, b) => b - a);
+      const maxSingleSize = sizesDesc[0] ?? 1;
 
-    const items: BubbleItem[] = [];
-    let individualUsed = 0;
+      const singleRadius = (size: number): number => {
+        if (maxSingleSize <= 1) return 18;
+        const ratio = Math.sqrt(size / maxSingleSize);
+        return Math.max(14, Math.min(50, 14 + ratio * 36));
+      };
 
-    for (const size of sizesDesc) {
-      const tier = bySize.get(size)!;
-      const fitsIndividually =
-        tier.length <= MAX_TIER_UNGROUPED &&
-        individualUsed + tier.length <= MAX_INDIVIDUAL_BUBBLES;
+      const items: BubbleItem[] = [];
+      let individualUsed = 0;
 
-      if (fitsIndividually) {
-        for (const cls of tier) {
+      for (const size of sizesDesc) {
+        const tier = bySize.get(size)!;
+        const fitsIndividually =
+          tier.length <= MAX_TIER_UNGROUPED &&
+          individualUsed + tier.length <= MAX_INDIVIDUAL_BUBBLES;
+
+        if (fitsIndividually) {
+          for (const cls of tier) {
+            items.push({
+              kind: 'single',
+              key: `single:${cls.componentId}`,
+              radius: singleRadius(cls.sampleCount),
+              cls,
+            });
+          }
+          individualUsed += tier.length;
+        } else {
+          const totalPresentations = tier.length * size;
+          // Square half-side scaled sublinearly so summary squares stay readable and balanced
+          const halfSide = Math.max(
+            28,
+            Math.min(50, 26 + Math.log10(tier.length + 1) * 8.5 + Math.sqrt(size) * 2.0)
+          );
           items.push({
-            kind: 'single',
-            key: `single:${cls.componentId}`,
-            radius: singleRadius(cls.sampleCount),
-            cls,
+            kind: 'group',
+            key: `group:${size}`,
+            radius: halfSide,
+            classSize: size,
+            classCount: tier.length,
+            totalPresentations,
+            classes: tier,
           });
         }
-        individualUsed += tier.length;
-      } else {
-        const totalPresentations = tier.length * size;
-        // Scale grouped summary bubble sublinearly so it feels substantial without eclipsing big classes
-        const radius = Math.max(
-          28,
-          Math.min(56, 26 + Math.log10(tier.length + 1) * 9.5 + Math.sqrt(size) * 2.2)
-        );
-        items.push({
-          kind: 'group',
-          key: `group:${size}`,
-          radius,
-          classSize: size,
-          classCount: tier.length,
-          totalPresentations,
-          classes: tier,
-        });
       }
-    }
 
-    return {
-      bubbles: items,
-      layout: packCircles(items),
-    };
-  }, [classes]);
-
-  // Categorical color map for abelianization mode (top 7 abelianizations by class count)
-  const abelianizationColorInfo = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const c of classes) {
-      counts.set(c.abelianization, (counts.get(c.abelianization) ?? 0) + 1);
-    }
-    const sorted = Array.from(counts.entries()).sort(
-      (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)
-    );
-    const map = new Map<string, BubbleColorScheme>();
-    const topEntries: Array<{ label: string; count: number; colors: BubbleColorScheme }> = [];
-    let otherCount = 0;
-    for (let i = 0; i < sorted.length; i++) {
-      const [label, count] = sorted[i];
-      if (i < ABELIANIZATION_PALETTE.length) {
-        const colors = ABELIANIZATION_PALETTE[i];
-        map.set(label, colors);
-        topEntries.push({ label, count, colors });
-      } else {
-        otherCount += count;
+      // Map componentId -> bubble key and aggregate edges BEFORE layout so layout is edge-aware
+      const itemByKey = new Map<string, BubbleItem>();
+      const bubbleKeyByComponentId = new Map<string, string>();
+      for (const item of items) {
+        itemByKey.set(item.key, item);
+        if (item.kind === 'single') {
+          bubbleKeyByComponentId.set(item.cls.componentId, item.key);
+        } else {
+          for (const cls of item.classes) {
+            bubbleKeyByComponentId.set(cls.componentId, item.key);
+          }
+        }
       }
-    }
-    return { map, topEntries, otherCount };
-  }, [classes]);
 
-  // Legend counts for boolean invariants
+      const rawEdgeMap = new Map<string, RawBubbleEdge>();
+      const intraMap = new Map<string, PotentialIsomorphismPair[]>();
+
+      for (const pair of potentiallyIsomorphicPairs) {
+        const keyA = bubbleKeyByComponentId.get(pair.sourceComponentId);
+        const keyB = bubbleKeyByComponentId.get(pair.targetComponentId);
+        if (!keyA || !keyB) continue;
+
+        if (keyA === keyB) {
+          let list = intraMap.get(keyA);
+          if (!list) {
+            list = [];
+            intraMap.set(keyA, list);
+          }
+          list.push(pair);
+          continue;
+        }
+
+        const [lo, hi] = keyA < keyB ? [keyA, keyB] : [keyB, keyA];
+        const eKey = `${lo}||${hi}`;
+        let edge = rawEdgeMap.get(eKey);
+        if (!edge) {
+          const itemA = itemByKey.get(lo)!;
+          const itemB = itemByKey.get(hi)!;
+          edge = {
+            key: eKey,
+            sourceBubbleKey: lo,
+            targetBubbleKey: hi,
+            isDirectSinglePair:
+              itemA.kind === 'single' && itemB.kind === 'single',
+            pairs: [],
+          };
+          rawEdgeMap.set(eKey, edge);
+        }
+        edge.pairs.push(pair);
+      }
+
+      const allRawEdges = Array.from(rawEdgeMap.values()).sort((a, b) => {
+        if (a.isDirectSinglePair !== b.isDirectSinglePair) {
+          return a.isDirectSinglePair ? -1 : 1;
+        }
+        return b.pairs.length - a.pairs.length;
+      });
+
+      const truncated = allRawEdges.length > MAX_RENDERED_BUBBLE_EDGES;
+      const visibleRawEdges = truncated
+        ? allRawEdges.slice(0, MAX_RENDERED_BUBBLE_EDGES)
+        : allRawEdges;
+
+      const computedLayout = layoutThreeZones(items, visibleRawEdges);
+      const placedByKey = new Map<string, PlacedBubble>();
+      for (const pb of computedLayout.placed) {
+        placedByKey.set(pb.item.key, pb);
+      }
+
+      const positionedEdges: AggregatedBubbleEdge[] = visibleRawEdges.map((re) => {
+        const pbA = placedByKey.get(re.sourceBubbleKey)!;
+        const pbB = placedByKey.get(re.targetBubbleKey)!;
+        let cx: number | undefined;
+        let cy: number | undefined;
+
+        // If two summary squares share the same left column and are non-adjacent, arc the edge cleanly to the right
+        if (
+          pbA.item.kind === 'group' &&
+          pbB.item.kind === 'group' &&
+          Math.abs(pbA.x - pbB.x) < 4
+        ) {
+          const distY = Math.abs(pbA.y - pbB.y);
+          if (distY > pbA.item.radius + pbB.item.radius + 32) {
+            cx = Math.max(pbA.x, pbB.x) + Math.max(pbA.item.radius, pbB.item.radius) + 36;
+            cy = (pbA.y + pbB.y) / 2;
+          }
+        }
+
+        return {
+          ...re,
+          x1: pbA.x,
+          y1: pbA.y,
+          x2: pbB.x,
+          y2: pbB.y,
+          cx,
+          cy,
+        };
+      });
+
+      return {
+        bubbles: items,
+        layout: computedLayout,
+        bubbleEdges: positionedEdges,
+        intraGroupPairsByKey: intraMap,
+        edgesTruncated: truncated,
+      };
+    }, [classes, potentiallyIsomorphicPairs]);
+
   const booleanLegendCounts = useMemo(() => {
-    if (colorBy === 'abelianization') return null;
     let trueCount = 0;
     let falseCount = 0;
     let unknownCount = 0;
     for (const c of classes) {
-      const st = getClassStatusForProperty(c, colorBy);
+      const st = getClassStatusForProperty(c, activeProperty);
       if (st === 'ProvenTrue') trueCount++;
       else if (st === 'ProvenFalse') falseCount++;
       else unknownCount++;
     }
     return { trueCount, falseCount, unknownCount };
-  }, [classes, colorBy]);
-
-  // Map componentId -> placed bubble and aggregate potentially isomorphic edges
-  const { bubbleEdges, intraGroupPairsByKey, edgesTruncated } = useMemo(() => {
-    const placedByKey = new Map<string, PlacedBubble>();
-    const bubbleKeyByComponentId = new Map<string, string>();
-    for (const pb of layout.placed) {
-      placedByKey.set(pb.item.key, pb);
-      if (pb.item.kind === 'single') {
-        bubbleKeyByComponentId.set(pb.item.cls.componentId, pb.item.key);
-      } else {
-        for (const cls of pb.item.classes) {
-          bubbleKeyByComponentId.set(cls.componentId, pb.item.key);
-        }
-      }
-    }
-
-    const edgeMap = new Map<string, AggregatedBubbleEdge>();
-    const intraMap = new Map<string, PotentialIsomorphismPair[]>();
-
-    for (const pair of potentiallyIsomorphicPairs) {
-      const keyA = bubbleKeyByComponentId.get(pair.sourceComponentId);
-      const keyB = bubbleKeyByComponentId.get(pair.targetComponentId);
-      if (!keyA || !keyB) continue;
-
-      if (keyA === keyB) {
-        let list = intraMap.get(keyA);
-        if (!list) {
-          list = [];
-          intraMap.set(keyA, list);
-        }
-        list.push(pair);
-        continue;
-      }
-
-      const [lo, hi] = keyA < keyB ? [keyA, keyB] : [keyB, keyA];
-      const eKey = `${lo}||${hi}`;
-      let edge = edgeMap.get(eKey);
-      if (!edge) {
-        const pbA = placedByKey.get(lo)!;
-        const pbB = placedByKey.get(hi)!;
-        edge = {
-          key: eKey,
-          sourceBubbleKey: lo,
-          targetBubbleKey: hi,
-          x1: pbA.x,
-          y1: pbA.y,
-          x2: pbB.x,
-          y2: pbB.y,
-          isDirectSinglePair:
-            pbA.item.kind === 'single' && pbB.item.kind === 'single',
-          pairs: [],
-        };
-        edgeMap.set(eKey, edge);
-      }
-      edge.pairs.push(pair);
-    }
-
-    const allEdges = Array.from(edgeMap.values()).sort((a, b) => {
-      // Prioritize direct single-to-single edges first, then largest pair count
-      if (a.isDirectSinglePair !== b.isDirectSinglePair) {
-        return a.isDirectSinglePair ? -1 : 1;
-      }
-      return b.pairs.length - a.pairs.length;
-    });
-
-    const truncated = allEdges.length > MAX_RENDERED_BUBBLE_EDGES;
-    return {
-      bubbleEdges: truncated
-        ? allEdges.slice(0, MAX_RENDERED_BUBBLE_EDGES)
-        : allEdges,
-      intraGroupPairsByKey: intraMap,
-      edgesTruncated: truncated,
-    };
-  }, [layout.placed, potentiallyIsomorphicPairs]);
+  }, [classes, activeProperty]);
 
   const hoveredItem = useMemo(
     () => bubbles.find((b) => b.key === hoveredKey) ?? null,
@@ -526,22 +1039,15 @@ export function ClassBubbleChart({
   }, [bubbleEdges, expandedEdgeKey]);
 
   const getSingleColors = (cls: SampledClassSummary): BubbleColorScheme => {
-    if (colorBy === 'abelianization') {
-      return abelianizationColorInfo.map.get(cls.abelianization) ?? SLATE_SCHEME;
-    }
-    const cfg = BOOLEAN_INVARIANT_CONFIGS[colorBy];
-    const st = getClassStatusForProperty(cls, colorBy);
-    if (st === 'ProvenTrue') return cfg.trueColors;
-    if (st === 'ProvenFalse') return cfg.falseColors;
-    return cfg.unknownColors;
+    const st = getClassStatusForProperty(cls, activeProperty);
+    if (st === 'ProvenTrue') return GREEN_SCHEME;
+    if (st === 'ProvenFalse') return RED_SCHEME;
+    return GRAY_SCHEME;
   };
 
   const describeClassInvariant = (cls: SampledClassSummary): string => {
-    if (colorBy === 'abelianization') {
-      return `G/[G,G] = ${cls.abelianization}`;
-    }
-    const cfg = BOOLEAN_INVARIANT_CONFIGS[colorBy];
-    const st = getClassStatusForProperty(cls, colorBy);
+    const cfg = BOOLEAN_INVARIANT_CONFIGS[activeProperty];
+    const st = getClassStatusForProperty(cls, activeProperty);
     if (st === 'ProvenTrue') return cfg.trueLabel;
     if (st === 'ProvenFalse') return cfg.falseLabel;
     return cfg.unknownLabel;
@@ -550,34 +1056,25 @@ export function ClassBubbleChart({
   const describeGroupInvariantBreakdown = (
     groupClasses: readonly SampledClassSummary[]
   ): string => {
-    if (colorBy === 'abelianization') {
-      const uniqueAbs = new Set(groupClasses.map((c) => c.abelianization));
-      return `${uniqueAbs.size} distinct abelianization${uniqueAbs.size === 1 ? '' : 's'}`;
-    }
-    const cfg = BOOLEAN_INVARIANT_CONFIGS[colorBy];
-    let t = 0;
-    let f = 0;
-    let u = 0;
-    for (const c of groupClasses) {
-      const st = getClassStatusForProperty(c, colorBy);
-      if (st === 'ProvenTrue') t++;
-      else if (st === 'ProvenFalse') f++;
-      else u++;
-    }
+    const cfg = BOOLEAN_INVARIANT_CONFIGS[activeProperty];
+    const { trueCount, falseCount, unknownCount } = getGroupStatusCounts(
+      groupClasses,
+      activeProperty
+    );
     const parts: string[] = [];
-    if (t > 0) parts.push(`${t} ${cfg.trueLabel}`);
-    if (f > 0) parts.push(`${f} ${cfg.falseLabel}`);
-    if (u > 0) parts.push(`${u} ${cfg.unknownLabel}`);
+    if (trueCount > 0) parts.push(`${trueCount} ${cfg.trueLabel}`);
+    if (falseCount > 0) parts.push(`${falseCount} ${cfg.falseLabel}`);
+    if (unknownCount > 0) parts.push(`${unknownCount} ${cfg.unknownLabel}`);
     return parts.join(', ');
   };
 
   if (classes.length === 0) return null;
 
-  const pad = 18;
+  const pad = 22;
   const vbX = layout.minX - pad;
   const vbY = layout.minY - pad;
-  const vbW = Math.max(240, layout.maxX - layout.minX + pad * 2);
-  const vbH = Math.max(140, layout.maxY - layout.minY + pad * 2);
+  const vbW = Math.max(260, layout.maxX - layout.minX + pad * 2);
+  const vbH = Math.max(160, layout.maxY - layout.minY + pad * 2);
 
   const formatRep = (id: string): string => {
     try {
@@ -587,28 +1084,60 @@ export function ClassBubbleChart({
     }
   };
 
-  const activeBoolCfg =
-    colorBy === 'abelianization' ? null : BOOLEAN_INVARIANT_CONFIGS[colorBy];
+  const activeBoolCfg = BOOLEAN_INVARIANT_CONFIGS[activeProperty];
 
   return (
     <div className="bubble-chart-container">
       <div className="bubble-controls-bar">
-        <label className="selector-field muted" style={{ fontSize: '0.84rem' }}>
-          <span>Color by</span>
-          <select
-            className="select"
-            style={{ width: 225, padding: '0.32rem 0.55rem', fontSize: '0.84rem' }}
-            value={colorBy}
-            onChange={(e) => setColorBy(e.target.value as BubbleColorInvariant)}
-            aria-label="Color bubbles by invariant"
-          >
-            {COLOR_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="bubble-legend">
+          <span className="bubble-legend-item">
+            <span
+              className="bubble-swatch"
+              style={{
+                background: GREEN_SCHEME.fill,
+                borderColor: GREEN_SCHEME.stroke,
+              }}
+            />
+            {activeBoolCfg.trueLabel} ({booleanLegendCounts.trueCount})
+          </span>
+          <span className="bubble-legend-item">
+            <span
+              className="bubble-swatch"
+              style={{
+                background: RED_SCHEME.fill,
+                borderColor: RED_SCHEME.stroke,
+              }}
+            />
+            {activeBoolCfg.falseLabel} ({booleanLegendCounts.falseCount})
+          </span>
+          <span className="bubble-legend-item">
+            <span
+              className="bubble-swatch"
+              style={{
+                background: GRAY_SCHEME.fill,
+                borderColor: GRAY_SCHEME.stroke,
+              }}
+            />
+            {activeBoolCfg.unknownLabel} ({booleanLegendCounts.unknownCount})
+          </span>
+          <span className="bubble-legend-item">
+            <span
+              className="bubble-swatch bubble-swatch-square"
+              style={{
+                background: '#fffbeb',
+                borderColor: '#b45309',
+                borderStyle: 'dashed',
+              }}
+            />
+            Multi-class summary
+          </span>
+          {showEdges && effectiveTotalPairs > 0 && (
+            <span className="bubble-legend-item">
+              <span className="bubble-edge-swatch" />
+              Potential ≅
+            </span>
+          )}
+        </div>
 
         <div className="flex-row" style={{ gap: '0.6rem' }}>
           <label className="bubble-edge-toggle">
@@ -637,372 +1166,378 @@ export function ClassBubbleChart({
         </div>
       </div>
 
-      <div className="bubble-legend">
-        {activeBoolCfg && booleanLegendCounts ? (
-          <>
-            {colorBy === 'finite' ? (
-              <>
-                <span className="bubble-legend-item">
-                  <span
-                    className="bubble-swatch"
-                    style={{
-                      background: activeBoolCfg.falseColors.fill,
-                      borderColor: activeBoolCfg.falseColors.stroke,
-                    }}
-                  />
-                  {activeBoolCfg.falseLabel} ({booleanLegendCounts.falseCount})
-                </span>
-                <span className="bubble-legend-item">
-                  <span
-                    className="bubble-swatch"
-                    style={{
-                      background: activeBoolCfg.trueColors.fill,
-                      borderColor: activeBoolCfg.trueColors.stroke,
-                    }}
-                  />
-                  {activeBoolCfg.trueLabel} ({booleanLegendCounts.trueCount})
-                </span>
-              </>
-            ) : (
-              <>
-                <span className="bubble-legend-item">
-                  <span
-                    className="bubble-swatch"
-                    style={{
-                      background: activeBoolCfg.trueColors.fill,
-                      borderColor: activeBoolCfg.trueColors.stroke,
-                    }}
-                  />
-                  {activeBoolCfg.trueLabel} ({booleanLegendCounts.trueCount})
-                </span>
-                <span className="bubble-legend-item">
-                  <span
-                    className="bubble-swatch"
-                    style={{
-                      background: activeBoolCfg.falseColors.fill,
-                      borderColor: activeBoolCfg.falseColors.stroke,
-                    }}
-                  />
-                  {activeBoolCfg.falseLabel} ({booleanLegendCounts.falseCount})
-                </span>
-              </>
+      <div className="bubble-chart-workspace">
+        <div className="bubble-chart-canvas">
+          <svg
+            viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
+            className="bubble-chart-svg"
+            role="img"
+            aria-label="Isomorphism classes bubble visualization"
+          >
+            {/* Potential isomorphism edges rendered beneath bubbles */}
+            {showEdges && bubbleEdges.length > 0 && (
+              <g className="bubble-edges-layer">
+                {bubbleEdges.map((edge) => {
+                  const isEdgeHovered = hoveredEdgeKey === edge.key;
+                  const isEdgeExpanded = expandedEdgeKey === edge.key;
+                  const isIncidentToHoveredBubble =
+                    hoveredKey !== null &&
+                    (edge.sourceBubbleKey === hoveredKey ||
+                      edge.targetBubbleKey === hoveredKey);
+                  const dimmed =
+                    (hoveredKey !== null && !isIncidentToHoveredBubble) ||
+                    (hoveredEdgeKey !== null && !isEdgeHovered);
+                  const highlighted =
+                    isEdgeHovered || isEdgeExpanded || isIncidentToHoveredBubble;
+
+                  const hasCurve =
+                    edge.cx !== undefined && edge.cy !== undefined;
+                  const pathD = hasCurve
+                    ? `M ${edge.x1} ${edge.y1} Q ${edge.cx} ${edge.cy} ${edge.x2} ${edge.y2}`
+                    : undefined;
+                  const mx = hasCurve
+                    ? 0.25 * edge.x1 + 0.5 * edge.cx! + 0.25 * edge.x2
+                    : (edge.x1 + edge.x2) / 2;
+                  const my = hasCurve
+                    ? 0.25 * edge.y1 + 0.5 * edge.cy! + 0.25 * edge.y2
+                    : (edge.y1 + edge.y2) / 2;
+
+                  const strokeWidth = highlighted
+                    ? Math.min(4, 2 + Math.log10(edge.pairs.length + 1))
+                    : Math.min(2.8, 1.3 + Math.log10(edge.pairs.length + 1) * 0.6);
+
+                  return (
+                    <g
+                      key={edge.key}
+                      className="bubble-edge"
+                      onMouseEnter={() => setHoveredEdgeKey(edge.key)}
+                      onMouseLeave={() => setHoveredEdgeKey(null)}
+                      onClick={() => {
+                        if (edge.isDirectSinglePair && edge.pairs.length === 1) {
+                          const p = edge.pairs[0];
+                          navigateTo(buildConnectHref(p.sourceRepId, p.targetRepId));
+                        } else {
+                          setExpandedGroupSize(null);
+                          setExpandedEdgeKey((prev) =>
+                            prev === edge.key ? null : edge.key
+                          );
+                        }
+                      }}
+                    >
+                      {/* Generous invisible hit area for easy hovering/clicking */}
+                      {hasCurve ? (
+                        <>
+                          <path
+                            d={pathD}
+                            fill="none"
+                            stroke="transparent"
+                            strokeWidth={12}
+                          />
+                          <path
+                            d={pathD}
+                            fill="none"
+                            stroke={highlighted ? '#6d28d9' : '#7c3aed'}
+                            strokeWidth={strokeWidth}
+                            strokeDasharray={highlighted ? undefined : '4 3'}
+                            opacity={dimmed ? 0.16 : highlighted ? 0.92 : 0.62}
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <line
+                            x1={edge.x1}
+                            y1={edge.y1}
+                            x2={edge.x2}
+                            y2={edge.y2}
+                            stroke="transparent"
+                            strokeWidth={12}
+                          />
+                          <line
+                            x1={edge.x1}
+                            y1={edge.y1}
+                            x2={edge.x2}
+                            y2={edge.y2}
+                            stroke={highlighted ? '#6d28d9' : '#7c3aed'}
+                            strokeWidth={strokeWidth}
+                            strokeDasharray={highlighted ? undefined : '4 3'}
+                            opacity={dimmed ? 0.16 : highlighted ? 0.92 : 0.62}
+                          />
+                        </>
+                      )}
+                      {(edge.pairs.length > 1 || highlighted) && (
+                        <g transform={`translate(${mx}, ${my})`}>
+                          <rect
+                            x={-13}
+                            y={-8}
+                            width={26}
+                            height={16}
+                            rx={8}
+                            fill={highlighted ? '#6d28d9' : '#f5f3ff'}
+                            stroke="#7c3aed"
+                            strokeWidth={1}
+                            opacity={dimmed ? 0.2 : 0.96}
+                          />
+                          <text
+                            dy="0.33em"
+                            textAnchor="middle"
+                            fontSize={8.5}
+                            fontWeight={700}
+                            fill={highlighted ? '#ffffff' : '#5b21b6'}
+                          >
+                            {edge.pairs.length > 999
+                              ? '999+'
+                              : edge.pairs.length === 1
+                                ? '?≅'
+                                : edge.pairs.length}
+                          </text>
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
             )}
-            <span className="bubble-legend-item">
-              <span
-                className="bubble-swatch"
-                style={{
-                  background: activeBoolCfg.unknownColors.fill,
-                  borderColor: activeBoolCfg.unknownColors.stroke,
-                }}
-              />
-              {activeBoolCfg.unknownLabel} ({booleanLegendCounts.unknownCount})
-            </span>
-          </>
-        ) : (
-          <>
-            {abelianizationColorInfo.topEntries.map((entry) => (
-              <span key={entry.label} className="bubble-legend-item">
-                <span
-                  className="bubble-swatch"
-                  style={{
-                    background: entry.colors.fill,
-                    borderColor: entry.colors.stroke,
-                  }}
-                />
-                <code>{entry.label}</code> ({entry.count})
-              </span>
-            ))}
-            {abelianizationColorInfo.otherCount > 0 && (
-              <span className="bubble-legend-item">
-                <span
-                  className="bubble-swatch"
-                  style={{
-                    background: SLATE_SCHEME.fill,
-                    borderColor: SLATE_SCHEME.stroke,
-                  }}
-                />
-                Other ({abelianizationColorInfo.otherCount})
-              </span>
-            )}
-          </>
-        )}
 
-        <span className="bubble-legend-item">
-          <span
-            className="bubble-swatch"
-            style={{
-              background: '#fef3c7',
-              borderColor: '#b45309',
-              borderStyle: 'dashed',
-            }}
-          />
-          Multi-class summary bubble
-        </span>
+            {layout.placed.map(({ item, x, y }) => {
+              const isHovered = hoveredKey === item.key;
+              const isConnectedToHoveredEdge =
+                hoveredEdge !== null &&
+                (hoveredEdge.sourceBubbleKey === item.key ||
+                  hoveredEdge.targetBubbleKey === item.key);
 
-        {showEdges && effectiveTotalPairs > 0 && (
-          <span className="bubble-legend-item">
-            <span className="bubble-edge-swatch" />
-            Potentially isomorphic (click edge to link)
-          </span>
-        )}
-      </div>
+              if (item.kind === 'single') {
+                const colors = getSingleColors(item.cls);
+                const r = item.radius;
+                const shortId =
+                  item.cls.standardRepresentativeId.length > 9
+                    ? `${item.cls.standardRepresentativeId.slice(0, 8)}…`
+                    : item.cls.standardRepresentativeId;
 
-      <svg
-        viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
-        className="bubble-chart-svg"
-        role="img"
-        aria-label="Isomorphism classes bubble visualization"
-      >
-        {/* Potential isomorphism edges rendered beneath bubbles */}
-        {showEdges && bubbleEdges.length > 0 && (
-          <g className="bubble-edges-layer">
-            {bubbleEdges.map((edge) => {
-              const isEdgeHovered = hoveredEdgeKey === edge.key;
-              const isEdgeExpanded = expandedEdgeKey === edge.key;
-              const isIncidentToHoveredBubble =
-                hoveredKey !== null &&
-                (edge.sourceBubbleKey === hoveredKey ||
-                  edge.targetBubbleKey === hoveredKey);
-              const dimmed =
-                (hoveredKey !== null && !isIncidentToHoveredBubble) ||
-                (hoveredEdgeKey !== null && !isEdgeHovered);
-              const highlighted =
-                isEdgeHovered || isEdgeExpanded || isIncidentToHoveredBubble;
-              const mx = (edge.x1 + edge.x2) / 2;
-              const my = (edge.y1 + edge.y2) / 2;
+                return (
+                  <g
+                    key={item.key}
+                    className="bubble-node"
+                    transform={`translate(${x}, ${y})`}
+                    onMouseEnter={() => setHoveredKey(item.key)}
+                    onMouseLeave={() => setHoveredKey(null)}
+                    onClick={() =>
+                      navigateTo(buildClassHref(item.cls.standardRepresentativeId))
+                    }
+                  >
+                    <circle
+                      r={isHovered || isConnectedToHoveredEdge ? r + 2 : r}
+                      fill={colors.fill}
+                      stroke={isConnectedToHoveredEdge ? '#6d28d9' : colors.stroke}
+                      strokeWidth={isHovered || isConnectedToHoveredEdge ? 2.6 : 1.6}
+                    />
+                    {r >= 22 ? (
+                      <>
+                        <text
+                          y={-3}
+                          textAnchor="middle"
+                          fontSize={Math.min(13, r * 0.42)}
+                          fontWeight={700}
+                          fill={colors.text}
+                        >
+                          {item.cls.sampleCount}
+                        </text>
+                        <text
+                          y={10}
+                          textAnchor="middle"
+                          fontSize={Math.min(9.5, r * 0.28)}
+                          fontFamily="var(--mono)"
+                          fill={colors.text}
+                          opacity={0.85}
+                        >
+                          {shortId}
+                        </text>
+                      </>
+                    ) : (
+                      <text
+                        dy="0.34em"
+                        textAnchor="middle"
+                        fontSize={Math.min(11, r * 0.6)}
+                        fontWeight={700}
+                        fill={colors.text}
+                      >
+                        {item.cls.sampleCount}
+                      </text>
+                    )}
+                  </g>
+                );
+              }
+
+              // Multi-class summary square with subtle green/red/gray breakdown split bar
+              const half = item.radius;
+              const isExpanded = expandedGroupSize === item.classSize;
+              const isActive = isHovered || isExpanded || isConnectedToHoveredEdge;
+              const drawHalf = isActive ? half + 2 : half;
+              const intraPairs = intraGroupPairsByKey.get(item.key) ?? [];
+
+              const counts = getGroupStatusCounts(item.classes, activeProperty);
+              const total = Math.max(
+                1,
+                counts.trueCount + counts.falseCount + counts.unknownCount
+              );
+              const barW = Math.max(20, half * 2 - 16);
+              const barH = 5.5;
+              const barX = -barW / 2;
+              const barY = half - 11;
+              const trueW = (counts.trueCount / total) * barW;
+              const falseW = (counts.falseCount / total) * barW;
+              const unknownW = Math.max(0, barW - trueW - falseW);
 
               return (
                 <g
-                  key={edge.key}
-                  className="bubble-edge"
-                  onMouseEnter={() => setHoveredEdgeKey(edge.key)}
-                  onMouseLeave={() => setHoveredEdgeKey(null)}
+                  key={item.key}
+                  className="bubble-node bubble-node-group"
+                  transform={`translate(${x}, ${y})`}
+                  onMouseEnter={() => setHoveredKey(item.key)}
+                  onMouseLeave={() => setHoveredKey(null)}
                   onClick={() => {
-                    if (edge.isDirectSinglePair && edge.pairs.length === 1) {
-                      const p = edge.pairs[0];
-                      navigateTo(buildConnectHref(p.sourceRepId, p.targetRepId));
-                    } else {
-                      setExpandedGroupSize(null);
-                      setExpandedEdgeKey((prev) =>
-                        prev === edge.key ? null : edge.key
-                      );
-                    }
+                    setExpandedEdgeKey(null);
+                    setExpandedGroupSize((prev) =>
+                      prev === item.classSize ? null : item.classSize
+                    );
                   }}
                 >
-                  {/* Generous invisible hit area for easy hovering/clicking */}
-                  <line
-                    x1={edge.x1}
-                    y1={edge.y1}
-                    x2={edge.x2}
-                    y2={edge.y2}
-                    stroke="transparent"
-                    strokeWidth={12}
+                  <rect
+                    x={-drawHalf}
+                    y={-drawHalf}
+                    width={drawHalf * 2}
+                    height={drawHalf * 2}
+                    rx={7}
+                    ry={7}
+                    fill="#fffbeb"
+                    stroke={isConnectedToHoveredEdge ? '#6d28d9' : '#b45309'}
+                    strokeWidth={isActive ? 2.5 : 1.7}
+                    strokeDasharray="5 3"
                   />
-                  <line
-                    x1={edge.x1}
-                    y1={edge.y1}
-                    x2={edge.x2}
-                    y2={edge.y2}
-                    stroke={highlighted ? '#6d28d9' : '#7c3aed'}
-                    strokeWidth={
-                      highlighted
-                        ? Math.min(4, 2 + Math.log10(edge.pairs.length + 1))
-                        : Math.min(2.8, 1.3 + Math.log10(edge.pairs.length + 1) * 0.6)
-                    }
-                    strokeDasharray={highlighted ? undefined : '4 3'}
-                    opacity={dimmed ? 0.16 : highlighted ? 0.92 : 0.58}
-                  />
-                  {(edge.pairs.length > 1 || highlighted) && (
-                    <g transform={`translate(${mx}, ${my})`}>
+                  <text
+                    y={half >= 38 ? -11 : -8}
+                    textAnchor="middle"
+                    fontSize={Math.min(12.5, half * 0.32)}
+                    fontWeight={700}
+                    fill="#92400e"
+                  >
+                    {item.classCount.toLocaleString()}×
+                  </text>
+                  <text
+                    y={half >= 38 ? 3 : 5}
+                    textAnchor="middle"
+                    fontSize={Math.min(10.5, half * 0.27)}
+                    fontWeight={600}
+                    fill="#92400e"
+                  >
+                    size {item.classSize}
+                  </text>
+                  {half >= 38 && (
+                    <text
+                      y={15}
+                      textAnchor="middle"
+                      fontSize={8.5}
+                      fill="#b45309"
+                      opacity={0.85}
+                    >
+                      ({item.totalPresentations.toLocaleString()} pres.)
+                    </text>
+                  )}
+
+                  {/* Subtle proportional property split bar */}
+                  <g>
+                    {trueW > 0 && (
                       <rect
-                        x={-13}
-                        y={-8}
-                        width={26}
-                        height={16}
-                        rx={8}
-                        fill={highlighted ? '#6d28d9' : '#f5f3ff'}
-                        stroke="#7c3aed"
-                        strokeWidth={1}
-                        opacity={dimmed ? 0.2 : 0.96}
+                        x={barX}
+                        y={barY}
+                        width={trueW}
+                        height={barH}
+                        fill={SPLIT_BAR_COLORS.true}
                       />
+                    )}
+                    {falseW > 0 && (
+                      <rect
+                        x={barX + trueW}
+                        y={barY}
+                        width={falseW}
+                        height={barH}
+                        fill={SPLIT_BAR_COLORS.false}
+                      />
+                    )}
+                    {unknownW > 0 && (
+                      <rect
+                        x={barX + trueW + falseW}
+                        y={barY}
+                        width={unknownW}
+                        height={barH}
+                        fill={SPLIT_BAR_COLORS.unknown}
+                      />
+                    )}
+                    <rect
+                      x={barX}
+                      y={barY}
+                      width={barW}
+                      height={barH}
+                      rx={1.5}
+                      ry={1.5}
+                      fill="none"
+                      stroke="rgba(146, 64, 14, 0.28)"
+                      strokeWidth={0.75}
+                    />
+                  </g>
+
+                  {showEdges && intraPairs.length > 0 && (
+                    <g transform={`translate(${half - 2}, ${-half + 2})`}>
+                      <circle r={9.5} fill="#7c3aed" stroke="#ffffff" strokeWidth={1.5} />
                       <text
                         dy="0.33em"
                         textAnchor="middle"
-                        fontSize={8.5}
+                        fontSize={7.5}
                         fontWeight={700}
-                        fill={highlighted ? '#ffffff' : '#5b21b6'}
+                        fill="#ffffff"
                       >
-                        {edge.pairs.length > 999
-                          ? '999+'
-                          : edge.pairs.length === 1
-                            ? '?≅'
-                            : edge.pairs.length}
+                        {intraPairs.length > 99 ? '99+' : intraPairs.length}
                       </text>
                     </g>
                   )}
                 </g>
               );
             })}
-          </g>
-        )}
+          </svg>
+        </div>
 
-        {layout.placed.map(({ item, x, y }) => {
-          const isHovered = hoveredKey === item.key;
-          const isConnectedToHoveredEdge =
-            hoveredEdge !== null &&
-            (hoveredEdge.sourceBubbleKey === item.key ||
-              hoveredEdge.targetBubbleKey === item.key);
-
-          if (item.kind === 'single') {
-            const colors = getSingleColors(item.cls);
-            const r = item.radius;
-            const shortId =
-              item.cls.standardRepresentativeId.length > 9
-                ? `${item.cls.standardRepresentativeId.slice(0, 8)}…`
-                : item.cls.standardRepresentativeId;
-
-            return (
-              <g
-                key={item.key}
-                className="bubble-node"
-                transform={`translate(${x}, ${y})`}
-                onMouseEnter={() => setHoveredKey(item.key)}
-                onMouseLeave={() => setHoveredKey(null)}
-                onClick={() => navigateTo(buildClassHref(item.cls.standardRepresentativeId))}
-              >
-                <circle
-                  r={isHovered || isConnectedToHoveredEdge ? r + 2 : r}
-                  fill={colors.fill}
-                  stroke={isConnectedToHoveredEdge ? '#6d28d9' : colors.stroke}
-                  strokeWidth={isHovered || isConnectedToHoveredEdge ? 2.6 : 1.6}
-                />
-                {r >= 22 ? (
-                  <>
-                    <text
-                      y={-3}
-                      textAnchor="middle"
-                      fontSize={Math.min(13, r * 0.42)}
-                      fontWeight={700}
-                      fill={colors.text}
-                    >
-                      {item.cls.sampleCount}
-                    </text>
-                    <text
-                      y={10}
-                      textAnchor="middle"
-                      fontSize={Math.min(9.5, r * 0.28)}
-                      fontFamily="var(--mono)"
-                      fill={colors.text}
-                      opacity={0.85}
-                    >
-                      {shortId}
-                    </text>
-                  </>
-                ) : (
-                  <text
-                    dy="0.34em"
-                    textAnchor="middle"
-                    fontSize={Math.min(11, r * 0.6)}
-                    fontWeight={700}
-                    fill={colors.text}
-                  >
-                    {item.cls.sampleCount}
-                  </text>
-                )}
-              </g>
-            );
-          }
-
-          // Multi-class summary bubble (depicts many classes of the same size)
-          const r = item.radius;
-          const isExpanded = expandedGroupSize === item.classSize;
-          const intraPairs = intraGroupPairsByKey.get(item.key) ?? [];
-          const dotAngles = [0, 1, 2, 3, 4, 5, 6, 7];
-
-          return (
-            <g
-              key={item.key}
-              className="bubble-node bubble-node-group"
-              transform={`translate(${x}, ${y})`}
-              onMouseEnter={() => setHoveredKey(item.key)}
-              onMouseLeave={() => setHoveredKey(null)}
-              onClick={() => {
-                setExpandedEdgeKey(null);
-                setExpandedGroupSize((prev) =>
-                  prev === item.classSize ? null : item.classSize
-                );
-              }}
-            >
-              <circle
-                r={isHovered || isExpanded || isConnectedToHoveredEdge ? r + 2.5 : r}
-                fill="#fffbeb"
-                stroke={isConnectedToHoveredEdge ? '#6d28d9' : '#b45309'}
-                strokeWidth={
-                  isHovered || isExpanded || isConnectedToHoveredEdge ? 2.5 : 1.7
-                }
-                strokeDasharray="5 3"
-              />
-              {dotAngles.map((idx) => {
-                const a = (idx * Math.PI * 2) / dotAngles.length;
-                const dr = r * 0.72;
-                return (
-                  <circle
-                    key={idx}
-                    cx={Math.cos(a) * dr}
-                    cy={Math.sin(a) * dr}
-                    r={2.1}
-                    fill="#d97706"
-                    opacity={0.35}
-                  />
-                );
-              })}
-              <text
-                y={-5}
-                textAnchor="middle"
-                fontSize={Math.min(12.5, r * 0.3)}
-                fontWeight={700}
-                fill="#92400e"
-              >
-                {item.classCount.toLocaleString()}×
-              </text>
-              <text
-                y={9}
-                textAnchor="middle"
-                fontSize={Math.min(10.5, r * 0.25)}
-                fontWeight={600}
-                fill="#92400e"
-              >
-                size {item.classSize}
-              </text>
-              {r >= 38 && (
-                <text
-                  y={21}
-                  textAnchor="middle"
-                  fontSize={8.5}
-                  fill="#b45309"
-                  opacity={0.85}
+        <aside
+          className="bubble-property-sidebar"
+          aria-label="Color bubbles by property"
+          onMouseLeave={() => setHoveredProperty(null)}
+        >
+          <div className="bubble-sidebar-heading">Properties</div>
+          <div className="bubble-sidebar-list">
+            {PROPERTY_ORDER.map((prop) => {
+              const cfg = BOOLEAN_INVARIANT_CONFIGS[prop];
+              const isPinned = pinnedProperty === prop;
+              const isPreviewed = hoveredProperty === prop;
+              return (
+                <button
+                  key={prop}
+                  type="button"
+                  className={`bubble-prop-btn${isPinned ? ' is-pinned' : ''}${
+                    isPreviewed ? ' is-hovered' : ''
+                  }`}
+                  title={cfg.label}
+                  aria-pressed={isPinned}
+                  onMouseEnter={() => setHoveredProperty(prop)}
+                  onFocus={() => setHoveredProperty(prop)}
+                  onBlur={() => setHoveredProperty(null)}
+                  onClick={() => setPinnedProperty(prop)}
                 >
-                  ({item.totalPresentations.toLocaleString()} pres.)
-                </text>
-              )}
-              {showEdges && intraPairs.length > 0 && (
-                <g transform={`translate(${r * 0.68}, ${-r * 0.68})`}>
-                  <circle r={9.5} fill="#7c3aed" stroke="#ffffff" strokeWidth={1.5} />
-                  <text
-                    dy="0.33em"
-                    textAnchor="middle"
-                    fontSize={7.5}
-                    fontWeight={700}
-                    fill="#ffffff"
-                  >
-                    {intraPairs.length > 99 ? '99+' : intraPairs.length}
-                  </text>
-                </g>
-              )}
-            </g>
-          );
-        })}
-      </svg>
+                  <span className="bubble-prop-label">{cfg.sidebarLabel}</span>
+                  {isPinned && <span className="bubble-prop-pin" aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+      </div>
 
       <div className="bubble-status-bar muted">
         {hoveredEdge ? (
@@ -1034,7 +1569,7 @@ export function ClassBubbleChart({
             </span>
           ) : (
             <span>
-              <strong>Multi-class summary bubble:</strong> depicts{' '}
+              <strong>Multi-class summary square:</strong> depicts{' '}
               <strong>{hoveredItem.classCount.toLocaleString()}</strong> distinct classes of size{' '}
               <strong>{hoveredItem.classSize}</strong> ({hoveredItem.totalPresentations.toLocaleString()}{' '}
               total presentations) · {describeGroupInvariantBreakdown(hoveredItem.classes)}
@@ -1046,12 +1581,12 @@ export function ClassBubbleChart({
           )
         ) : (
           <span>
-            Each ball represents an isomorphism class sized by member count in this sample.
+            Each circle represents an isomorphism class sized by member count in this sample; squares summarize many classes of equal size.
             {showEdges && effectiveTotalPairs > 0
               ? ` Purple dashed edges connect classes with no conflicting invariants (${effectiveTotalPairs.toLocaleString()} open ${
                   effectiveTotalPairs === 1 ? 'pair' : 'pairs'
-                }${edgesTruncated ? `; showing top ${MAX_RENDERED_BUBBLE_EDGES} bubble links` : ''}). Click any ball or edge to inspect.`
-              : ' Click any ball to inspect.'}
+                }${edgesTruncated ? `; showing top ${MAX_RENDERED_BUBBLE_EDGES} links` : ''}). Click any node or edge to inspect.`
+              : ' Click any node to inspect.'}
           </span>
         )}
       </div>
