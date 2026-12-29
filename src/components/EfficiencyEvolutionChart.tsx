@@ -324,8 +324,8 @@ export function EfficiencyEvolutionChart({
             </strong>{' '}
             <span className="muted">({active.pt.count.toLocaleString()} pres.)</span>
             {activeIdx === widestGapIdx && active.pt.gap > 0 && hoverIdx === null && (
-              <span className="badge badge-warn" style={{ marginLeft: 8 }}>
-                Widest gap
+              <span className="muted" style={{ marginLeft: 6, fontSize: '0.8rem' }}>
+                · widest gap
               </span>
             )}
           </div>

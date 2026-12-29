@@ -93,7 +93,9 @@ function WitnessMathInspector({
                     {group.subtitle}
                   </div>
                 </div>
-                <span className="badge">{countLabel}</span>
+                <span className="muted" style={{ fontSize: '0.82rem' }}>
+                  {countLabel}
+                </span>
               </div>
 
               {group.rows.length === 0 ? (
@@ -336,24 +338,26 @@ export function IsomorphismEntryPage({
                 }}
               >
                 <div className="flex-between">
-                  <div className="flex-row">
+                  <div className="flex-row" style={{ gap: '0.45rem' }}>
                     <strong>{edge.note ?? edge.id}</strong>
-                    {(() => {
-                      const algoDoc = getAlgorithmDoc(edge.verifiedBy);
-                      return algoDoc ? (
-                        <a
-                          href={buildAlgorithmHref(algoDoc.id)}
-                          className="badge badge-true"
-                          style={{ textDecoration: 'none' }}
-                          title={`Algorithm: ${algoDoc.name} (${edge.verifiedBy})`}
-                        >
-                          {formatProofMethodLabel(edge.verifiedBy)}
-                        </a>
-                      ) : (
-                        <span className="badge badge-true">{edge.verifiedBy}</span>
-                      );
-                    })()}
-                    {isLocal && <span className="badge badge-info">Local Draft</span>}
+                    <span className="muted" style={{ fontSize: '0.84rem' }}>
+                      ·{' '}
+                      {(() => {
+                        const algoDoc = getAlgorithmDoc(edge.verifiedBy);
+                        return algoDoc ? (
+                          <a
+                            href={buildAlgorithmHref(algoDoc.id)}
+                            className="algo-inline-link"
+                            title={`Algorithm: ${algoDoc.name} (${edge.verifiedBy})`}
+                          >
+                            {formatProofMethodLabel(edge.verifiedBy)}
+                          </a>
+                        ) : (
+                          edge.verifiedBy
+                        );
+                      })()}
+                      {isLocal ? ' · local draft' : ''}
+                    </span>
                   </div>
                   {isLocal && (
                     <button
@@ -403,7 +407,9 @@ export function IsomorphismEntryPage({
             <h2 className="card-title" style={{ margin: 0 }}>
               Composed Isomorphism ({composedPath.edgePath.length} steps)
             </h2>
-            <span className="badge badge-info">Transitive</span>
+            <span className="muted" style={{ fontSize: '0.82rem' }}>
+              Transitive
+            </span>
           </div>
 
           <div

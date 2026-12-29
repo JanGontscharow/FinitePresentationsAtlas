@@ -44,8 +44,8 @@ export function Layout({ route, children }: LayoutProps) {
             >
               Verify &amp; Link
               {stats.localEdges > 0 && (
-                <span className="badge badge-info" style={{ marginLeft: 6 }}>
-                  +{stats.localEdges}
+                <span className="muted" style={{ marginLeft: 4, fontSize: '0.82rem' }}>
+                  ({stats.localEdges})
                 </span>
               )}
             </a>

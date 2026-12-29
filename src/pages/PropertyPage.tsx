@@ -1,6 +1,5 @@
 import {
   getAlgorithmDoc,
-  getDecidabilityBadgeClass,
   getPropertyDoc,
   PROPERTY_DOCS,
 } from '../data/knowledgeCatalog';
@@ -44,9 +43,6 @@ export function PropertyPage({ id }: { id: string }) {
             </p>
           </div>
           <div className="flex-row">
-            <span className={`badge ${getDecidabilityBadgeClass(doc.decidability)}`}>
-              {doc.decidability}
-            </span>
             <a href="#/docs" className="btn btn-sm">
               All Docs
             </a>
@@ -71,7 +67,7 @@ export function PropertyPage({ id }: { id: string }) {
             <h2 className="card-title" style={{ margin: 0 }}>
               Decidability
             </h2>
-            <span className={`badge ${getDecidabilityBadgeClass(doc.decidability)}`}>
+            <span className="muted" style={{ fontSize: '0.84rem', fontWeight: 600 }}>
               {doc.decidability}
             </span>
           </div>
@@ -95,11 +91,7 @@ export function PropertyPage({ id }: { id: string }) {
               >
                 <div className="flex-between" style={{ width: '100%' }}>
                   <strong>{algo.name}</strong>
-                  <span
-                    className={`badge ${
-                      algo.implementedInAtlas ? 'badge-true' : 'badge-info'
-                    }`}
-                  >
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>
                     {algo.implementedInAtlas ? 'In Atlas' : 'Reference'}
                   </span>
                 </div>
@@ -115,13 +107,9 @@ export function PropertyPage({ id }: { id: string }) {
       {relatedProperties.length > 0 && (
         <section className="card">
           <h2 className="card-title">Related Properties</h2>
-          <div className="chips" style={{ marginTop: 0 }}>
+          <div className="inline-links">
             {relatedProperties.map((prop) => (
-              <a
-                key={prop.id}
-                href={buildPropertyHref(prop.id)}
-                className="chip"
-              >
+              <a key={prop.id} href={buildPropertyHref(prop.id)}>
                 {prop.label}
               </a>
             ))}
@@ -132,12 +120,12 @@ export function PropertyPage({ id }: { id: string }) {
       <section className="card">
         <details>
           <summary>All tracked properties ({PROPERTY_DOCS.length})</summary>
-          <div className="chips" style={{ marginTop: '0.65rem' }}>
+          <div className="inline-links" style={{ marginTop: '0.65rem' }}>
             {PROPERTY_DOCS.map((prop) => (
               <a
                 key={prop.id}
                 href={buildPropertyHref(prop.id)}
-                className={`chip ${prop.id === doc.id ? 'chip-active' : ''}`}
+                className={prop.id === doc.id ? 'inline-link-active' : undefined}
               >
                 {prop.shortName}
               </a>

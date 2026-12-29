@@ -33,6 +33,7 @@ This repository deals with combinatorial enumeration, presentation standardizati
 
 - **Build only what was requested.** Never add unrequested UI chrome — no supplementary badges, status pills, counter tags, telemetry readouts, helper callouts, subtitles, or decorative cards unless the user explicitly asks for them.
 - **Suggest instead of injecting.** If an extra indicator or UI element seems helpful, leave it out of the implementation and mention it briefly as an optional idea in your reply.
+- **On-demand knowledge (LMFDB "knowl" principle).** Keep pages uncluttered by default — do not dump explanations, definitions, or secondary details up front. Reveal extra knowledge dynamically on user request (e.g., clickable terms that expand inline explanations or collapsible disclosure sections).
 - **Follow the academic reference aesthetic.** Keep pages calm, typographic, and sparse in color (LMFDB / Wikipedia style). Reserve `.badge` strictly for core mathematical truth values and error/conflict states; render supplementary metadata as quiet plain text or omit it. For any task touching `src/pages/`, `src/components/`, or `src/styles.css`, read `.agents/skills/ui-style-guide/SKILL.md`.
 
 

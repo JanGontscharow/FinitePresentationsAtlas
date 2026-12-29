@@ -62,7 +62,26 @@ Pill badges (`.badge`, `.badge-info`, `.badge-true`, `.badge-false`,
     rendering long collections of IDs (e.g., class members, related properties)
     rather than turning every link into a bordered pill.
 
-## 4. Academic Reference Aesthetics
+## 4. Progressive Disclosure & On-Demand Knowledge (LMFDB "Knowl" Principle)
+
+Pages should feel **calm, sparse, and dynamic** rather than dumping every
+definition, proof detail, and metadata caveat onto the screen at once.
+
+- **Extra knowledge on request:** Inspired by LMFDB's *knowls*, keep
+  explanations, definitions, decidability notes, and secondary metadata hidden
+  until the user clicks a term or disclosure toggle.
+- **Clickable terms over inline paragraphs:** Prefer a cleanly marked term
+  (e.g., subtle dotted/dashed underline via `.knowledge-link`) that expands a
+  concise inline explanation on click, rather than printing explanatory blurbs
+  below headings or inside table cells.
+- **Expandable sections for secondary data:** Use collapsible disclosures
+  (e.g., `<details>` or dynamic expand toggles) for long lists, combinatorial
+  invariant tables, proof factor breakdowns, or auxiliary diagnostics so the
+  default view stays focused on the primary mathematical object.
+- **Never pre-expand supplementary details** unless the user explicitly asks
+  for them to be open by default.
+
+## 5. Academic Reference Aesthetics
 
 - **Typography & tables over cards & pills:** Present structured mathematical
   data in clean tables or definition lists with restrained borders.
@@ -75,7 +94,7 @@ Pill badges (`.badge`, `.badge-info`, `.badge-true`, `.badge-false`,
 - **No filler prose:** Keep headings and labels crisp; avoid multi-sentence
   instructional callouts or marketing-style hero text unless requested.
 
-## 5. Safe Cleanup Workflow
+## 6. Safe Cleanup Workflow
 
 When the user asks to remove or simplify existing UI clutter across multiple
 pages:

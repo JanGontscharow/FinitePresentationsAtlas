@@ -219,11 +219,10 @@ export function HomePage() {
 
         <section className="card">
           <h2 className="card-title">Atlas Graph</h2>
-          <div className="flex-row" style={{ marginBottom: '0.85rem' }}>
-            <span className="badge badge-info">{stats.totalEdges} Certificates</span>
-            <span className="badge">{stats.nonTrivialClasses} Classes</span>
-            <span className="badge">{stats.knownPresentations} Nodes</span>
-          </div>
+          <p className="muted" style={{ margin: '0 0 0.85rem', fontSize: '0.88rem' }}>
+            {stats.totalEdges} certificates · {stats.nonTrivialClasses} classes ·{' '}
+            {stats.knownPresentations} nodes
+          </p>
           <div className="flex-row">
             <a href="#/connect" className="btn btn-primary">
               Verify Isomorphism
@@ -238,12 +237,12 @@ export function HomePage() {
 
           {recentIds.length > 0 && (
             <div style={{ marginTop: '0.85rem' }}>
-              <div className="chips" style={{ marginTop: 0 }}>
-                <span className="muted" style={{ fontSize: '0.8rem', alignSelf: 'center' }}>
+              <div className="inline-links inline-links-mono">
+                <span className="muted" style={{ fontFamily: 'var(--sans)', fontSize: '0.8rem' }}>
                   Recent:
                 </span>
                 {recentIds.map((id) => (
-                  <a key={id} href={buildGroupHref(id)} className="chip">
+                  <a key={id} href={buildGroupHref(id)}>
                     {id}
                   </a>
                 ))}

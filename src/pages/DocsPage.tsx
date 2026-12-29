@@ -1,7 +1,6 @@
 import {
   ALGORITHM_DOCS,
   getAlgorithmDoc,
-  getDecidabilityBadgeClass,
   PROPERTY_DOCS,
 } from '../data/knowledgeCatalog';
 import { buildAlgorithmHref, buildPropertyHref } from '../state/router';
@@ -263,13 +262,11 @@ export function DocsPage() {
                     {prop.summary}
                   </div>
                 </td>
-                <td>
-                  <span className={`badge ${getDecidabilityBadgeClass(prop.decidability)}`}>
-                    {prop.decidability}
-                  </span>
+                <td className="muted" style={{ fontSize: '0.84rem' }}>
+                  {prop.decidability}
                 </td>
                 <td>
-                  <div className="chips" style={{ marginTop: 0 }}>
+                  <div className="inline-links">
                     {prop.algorithmIds.slice(0, 4).map((aid) => {
                       const algo = getAlgorithmDoc(aid);
                       if (!algo) return null;
@@ -277,7 +274,6 @@ export function DocsPage() {
                         <a
                           key={aid}
                           href={buildAlgorithmHref(algo.id)}
-                          className="chip"
                         >
                           {algo.shortName}
                         </a>
@@ -311,13 +307,11 @@ export function DocsPage() {
                     {prop.summary}
                   </div>
                 </td>
-                <td>
-                  <span className={`badge ${getDecidabilityBadgeClass(prop.decidability)}`}>
-                    {prop.decidability}
-                  </span>
+                <td className="muted" style={{ fontSize: '0.84rem' }}>
+                  {prop.decidability}
                 </td>
                 <td>
-                  <div className="chips" style={{ marginTop: 0 }}>
+                  <div className="inline-links">
                     {prop.algorithmIds.slice(0, 4).map((aid) => {
                       const algo = getAlgorithmDoc(aid);
                       if (!algo) return null;
@@ -325,7 +319,6 @@ export function DocsPage() {
                         <a
                           key={aid}
                           href={buildAlgorithmHref(algo.id)}
-                          className="chip"
                         >
                           {algo.shortName}
                         </a>
@@ -350,11 +343,7 @@ export function DocsPage() {
             >
               <div className="flex-between" style={{ width: '100%' }}>
                 <strong>{algo.name}</strong>
-                <span
-                  className={`badge ${
-                    algo.implementedInAtlas ? 'badge-true' : 'badge-info'
-                  }`}
-                >
+                <span className="muted" style={{ fontSize: '0.78rem' }}>
                   {algo.implementedInAtlas ? 'In Atlas' : 'Reference'}
                 </span>
               </div>

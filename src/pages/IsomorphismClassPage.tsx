@@ -383,15 +383,11 @@ export function IsomorphismClassPage({ id }: { id: string }) {
               ISOMORPHISM CLASS · SIMPLEST REPRESENTATIVE
             </div>
             <PresentationDisplay presentation={rep} />
-            <div className="flex-row" style={{ marginTop: '0.65rem' }}>
-              <span className="badge badge-info">
-                {members.length || 1}{' '}
-                {(members.length || 1) === 1 ? 'Presentation' : 'Presentations'}
-              </span>
-              <span className="badge badge-true">
-                {edges.length}{' '}
-                {edges.length === 1 ? 'Verified Certificate' : 'Verified Certificates'}
-              </span>
+            <div className="muted" style={{ marginTop: '0.45rem', fontSize: '0.86rem' }}>
+              {members.length || 1}{' '}
+              {(members.length || 1) === 1 ? 'presentation' : 'presentations'} ·{' '}
+              {edges.length}{' '}
+              {edges.length === 1 ? 'verified certificate' : 'verified certificates'}
             </div>
           </div>
 
@@ -435,7 +431,11 @@ export function IsomorphismClassPage({ id }: { id: string }) {
                       <a href={buildGroupHref(memberId)} className="math-expr">
                         {formatStandardPresentation(presentation, wordStyle)}
                       </a>
-                      {isRep && <span className="badge badge-info">Representative</span>}
+                      {isRep && (
+                        <span className="muted" style={{ fontSize: '0.78rem' }}>
+                          (representative)
+                        </span>
+                      )}
                     </div>
                     <div className="flex-row muted" style={{ fontSize: '0.78rem', gap: '0.55rem', marginTop: 3 }}>
                       <span className="math-id">{memberId}</span>
@@ -520,14 +520,16 @@ export function IsomorphismClassPage({ id }: { id: string }) {
                       {algoDoc ? (
                         <a
                           href={buildAlgorithmHref(algoDoc.id)}
-                          className="badge badge-true"
-                          style={{ textDecoration: 'none' }}
+                          className="algo-inline-link"
+                          style={{ fontSize: '0.84rem' }}
                           title={algoDoc.name}
                         >
                           {formatProofMethodLabel(edge.verifiedBy)}
                         </a>
                       ) : (
-                        <span className="badge badge-true">{edge.verifiedBy}</span>
+                        <span className="muted" style={{ fontSize: '0.84rem' }}>
+                          {edge.verifiedBy}
+                        </span>
                       )}
                     </td>
                     <td className="muted" style={{ fontSize: '0.84rem' }}>

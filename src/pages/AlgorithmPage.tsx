@@ -1,7 +1,6 @@
 import {
   ALGORITHM_DOCS,
   getAlgorithmDoc,
-  getDecidabilityBadgeClass,
   getPropertyDoc,
 } from '../data/knowledgeCatalog';
 import { buildAlgorithmHref, buildPropertyHref } from '../state/router';
@@ -44,11 +43,7 @@ export function AlgorithmPage({ id }: { id: string }) {
             </p>
           </div>
           <div className="flex-row">
-            <span
-              className={`badge ${
-                doc.implementedInAtlas ? 'badge-true' : 'badge-info'
-              }`}
-            >
+            <span className="muted" style={{ fontSize: '0.84rem' }}>
               {doc.implementedInAtlas ? 'Implemented in Atlas' : 'Classical Reference'}
             </span>
             <a href="#/docs" className="btn btn-sm">
@@ -78,11 +73,9 @@ export function AlgorithmPage({ id }: { id: string }) {
               <div className="muted" style={{ fontSize: '0.78rem', marginBottom: 4 }}>
                 Certificate / proof-method identifiers:
               </div>
-              <div className="chips" style={{ marginTop: 0 }}>
+              <div className="inline-links inline-links-mono">
                 {doc.aliases.map((alias) => (
-                  <code key={alias} className="badge">
-                    {alias}
-                  </code>
+                  <code key={alias}>{alias}</code>
                 ))}
               </div>
             </div>
@@ -108,9 +101,7 @@ export function AlgorithmPage({ id }: { id: string }) {
               >
                 <div className="flex-between" style={{ width: '100%' }}>
                   <strong>{prop.label}</strong>
-                  <span
-                    className={`badge ${getDecidabilityBadgeClass(prop.decidability)}`}
-                  >
+                  <span className="muted" style={{ fontSize: '0.78rem' }}>
                     {prop.decidability}
                   </span>
                 </div>
@@ -126,13 +117,9 @@ export function AlgorithmPage({ id }: { id: string }) {
       {relatedAlgorithms.length > 0 && (
         <section className="card">
           <h2 className="card-title">Related Algorithms</h2>
-          <div className="chips" style={{ marginTop: 0 }}>
+          <div className="inline-links">
             {relatedAlgorithms.map((algo) => (
-              <a
-                key={algo.id}
-                href={buildAlgorithmHref(algo.id)}
-                className="chip"
-              >
+              <a key={algo.id} href={buildAlgorithmHref(algo.id)}>
                 {algo.shortName}
               </a>
             ))}
@@ -143,12 +130,12 @@ export function AlgorithmPage({ id }: { id: string }) {
       <section className="card">
         <details>
           <summary>All algorithms ({ALGORITHM_DOCS.length})</summary>
-          <div className="chips" style={{ marginTop: '0.65rem' }}>
+          <div className="inline-links" style={{ marginTop: '0.65rem' }}>
             {ALGORITHM_DOCS.map((algo) => (
               <a
                 key={algo.id}
                 href={buildAlgorithmHref(algo.id)}
-                className={`chip ${algo.id === doc.id ? 'chip-active' : ''}`}
+                className={algo.id === doc.id ? 'inline-link-active' : undefined}
               >
                 {algo.shortName}
               </a>

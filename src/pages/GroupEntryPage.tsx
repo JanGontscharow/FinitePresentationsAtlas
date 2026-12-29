@@ -266,7 +266,9 @@ export function GroupEntryPage({ id }: { id: string }) {
                           {formatStandardPresentation(peer, wordStyle)}
                         </a>
                         {peerId === classRepId && (
-                          <span className="badge badge-info">Rep</span>
+                          <span className="muted" style={{ fontSize: '0.78rem' }}>
+                            (representative)
+                          </span>
                         )}
                       </div>
                       <div

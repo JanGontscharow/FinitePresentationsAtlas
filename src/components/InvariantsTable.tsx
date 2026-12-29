@@ -2,7 +2,6 @@ import { useMemo } from 'react';
 import {
   formatProofMethodLabel,
   getAlgorithmDoc,
-  getDecidabilityBadgeClass,
   getPropertyDoc,
 } from '../data/knowledgeCatalog';
 import type { InvariantRecord } from '../math/representation/contracts';
@@ -58,12 +57,11 @@ function InvariantRow({ row }: { row: FullInvariantRow }) {
           <div className="muted" style={{ fontSize: '0.8rem' }}>
             <a
               href={propDoc ? buildPropertyHref(propDoc.id) : '#/docs'}
-              className={`badge ${getDecidabilityBadgeClass(catalog.decidability)}`}
-              style={{ marginRight: 6, fontSize: '0.68rem', textDecoration: 'none' }}
+              className="algo-inline-link"
             >
               {catalog.decidability}
             </a>
-            <span>{catalog.hint || 'Open for proof submission.'}</span>
+            <span> · {catalog.hint || 'Open for proof submission.'}</span>
           </div>
         ) : (
           <>
@@ -136,7 +134,7 @@ export function InvariantsTable({
           {title}
         </h2>
         {invariantGroups && (
-          <span className="badge badge-info">
+          <span className="muted" style={{ fontSize: '0.84rem' }}>
             {structuralProvenCount} / {invariantGroups.structural.length} proven
           </span>
         )}
@@ -164,8 +162,8 @@ export function InvariantsTable({
               <summary className="combinatorial-invariants-summary">
                 <span className="combinatorial-invariants-title">
                   Combinatorial &amp; Distinguishing Invariants
-                  <span className="badge" style={{ marginLeft: 8 }}>
-                    {combinatorialComputedCount} computed
+                  <span className="muted" style={{ marginLeft: 8, fontSize: '0.82rem', fontWeight: 400 }}>
+                    ({combinatorialComputedCount} computed)
                   </span>
                 </span>
                 <span className="muted" style={{ fontSize: '0.78rem', fontWeight: 400 }}>

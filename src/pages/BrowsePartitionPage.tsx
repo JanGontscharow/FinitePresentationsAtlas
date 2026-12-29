@@ -175,7 +175,6 @@ export function BrowsePartitionPage({
   const [totalScanned, setTotalScanned] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [lastChunkMs, setLastChunkMs] = useState<number | null>(null);
   const [streamProgress, setStreamProgress] = useState<BrowseStreamProgress | null>(null);
   const [relativeIndexNote, setRelativeIndexNote] = useState<string | null>(null);
 
@@ -454,7 +453,6 @@ export function BrowsePartitionPage({
         if (seq !== requestSeqRef.current) return;
 
         cursorRef.current = cursor;
-        setLastChunkMs(performance.now() - t0);
         setHasMore(!cursor.exhausted);
       } catch {
         // Cancelled by user or route change
@@ -553,11 +551,6 @@ export function BrowsePartitionPage({
         <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
           <h1 style={{ margin: 0, fontSize: '1.3rem' }}>Browse</h1>
           <div className="flex-row">
-            {lastChunkMs !== null && (
-              <span className="badge" title="Last batch latency">
-                {lastChunkMs.toFixed(0)} ms
-              </span>
-            )}
             <a
               href={buildStatsHref({
                 maxgen: controlRank,

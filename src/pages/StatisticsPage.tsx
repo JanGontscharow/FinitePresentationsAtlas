@@ -441,7 +441,13 @@ export function StatisticsPage({
                 <h2 className="card-title" style={{ margin: 0 }}>
                   Efficiency (η = G_true / N)
                 </h2>
-                <span className={`badge ${stats.isExact ? 'badge-true' : 'badge-info'}`}>
+                <span
+                  style={{
+                    fontWeight: 650,
+                    fontSize: '0.92rem',
+                    color: stats.isExact ? 'var(--success)' : 'var(--text)',
+                  }}
+                >
                   {stats.isExact
                     ? `Exact: ${formatPct(stats.efficiencyMin)}`
                     : `${formatPct(stats.efficiencyMin)} – ${formatPct(stats.efficiencyMax)}`}
@@ -484,7 +490,11 @@ export function StatisticsPage({
                   </a>
                 </h2>
                 <span
-                  className={`badge ${stats.infiniteShareIsExact ? 'badge-true' : 'badge-info'}`}
+                  style={{
+                    fontWeight: 650,
+                    fontSize: '0.92rem',
+                    color: stats.infiniteShareIsExact ? 'var(--success)' : 'var(--text)',
+                  }}
                 >
                   {stats.infiniteCountIsExact && stats.infiniteShareIsExact
                     ? `Exact: ${stats.infiniteGroupCountMin} (${formatPct(stats.infiniteShareMin)})`
@@ -626,11 +636,16 @@ export function StatisticsPage({
                     >
                       {cls.membersInSample.length} merged · Class {cls.componentId} →
                     </a>
-                    <span className="badge">{cls.abelianization}</span>
+                    <span
+                      className="muted"
+                      style={{ fontFamily: 'var(--mono)', fontSize: '0.84rem' }}
+                    >
+                      {cls.abelianization}
+                    </span>
                   </div>
-                  <div className="chips">
+                  <div className="inline-links inline-links-mono" style={{ marginTop: '0.4rem' }}>
                     {cls.membersInSample.map((id) => (
-                      <a key={id} href={buildGroupHref(id)} className="chip">
+                      <a key={id} href={buildGroupHref(id)}>
                         {id}
                       </a>
                     ))}
