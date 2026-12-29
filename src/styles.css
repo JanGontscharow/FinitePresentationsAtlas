@@ -1479,8 +1479,19 @@ pre.code-block {
   border: 1.5px solid transparent;
 }
 
-.bubble-swatch-square {
-  border-radius: 2.5px;
+.bubble-sea-swatch {
+  display: inline-block;
+  width: 15px;
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    #dcfce7 0% 34%,
+    #ffe4e6 34% 67%,
+    #f1f5f9 67% 100%
+  );
+  border: 1.5px solid #64748b;
+  border-top-style: solid;
 }
 
 .bubble-chart-workspace {
@@ -1496,9 +1507,10 @@ pre.code-block {
 }
 
 .bubble-chart-svg {
+  display: block;
   width: 100%;
-  min-height: 290px;
-  max-height: 440px;
+  height: auto;
+  max-height: 460px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: 9px;
@@ -1605,9 +1617,36 @@ pre.code-block {
   cursor: pointer;
 }
 
-.bubble-node circle,
-.bubble-node rect {
+.bubble-node circle {
   transition: r 0.12s ease, stroke-width 0.12s ease;
+}
+
+.bubble-sea-group {
+  cursor: pointer;
+}
+
+@keyframes bubble-sea-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-180px);
+  }
+}
+
+.bubble-sea-wave-front {
+  animation: bubble-sea-drift 11s linear infinite;
+}
+
+.bubble-sea-wave-back {
+  animation: bubble-sea-drift 16s linear infinite reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble-sea-wave-front,
+  .bubble-sea-wave-back {
+    animation: none;
+  }
 }
 
 .bubble-status-bar {
@@ -1616,8 +1655,8 @@ pre.code-block {
 }
 
 .bubble-group-drawer {
-  border: 1px solid var(--warning-border);
-  background: var(--warning-bg);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-subtle);
   border-radius: 8px;
   padding: 0.7rem 0.85rem;
 }
