@@ -43,8 +43,6 @@ Pill badges (`.badge`, `.badge-info`, `.badge-true`, `.badge-false`,
 - **Supplementary counts & summaries** (e.g., "12 Certificates", "4 Classes",
   "100 Nodes", "+2" nav counters). Use plain text or quiet muted inline text
   instead.
-- **Telemetry / timing tags** (e.g., `14 ms` batch latency). Omit unless
-  explicitly asked for.
 - **Provenance, role, or method labels** (e.g., `Rep`, `Representative`,
   `Transitive`, `Local Draft`, `In Atlas`, `Reference`, `verifiedBy`,
   `Standardized`, `Raw`, `Widest gap`). Prefer plain inline text, table
