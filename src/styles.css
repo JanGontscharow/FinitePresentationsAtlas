@@ -124,6 +124,20 @@ a:hover {
   gap: 0.5rem;
 }
 
+.site-disclaimer {
+  background: var(--warning-bg);
+  border-bottom: 1px solid var(--warning-border);
+  color: var(--warning);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.site-disclaimer-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0.55rem 1.25rem;
+}
+
 .main-container {
   max-width: 1120px;
   width: 100%;

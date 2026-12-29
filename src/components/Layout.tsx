@@ -76,6 +76,15 @@ export function Layout({ route, children }: LayoutProps) {
         </div>
       </header>
 
+      <div className="site-disclaimer" role="note" aria-label="Site disclaimer">
+        <div className="site-disclaimer-inner">
+          <strong>Work in progress:</strong> This website is AI-generated and
+          under active development. The algorithms computing the invariants have
+          not been reviewed or verified, so computed results should be treated as
+          provisional rather than authoritative.
+        </div>
+      </div>
+
       <main className="main-container">{children}</main>
 
       <footer className="footer">
