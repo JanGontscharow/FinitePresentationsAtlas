@@ -542,19 +542,13 @@ export function StatisticsPage({
                     marginBottom: '0.55rem',
                   }}
                 >
-                  <div className="flex-between">
+                  <div>
                     <a
                       href={buildClassHref(cls.componentId)}
                       style={{ fontWeight: 700 }}
                     >
                       {cls.membersInSample.length} merged · Class {cls.componentId} →
                     </a>
-                    <span
-                      className="muted"
-                      style={{ fontFamily: 'var(--mono)', fontSize: '0.84rem' }}
-                    >
-                      {cls.abelianization}
-                    </span>
                   </div>
                   <div className="inline-links inline-links-mono" style={{ marginTop: '0.4rem' }}>
                     {cls.membersInSample.map((id) => (

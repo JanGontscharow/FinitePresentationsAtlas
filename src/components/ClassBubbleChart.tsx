@@ -116,8 +116,8 @@ const BOOLEAN_INVARIANT_CONFIGS: Record<
     key: 'has_finite_index_subgroup',
     label: 'Proper finite-index subgroup',
     sidebarLabel: 'Finite-index subgroup',
-    trueLabel: 'Has finite-index subgroup',
-    falseLabel: 'No proper finite-index subgroup',
+    trueLabel: 'Fin.-index subgrp',
+    falseLabel: 'No fin.-index subgrp',
     unknownLabel: 'Unknown',
   },
 };
@@ -1128,147 +1128,145 @@ export function ClassBubbleChart({
 
   return (
     <div className="bubble-chart-container">
-      <div className="bubble-controls-bar">
-        <div className="bubble-legend">
-          <span className="bubble-legend-item">
-            <span
-              className="bubble-swatch"
-              style={{
-                background: GREEN_SCHEME.fill,
-                borderColor: GREEN_SCHEME.stroke,
-              }}
-            />
-            {activeBoolCfg.trueLabel} ({booleanLegendCounts.trueCount})
-          </span>
-          <span className="bubble-legend-item">
-            <span
-              className="bubble-swatch"
-              style={{
-                background: RED_SCHEME.fill,
-                borderColor: RED_SCHEME.stroke,
-              }}
-            />
-            {activeBoolCfg.falseLabel} ({booleanLegendCounts.falseCount})
-          </span>
-          <span className="bubble-legend-item">
-            <span
-              className="bubble-swatch"
-              style={{
-                background: GRAY_SCHEME.fill,
-                borderColor: GRAY_SCHEME.stroke,
-              }}
-            />
-            {activeBoolCfg.unknownLabel} ({booleanLegendCounts.unknownCount})
-          </span>
-          {sea && (
-            <span className="bubble-legend-item">
-              <span className="bubble-sea-swatch" aria-hidden="true" />
-              Smaller classes sea
-            </span>
-          )}
-          {showEdges && effectiveTotalPairs > 0 && (
-            <span className="bubble-legend-item">
-              <span className="bubble-edge-swatch" />
-              Potential ≅
-            </span>
-          )}
-        </div>
-
-        <div className="flex-row" style={{ gap: '0.6rem' }}>
-          <label className="bubble-edge-toggle">
-            <input
-              type="checkbox"
-              checked={showEdges}
-              onChange={(e) => setShowEdges(e.target.checked)}
-            />
-            <span>Potential ≅ edges</span>
-          </label>
-          <span
-            className="muted"
-            style={{ fontSize: '0.82rem' }}
-            title={
-              effectiveTotalPairs === 0
-                ? 'Every pair of known classes in this sample is provably non-isomorphic by invariants'
-                : 'Pairs of distinct known classes with no conflicting invariants (could potentially collapse)'
-            }
-          >
-            {effectiveTotalPairs === 0
-              ? '0 open pairs'
-              : `${effectiveTotalPairs.toLocaleString()} open ${
-                  effectiveTotalPairs === 1 ? 'pair' : 'pairs'
-                }`}
-          </span>
-        </div>
-      </div>
-
-      {activeBounds && (
-        <div
-          className="efficiency-bar-block"
-          style={{ marginTop: '0.1rem', marginBottom: '0.65rem' }}
-        >
-          <div className="flex-between" style={{ marginBottom: '0.3rem', fontSize: '0.86rem' }}>
-            <span>
-              <a
-                href={buildPropertyHref(activeProperty)}
-                className="knowledge-link"
-                style={{ fontWeight: 600 }}
-              >
-                {activeBoolCfg.sidebarLabel}
-              </a>{' '}
-              <span className="muted">(up to ≅)</span>
-            </span>
-            <span
-              style={{
-                fontWeight: 650,
-                color: activeBounds.shareIsExact ? 'var(--success)' : 'var(--text)',
-              }}
-            >
-              {activeBounds.countIsExact && activeBounds.shareIsExact
-                ? `Exact: ${activeBounds.trueGroupCountMin} (${formatPct(activeBounds.shareMin)})`
-                : activeBounds.shareIsExact
-                  ? `${activeBounds.trueGroupCountMin}–${activeBounds.trueGroupCountMax} · ${formatPct(activeBounds.shareMin)}`
-                  : `${activeBounds.trueGroupCountMin}–${activeBounds.trueGroupCountMax} (${formatPct(activeBounds.shareMin)} – ${formatPct(activeBounds.shareMax)})`}
-            </span>
-          </div>
-
-          <div
-            className="efficiency-track"
-            style={{ height: 10 }}
-            aria-label={`${activeBoolCfg.sidebarLabel} share up to isomorphism bounds`}
-          >
-            <div
-              className="efficiency-lower"
-              style={{ width: `${activeBounds.shareMin * 100}%` }}
-              title={`Lower bound: ≥ ${activeBounds.trueGroupCountMin} distinct ${activeBoolCfg.trueLabel.toLowerCase()} groups (${formatPct(activeBounds.shareMin)})`}
-            />
-            <div
-              className="efficiency-interval"
-              style={{
-                left: `${activeBounds.shareMin * 100}%`,
-                width: `${Math.max(0, activeBounds.shareMax - activeBounds.shareMin) * 100}%`,
-              }}
-              title={`Uncertainty interval [${formatPct(activeBounds.shareMin)}, ${formatPct(activeBounds.shareMax)}]`}
-            />
-          </div>
-
-          <div className="flex-between muted" style={{ fontSize: '0.78rem' }}>
-            <span>
-              Lower: ≥ {activeBounds.trueGroupCountMin} distinct{' '}
-              {activeBoolCfg.trueLabel.toLowerCase()} ({formatPct(activeBounds.shareMin)})
-            </span>
-            <span>
-              Upper: ≤ {activeBounds.trueGroupCountMax} ({formatPct(activeBounds.shareMax)}) ·{' '}
-              {activeBoolCfg.falseLabel}:{' '}
-              {activeBounds.falseGroupCountMin === activeBounds.falseGroupCountMax
-                ? activeBounds.falseGroupCountMin
-                : `${activeBounds.falseGroupCountMin}–${activeBounds.falseGroupCountMax}`}
-            </span>
-          </div>
-        </div>
-      )}
-
       <div className="bubble-chart-workspace">
-        <div className="bubble-chart-canvas">
+        <div className="bubble-chart-main">
+          <div className="bubble-controls-bar">
+            <div className="bubble-legend">
+              <span className="bubble-legend-item">
+                <span
+                  className="bubble-swatch"
+                  style={{
+                    background: GREEN_SCHEME.fill,
+                    borderColor: GREEN_SCHEME.stroke,
+                  }}
+                />
+                {activeBoolCfg.trueLabel} ({booleanLegendCounts.trueCount})
+              </span>
+              <span className="bubble-legend-item">
+                <span
+                  className="bubble-swatch"
+                  style={{
+                    background: RED_SCHEME.fill,
+                    borderColor: RED_SCHEME.stroke,
+                  }}
+                />
+                {activeBoolCfg.falseLabel} ({booleanLegendCounts.falseCount})
+              </span>
+              <span className="bubble-legend-item">
+                <span
+                  className="bubble-swatch"
+                  style={{
+                    background: GRAY_SCHEME.fill,
+                    borderColor: GRAY_SCHEME.stroke,
+                  }}
+                />
+                {activeBoolCfg.unknownLabel} ({booleanLegendCounts.unknownCount})
+              </span>
+              {sea && (
+                <span className="bubble-legend-item">
+                  <span className="bubble-sea-swatch" aria-hidden="true" />
+                  Smaller classes sea
+                </span>
+              )}
+              {showEdges && effectiveTotalPairs > 0 && (
+                <span className="bubble-legend-item">
+                  <span className="bubble-edge-swatch" />
+                  Potential ≅
+                </span>
+              )}
+            </div>
+
+            <div className="flex-row" style={{ gap: '0.6rem' }}>
+              <label className="bubble-edge-toggle">
+                <input
+                  type="checkbox"
+                  checked={showEdges}
+                  onChange={(e) => setShowEdges(e.target.checked)}
+                />
+                <span>Potential ≅ edges</span>
+              </label>
+              <span
+                className="muted"
+                style={{ fontSize: '0.82rem' }}
+                title={
+                  effectiveTotalPairs === 0
+                    ? 'Every pair of known classes in this sample is provably non-isomorphic by invariants'
+                    : 'Pairs of distinct known classes with no conflicting invariants (could potentially collapse)'
+                }
+              >
+                {effectiveTotalPairs === 0
+                  ? '0 open pairs'
+                  : `${effectiveTotalPairs.toLocaleString()} open ${
+                      effectiveTotalPairs === 1 ? 'pair' : 'pairs'
+                    }`}
+              </span>
+            </div>
+          </div>
+
+          {activeBounds && (
+            <div className="efficiency-bar-block" style={{ marginBottom: 0 }}>
+              <div className="flex-between" style={{ marginBottom: '0.3rem', fontSize: '0.86rem' }}>
+                <span>
+                  <a
+                    href={buildPropertyHref(activeProperty)}
+                    className="knowledge-link"
+                    style={{ fontWeight: 600 }}
+                  >
+                    {activeBoolCfg.sidebarLabel}
+                  </a>{' '}
+                  <span className="muted">(up to ≅)</span>
+                </span>
+                <span
+                  style={{
+                    fontWeight: 650,
+                    color: activeBounds.shareIsExact ? 'var(--success)' : 'var(--text)',
+                  }}
+                >
+                  {activeBounds.countIsExact && activeBounds.shareIsExact
+                    ? `Exact: ${activeBounds.trueGroupCountMin} (${formatPct(activeBounds.shareMin)})`
+                    : activeBounds.shareIsExact
+                      ? `${activeBounds.trueGroupCountMin}–${activeBounds.trueGroupCountMax} · ${formatPct(activeBounds.shareMin)}`
+                      : `${activeBounds.trueGroupCountMin}–${activeBounds.trueGroupCountMax} (${formatPct(activeBounds.shareMin)} – ${formatPct(activeBounds.shareMax)})`}
+                </span>
+              </div>
+
+              <div
+                className="efficiency-track"
+                style={{ height: 10 }}
+                aria-label={`${activeBoolCfg.sidebarLabel} share up to isomorphism bounds`}
+              >
+                <div
+                  className="efficiency-lower"
+                  style={{ width: `${activeBounds.shareMin * 100}%` }}
+                  title={`Lower bound: ≥ ${activeBounds.trueGroupCountMin} distinct ${activeBoolCfg.trueLabel.toLowerCase()} groups (${formatPct(activeBounds.shareMin)})`}
+                />
+                <div
+                  className="efficiency-interval"
+                  style={{
+                    left: `${activeBounds.shareMin * 100}%`,
+                    width: `${Math.max(0, activeBounds.shareMax - activeBounds.shareMin) * 100}%`,
+                  }}
+                  title={`Uncertainty interval [${formatPct(activeBounds.shareMin)}, ${formatPct(activeBounds.shareMax)}]`}
+                />
+              </div>
+
+              <div className="flex-between muted" style={{ fontSize: '0.78rem' }}>
+                <span>
+                  Lower: ≥ {activeBounds.trueGroupCountMin} distinct{' '}
+                  {activeBoolCfg.trueLabel.toLowerCase()} ({formatPct(activeBounds.shareMin)})
+                </span>
+                <span>
+                  Upper: ≤ {activeBounds.trueGroupCountMax} ({formatPct(activeBounds.shareMax)}) ·{' '}
+                  {activeBoolCfg.falseLabel}:{' '}
+                  {activeBounds.falseGroupCountMin === activeBounds.falseGroupCountMax
+                    ? activeBounds.falseGroupCountMin
+                    : `${activeBounds.falseGroupCountMin}–${activeBounds.falseGroupCountMax}`}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <div className="bubble-chart-canvas">
           <svg
             viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
             className="bubble-chart-svg"
@@ -1603,6 +1601,7 @@ export function ClassBubbleChart({
               );
             })}
           </svg>
+        </div>
         </div>
 
         <aside
