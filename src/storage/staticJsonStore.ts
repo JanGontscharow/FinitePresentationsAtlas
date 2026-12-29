@@ -8,6 +8,8 @@ import type {
   IsomorphismWitnessBundle,
 } from '../math/representation/contracts';
 import {
+  applyStructuralImplications,
+  computeAbelianization,
   computeDecidableInvariants,
   detectInvariantConflicts,
   mergeHomCountValues,
@@ -390,17 +392,26 @@ export class StaticJsonGraphStore implements GraphStore {
 
     // Compute decidable invariants on the simplest standard representative (minimum rank,
     // which yields the richest set of rank-gated invariants and avoids O(|component|) work).
-    for (const rec of computeDecidableInvariants(decodeStandardId(memberIds[0]))) {
+    const rep = decodeStandardId(memberIds[0]);
+    for (const rec of computeDecidableInvariants(rep)) {
       mergeRecord(rec);
     }
 
     // Merge any explicit stored invariants attached to any member of the component
+    let mergedStored = false;
     for (const id of memberIds) {
       const extra = this.storedInvariants.get(id);
       if (!extra) continue;
+      mergedStored = true;
       for (const rec of extra) {
         mergeRecord(rec);
       }
+    }
+
+    // Re-run deterministic structural implication closure after merging stored/seeded facts
+    // (e.g., seeded `finite` or `abelian` unlocks `hyperbolic`, `cat0`, `residually_finite`, etc.)
+    if (mergedStored) {
+      applyStructuralImplications(byProp, computeAbelianization(rep));
     }
 
     const result = Array.from(byProp.values());

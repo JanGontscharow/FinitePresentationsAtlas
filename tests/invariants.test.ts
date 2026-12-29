@@ -6,6 +6,7 @@ import {
 } from '../src/math/invariants/invariants';
 import { standardizePresentation } from '../src/math/enumeration/standardize';
 import { parsePresentation } from '../src/math/representation/parser';
+import { StaticJsonGraphStore } from '../src/storage/staticJsonStore';
 
 describe('Decidable Invariants (Smith Normal Form Abelianization & Conflict Guard)', () => {
   it('computes exact abelianizations for standard groups', () => {
@@ -79,5 +80,129 @@ describe('Decidable Invariants (Smith Normal Form Abelianization & Conflict Guar
     expect(freeOf('a, b | a^2, b^3, (ab)^5')?.status).toBe('ProvenFalse');
     // Surface group of genus 2: <a,b,c,d | [a,b][c,d]> has β₁=4, γ₂/γ₃ = Z^5 != Z^6
     expect(freeOf('a, b, c, d | abABcdCD')?.status).toBe('ProvenFalse');
+  });
+
+  it('deduces sound geometric & structural invariants without false positives', () => {
+    const statusMap = (s: string) => {
+      const recs = computeDecidableInvariants(
+        standardizePresentation(parsePresentation(s)).standard
+      );
+      return new Map(recs.map((r) => [r.property, r.status]));
+    };
+
+    // Trivial group {1}
+    const triv = statusMap('|');
+    expect(triv.get('hyperbolic')).toBe('ProvenTrue');
+    expect(triv.get('cat0')).toBe('ProvenTrue');
+    expect(triv.get('residually_finite')).toBe('ProvenTrue');
+    expect(triv.get('amenable')).toBe('ProvenTrue');
+    expect(triv.get('torsion_free')).toBe('ProvenTrue');
+    expect(triv.get('hopfian')).toBe('ProvenTrue');
+    expect(triv.get('linear')).toBe('ProvenTrue');
+    expect(triv.get('simple')).toBe('ProvenFalse');
+
+    // Prime cyclic C_2 & C_3 are simple, finite, torsion-bearing, hyperbolic, CAT(0)
+    const c2 = statusMap('a | a^2');
+    expect(c2.get('simple')).toBe('ProvenTrue');
+    expect(c2.get('torsion_free')).toBe('ProvenFalse');
+    expect(c2.get('hyperbolic')).toBe('ProvenTrue');
+    expect(c2.get('cat0')).toBe('ProvenTrue');
+    expect(c2.get('residually_finite')).toBe('ProvenTrue');
+    expect(c2.get('amenable')).toBe('ProvenTrue');
+    expect(c2.get('linear')).toBe('ProvenTrue');
+
+    // Composite cyclic C_4 is not simple
+    const c4 = statusMap('a | a^4');
+    expect(c4.get('simple')).toBe('ProvenFalse');
+    expect(c4.get('torsion_free')).toBe('ProvenFalse');
+
+    // Free group F_2: hyperbolic, CAT(0), RF, torsion-free, Hopfian, linear, NON-amenable, NON-simple
+    const f2 = statusMap('a, b |');
+    expect(f2.get('hyperbolic')).toBe('ProvenTrue');
+    expect(f2.get('cat0')).toBe('ProvenTrue');
+    expect(f2.get('residually_finite')).toBe('ProvenTrue');
+    expect(f2.get('torsion_free')).toBe('ProvenTrue');
+    expect(f2.get('hopfian')).toBe('ProvenTrue');
+    expect(f2.get('linear')).toBe('ProvenTrue');
+    expect(f2.get('amenable')).toBe('ProvenFalse');
+    expect(f2.get('solvable')).toBe('ProvenFalse');
+    expect(f2.get('simple')).toBe('ProvenFalse');
+
+    // Infinite dihedral C_2 * C_2: solvable & amenable, hyperbolic, CAT(0), RF, linear, has torsion
+    const dinf = statusMap('a, b | a^2, b^2');
+    expect(dinf.get('finite')).toBe('ProvenFalse');
+    expect(dinf.get('solvable')).toBe('ProvenTrue');
+    expect(dinf.get('amenable')).toBe('ProvenTrue');
+    expect(dinf.get('hyperbolic')).toBe('ProvenTrue');
+    expect(dinf.get('cat0')).toBe('ProvenTrue');
+    expect(dinf.get('residually_finite')).toBe('ProvenTrue');
+    expect(dinf.get('torsion_free')).toBe('ProvenFalse');
+    expect(dinf.get('linear')).toBe('ProvenTrue');
+    expect(dinf.get('simple')).toBe('ProvenFalse');
+
+    // Modular group PSL(2,Z) ~= C_2 * C_3: contains F_2 => non-amenable & non-solvable, yet hyperbolic & CAT(0)
+    const psl2z = statusMap('a, b | a^2, b^3');
+    expect(psl2z.get('amenable')).toBe('ProvenFalse');
+    expect(psl2z.get('solvable')).toBe('ProvenFalse');
+    expect(psl2z.get('hyperbolic')).toBe('ProvenTrue');
+    expect(psl2z.get('cat0')).toBe('ProvenTrue');
+    expect(psl2z.get('torsion_free')).toBe('ProvenFalse');
+
+    // Crucial soundness check: Klein bottle group <a, b | a^2 b^2> has 2-torsion in G^ab,
+    // yet IS torsion-free — MUST NOT be falsely marked torsion_free = ProvenFalse!
+    const klein = statusMap('a, b | a^2 b^2');
+    expect(klein.get('torsion_free')).not.toBe('ProvenFalse');
+    expect(klein.get('simple')).toBe('ProvenFalse');
+
+    // A_5 is simple — MUST NOT be falsely marked simple = ProvenFalse!
+    const a5 = statusMap('a, b | a^2, b^3, (ab)^5');
+    expect(a5.get('simple')).not.toBe('ProvenFalse');
+    expect(a5.get('solvable')).toBe('ProvenFalse');
+
+    // Rank-1 trivial <a | a^2, a^3> IS torsion-free (trivial group)
+    const triv1 = statusMap('a | a^2, a^3');
+    expect(triv1.get('torsion_free')).toBe('ProvenTrue');
+    expect(triv1.get('simple')).toBe('ProvenFalse');
+  });
+
+  it('propagates structural implications from seeded invariants in StaticJsonGraphStore', async () => {
+    const store = new StaticJsonGraphStore({
+      initialData: {
+        schemaVersion: 1,
+        edges: [],
+        invariants: {
+          '2_abAB': [{ property: 'abelian', status: 'ProvenTrue', value: 'Free abelian Z^2' }],
+          '2_abab_aaa_bb': [
+            { property: 'finite', status: 'ProvenTrue', value: '6 (S₃)' },
+            { property: 'abelian', status: 'ProvenFalse', value: 'Non-abelian' },
+          ],
+        },
+      },
+      enableLocalStorage: false,
+    });
+
+    const z2 = await store.getComponent('2_abAB');
+    const z2Map = new Map(z2.invariants.map((r) => [r.property, r.status]));
+    expect(z2Map.get('cat0')).toBe('ProvenTrue');
+    expect(z2Map.get('hyperbolic')).toBe('ProvenFalse');
+    expect(z2Map.get('torsion_free')).toBe('ProvenTrue');
+    expect(z2Map.get('residually_finite')).toBe('ProvenTrue');
+    expect(z2Map.get('amenable')).toBe('ProvenTrue');
+    expect(z2Map.get('hopfian')).toBe('ProvenTrue');
+    expect(z2Map.get('linear')).toBe('ProvenTrue');
+    expect(z2Map.get('nilpotent')).toBe('ProvenTrue');
+    expect(z2Map.get('solvable')).toBe('ProvenTrue');
+    expect(z2Map.get('simple')).toBe('ProvenFalse');
+
+    const s3 = await store.getComponent('2_abab_aaa_bb');
+    const s3Map = new Map(s3.invariants.map((r) => [r.property, r.status]));
+    expect(s3Map.get('hyperbolic')).toBe('ProvenTrue');
+    expect(s3Map.get('cat0')).toBe('ProvenTrue');
+    expect(s3Map.get('residually_finite')).toBe('ProvenTrue');
+    expect(s3Map.get('amenable')).toBe('ProvenTrue');
+    expect(s3Map.get('hopfian')).toBe('ProvenTrue');
+    expect(s3Map.get('linear')).toBe('ProvenTrue');
+    expect(s3Map.get('torsion_free')).toBe('ProvenFalse');
+    expect(s3Map.get('simple')).toBe('ProvenFalse');
   });
 });

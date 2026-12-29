@@ -6,13 +6,45 @@ import {
 } from '../invariants/invariants';
 import type { GraphStore } from '../../storage/graphStore';
 
+export type BubbleBooleanInvariantProperty =
+  | 'finite'
+  | 'abelian'
+  | 'free'
+  | 'nilpotent'
+  | 'solvable'
+  | 'perfect'
+  | 'trivial'
+  | 'has_finite_index_subgroup';
+
+export const BUBBLE_BOOLEAN_INVARIANTS: readonly BubbleBooleanInvariantProperty[] = [
+  'finite',
+  'abelian',
+  'free',
+  'nilpotent',
+  'solvable',
+  'perfect',
+  'trivial',
+  'has_finite_index_subgroup',
+];
+
+export type InvariantStatusValue = 'ProvenTrue' | 'ProvenFalse' | 'Unknown';
+
 export interface SampledClassSummary {
   componentId: string;
   standardRepresentativeId: string;
   sampleCount: number;
   abelianization: string;
   finiteness: 'finite' | 'infinite' | 'unknown';
+  invariantStatuses: Record<BubbleBooleanInvariantProperty, InvariantStatusValue>;
   sampleMemberIds: string[];
+}
+
+export interface PotentialIsomorphismPair {
+  sourceComponentId: string;
+  targetComponentId: string;
+  sourceRepId: string;
+  targetRepId: string;
+  abelianization: string;
 }
 
 export interface EfficiencyEvolutionPoint {
@@ -80,6 +112,14 @@ export interface SampleEfficiencyStats {
   classSizeDistribution: Array<{ classSize: number; classCount: number }>;
   /** All known isomorphism classes appearing in the sample, sorted by sampleCount descending. */
   classesInSample: SampledClassSummary[];
+  /**
+   * Pairs of distinct known isomorphism classes in the sample that have zero
+   * conflicting proven invariants (i.e., could potentially be isomorphic).
+   * Capped for large samples while preserving all edges among the largest classes.
+   */
+  potentiallyIsomorphicPairs: PotentialIsomorphismPair[];
+  /** Exact total number of potentially isomorphic class pairs in the sample. */
+  totalPotentiallyIsomorphicPairs: number;
   /** Largest known equivalence classes found in the sample (size >= 2). */
   mergedClassesInSample: Array<{
     componentId: string;
@@ -191,6 +231,8 @@ export async function computeSampleStatistics(
       abelianizationDistribution: [],
       classSizeDistribution: [],
       classesInSample: [],
+      potentiallyIsomorphicPairs: [],
+      totalPotentiallyIsomorphicPairs: 0,
       mergedClassesInSample: [],
       efficiencyEvolution: { cumulative: [], binned: [] },
       timing: {
@@ -440,12 +482,32 @@ export async function computeSampleStatistics(
   for (const [cid, members] of classMembers.entries()) {
     sizeHist.set(members.length, (sizeHist.get(members.length) ?? 0) + 1);
     const abLabel = classAbelianization.get(cid) ?? '?';
+    const invs = classInvariants.get(cid) ?? [];
+    const finiteness = classFiniteness.get(cid) ?? 'unknown';
+    const invariantStatuses = {} as Record<
+      BubbleBooleanInvariantProperty,
+      InvariantStatusValue
+    >;
+    for (const prop of BUBBLE_BOOLEAN_INVARIANTS) {
+      if (prop === 'finite') {
+        invariantStatuses[prop] =
+          finiteness === 'finite'
+            ? 'ProvenTrue'
+            : finiteness === 'infinite'
+              ? 'ProvenFalse'
+              : 'Unknown';
+      } else {
+        const rec = invs.find((r) => r.property === prop);
+        invariantStatuses[prop] = rec ? rec.status : 'Unknown';
+      }
+    }
     classesInSample.push({
       componentId: cid,
       standardRepresentativeId: classRepId.get(cid) ?? cid,
       sampleCount: members.length,
       abelianization: abLabel,
-      finiteness: classFiniteness.get(cid) ?? 'unknown',
+      finiteness,
+      invariantStatuses,
       sampleMemberIds: members,
     });
     if (members.length >= 2) {
@@ -464,6 +526,95 @@ export async function computeSampleStatistics(
   mergedClassesInSample.sort(
     (a, b) => b.membersInSample.length - a.membersInSample.length
   );
+
+  // Compute potentially isomorphic class pairs (distinct known classes with zero
+  // invariant conflicts). Group by abelianization and invariant signature so the
+  // exact pair count is fast even for large samples.
+  const MAX_POTENTIAL_ISO_PAIRS = 5000;
+  const potentiallyIsomorphicPairs: PotentialIsomorphismPair[] = [];
+  let totalPotentiallyIsomorphicPairs = 0;
+
+  const classesByAb = new Map<string, SampledClassSummary[]>();
+  for (const cls of classesInSample) {
+    let list = classesByAb.get(cls.abelianization);
+    if (!list) {
+      list = [];
+      classesByAb.set(cls.abelianization, list);
+    }
+    list.push(cls);
+  }
+
+  for (const [abLabel, bucket] of classesByAb.entries()) {
+    if (bucket.length < 2) continue;
+    // Group bucket by invariant signature to avoid O(bucket^2) conflict checks
+    const bySig = new Map<
+      string,
+      { invs: InvariantRecord[]; classes: SampledClassSummary[] }
+    >();
+    for (const cls of bucket) {
+      const sig = classSignature.get(cls.componentId) ?? '';
+      let group = bySig.get(sig);
+      if (!group) {
+        group = { invs: classInvariants.get(cls.componentId) ?? [], classes: [] };
+        bySig.set(sig, group);
+      }
+      group.classes.push(cls);
+    }
+
+    const sigGroups = Array.from(bySig.values());
+    const pairableSigPairs: Array<[number, number]> = [];
+    for (let i = 0; i < sigGroups.length; i++) {
+      const k = sigGroups[i].classes.length;
+      if (k >= 2) {
+        totalPotentiallyIsomorphicPairs += (k * (k - 1)) / 2;
+        pairableSigPairs.push([i, i]);
+      }
+      for (let j = i + 1; j < sigGroups.length; j++) {
+        if (detectInvariantConflicts(sigGroups[i].invs, sigGroups[j].invs).length === 0) {
+          totalPotentiallyIsomorphicPairs +=
+            sigGroups[i].classes.length * sigGroups[j].classes.length;
+          pairableSigPairs.push([i, j]);
+        }
+      }
+    }
+
+    // Collect concrete pairs in class-size priority order (bucket is already sorted
+    // by sampleCount desc), stopping once MAX_POTENTIAL_ISO_PAIRS is reached.
+    if (
+      pairableSigPairs.length > 0 &&
+      potentiallyIsomorphicPairs.length < MAX_POTENTIAL_ISO_PAIRS
+    ) {
+      const sigIndexByCid = new Map<string, number>();
+      for (let s = 0; s < sigGroups.length; s++) {
+        for (const cls of sigGroups[s].classes) {
+          sigIndexByCid.set(cls.componentId, s);
+        }
+      }
+      const compatibleSigSet = new Set<string>();
+      for (const [a, b] of pairableSigPairs) {
+        compatibleSigSet.add(`${a}:${b}`);
+        compatibleSigSet.add(`${b}:${a}`);
+      }
+      for (let i = 0; i < bucket.length; i++) {
+        if (potentiallyIsomorphicPairs.length >= MAX_POTENTIAL_ISO_PAIRS) break;
+        const cA = bucket[i];
+        const sA = sigIndexByCid.get(cA.componentId)!;
+        for (let j = i + 1; j < bucket.length; j++) {
+          const cB = bucket[j];
+          const sB = sigIndexByCid.get(cB.componentId)!;
+          if (!compatibleSigSet.has(`${sA}:${sB}`)) continue;
+          potentiallyIsomorphicPairs.push({
+            sourceComponentId: cA.componentId,
+            targetComponentId: cB.componentId,
+            sourceRepId: cA.standardRepresentativeId,
+            targetRepId: cB.standardRepresentativeId,
+            abelianization: abLabel,
+          });
+          if (potentiallyIsomorphicPairs.length >= MAX_POTENTIAL_ISO_PAIRS) break;
+        }
+      }
+    }
+  }
 
   const classSizeDistribution = Array.from(sizeHist.entries())
     .map(([classSize, classCount]) => ({ classSize, classCount }))
@@ -492,6 +643,8 @@ export async function computeSampleStatistics(
     abelianizationDistribution,
     classSizeDistribution,
     classesInSample,
+    potentiallyIsomorphicPairs,
+    totalPotentiallyIsomorphicPairs,
     mergedClassesInSample,
     efficiencyEvolution: { cumulative, binned },
     timing: {

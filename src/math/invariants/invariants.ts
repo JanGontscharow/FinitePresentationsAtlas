@@ -20,133 +20,220 @@ import {
   computeLowIndexSnSubgroupInvariants,
   computeMetabelianQuotient,
 } from './subgroups';
+import {
+  applyFreeProductDeductions,
+  applyStructuralImplications,
+  findProperPowerTorsionWitness,
+} from './structuralDeductions';
 
 export {
+  applyStructuralImplications,
   formatAbelianGroup,
   smithNormalFormDiagonal,
   smithNormalFormWithTransform,
 };
 
+export type InvariantCategory = 'structural' | 'combinatorial';
+
 export interface InvariantCatalogEntry {
   property: string;
   label: string;
+  category: InvariantCategory;
   decidability: 'Decidable' | 'Semi-decidable' | 'Not semi-decidable' | 'Open';
   hint: string;
 }
 
 /**
- * Full catalog of group-theoretic invariants tracked by the Atlas (from PLAN.md).
- * Used to surface open / Unknown properties on Entry Pages so contributors can
- * see what remains to be proven.
+ * Full catalog of group-theoretic properties & invariants tracked by the Atlas.
+ * Core structural properties appear first (always prioritized on Entry / Class pages);
+ * combinatorial distinguishing invariants follow (collapsed by default in the UI while
+ * still powering conflict detection and statistics bounds).
  */
 export const TARGET_INVARIANT_CATALOG: readonly InvariantCatalogEntry[] = [
+  // --- Core Structural Properties ---
+  {
+    property: 'finite',
+    label: 'Finite (and order |G|)',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    hint: 'Prove via Todd–Coxeter coset enumeration, or disprove via infinite abelianization / quotient.',
+  },
+  {
+    property: 'abelian',
+    label: 'Abelian',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    hint: 'Prove [a, b] = 1 for all generator pairs, or disprove via a non-abelian quotient.',
+  },
+  {
+    property: 'free',
+    label: 'Free (and rank r)',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    hint: 'Prove G ≅ F_r via isomorphism certificate or Whitehead primitivity; disprove via torsion, Nielsen–Schreier, or γ₂/γ₃.',
+  },
+  {
+    property: 'trivial',
+    label: 'Trivial (|G| = 1)',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    hint: 'Prove x = 1 for all generators via conjugate-product witnesses, or disprove via a non-trivial quotient.',
+  },
+  {
+    property: 'nilpotent',
+    label: 'Nilpotent',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    hint: "Test nilpotency class c = 1, 2, ... via Sims's algorithm.",
+  },
+  {
+    property: 'solvable',
+    label: 'Solvable',
+    category: 'structural',
+    decidability: 'Open',
+    hint: 'Undecidable in general; semi-decidability for arbitrary finite presentations is open.',
+  },
+  {
+    property: 'perfect',
+    label: 'Perfect (G = [G,G])',
+    category: 'structural',
+    decidability: 'Decidable',
+    hint: 'True iff abelianization is trivial.',
+  },
+  {
+    property: 'simple',
+    label: 'Simple',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    hint: 'Non-trivial group with no proper non-trivial normal subgroup.',
+  },
+  {
+    property: 'torsion_free',
+    label: 'Torsion-free',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    hint: 'Contains no non-identity elements of finite order.',
+  },
+  {
+    property: 'hyperbolic',
+    label: 'Hyperbolic',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    hint: 'Gromov-hyperbolic (linear isoperimetric inequality / thin triangles; semi-decidable via Papasoglu).',
+  },
+  {
+    property: 'cat0',
+    label: 'CAT(0)',
+    category: 'structural',
+    decidability: 'Open',
+    hint: 'Acts properly and cocompactly by isometries on a non-positively curved CAT(0) space.',
+  },
+  {
+    property: 'residually_finite',
+    label: 'Residually finite',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    hint: 'Intersection of all finite-index subgroups is trivial (every non-trivial element survives in a finite quotient).',
+  },
+  {
+    property: 'amenable',
+    label: 'Amenable',
+    category: 'structural',
+    decidability: 'Open',
+    hint: 'Admits a left-invariant finitely additive probability mean (obstructed by containing F₂).',
+  },
+  {
+    property: 'linear',
+    label: 'Linear',
+    category: 'structural',
+    decidability: 'Open',
+    hint: 'Embeds faithfully into GLₙ(K) for some field K and dimension n.',
+  },
+  {
+    property: 'hopfian',
+    label: 'Hopfian',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    hint: 'Every surjective endomorphism G → G is an isomorphism.',
+  },
+  {
+    property: 'has_finite_index_subgroup',
+    label: 'Proper finite-index subgroup',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    hint: 'Search for transitive homomorphisms G → Sₙ for n = 2, 3, ...',
+  },
+  {
+    property: 'finite_exponent',
+    label: 'Finite exponent',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    hint: 'Cannot be certified merely by checking generator powers.',
+  },
+
+  // --- Combinatorial / Distinguishing Invariants ---
   {
     property: 'abelianization',
     label: 'Abelianization G/[G,G]',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Computed automatically via Smith Normal Form over ℤ.',
   },
   {
     property: 'lcs_2',
     label: 'LCS factor γ₂(G)/γ₃(G)',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Exact class-2 lower central series factor [G,G]/[[G,G],G] via Hall normal form and SNF.',
   },
   {
     property: 'p_central_series',
     label: 'Exponent-p central series (p=2,3,5)',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Exact F_p-dimensions [dim(P₀/P₁), dim(P₁/P₂)] of the lower exponent-p central series.',
   },
   {
     property: 'alexander_polynomial',
     label: 'Alexander polynomial Δ(t)',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Computed via Fox free calculus when β₁ = 1 (canonicalized up to ±tⁿ and t ↔ t⁻¹).',
   },
   {
     property: 'subgroups_idx2',
     label: 'Index-2 subgroup abelianizations',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Exact multiset of H/[H,H] over all index-2 subgroups via Reidemeister–Schreier.',
   },
   {
     property: 'subgroups_idx3',
     label: 'Index-3 subgroup abelianizations',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Exact multiset of H/[H,H] over all conjugacy classes of index-3 subgroups.',
   },
   {
     property: 'subgroups_idx4',
     label: 'Index-4 subgroup abelianizations',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Exact multiset of H/[H,H] over all conjugacy classes of index-4 subgroups (rank ≤ 3).',
   },
   {
     property: 'metabelian_quotient',
     label: 'Metabelian quotient G′/G″',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Abelianization of [G,G] via Reidemeister–Schreier when 1 < |G^ab| ≤ 64.',
   },
   {
     property: 'hom_counts',
     label: 'Homomorphism counts |Hom(G, Q)|',
+    category: 'combinatorial',
     decidability: 'Decidable',
     hint: 'Exact |Hom(G, Q)| / |Epi(G, Q)| into small finite groups via Aut(Q) orbit-stabilizer search.',
-  },
-  {
-    property: 'perfect',
-    label: 'Perfect (G = [G,G])',
-    decidability: 'Decidable',
-    hint: 'True iff abelianization is trivial.',
-  },
-  {
-    property: 'trivial',
-    label: 'Trivial (|G| = 1)',
-    decidability: 'Semi-decidable',
-    hint: 'Prove x = 1 for all generators via conjugate-product witnesses, or disprove via a non-trivial quotient.',
-  },
-  {
-    property: 'finite',
-    label: 'Finite (and order |G|)',
-    decidability: 'Semi-decidable',
-    hint: 'Prove via Todd–Coxeter coset enumeration, or disprove via infinite abelianization / quotient.',
-  },
-  {
-    property: 'free',
-    label: 'Free (and rank r)',
-    decidability: 'Semi-decidable',
-    hint: 'Prove G ≅ F_r (showing rank r) via isomorphism certificate or Whitehead primitivity; disprove via torsion, Nielsen–Schreier subgroup ranks, or γ₂/γ₃.',
-  },
-  {
-    property: 'abelian',
-    label: 'Abelian',
-    decidability: 'Semi-decidable',
-    hint: 'Prove [a, b] = 1 for all generator pairs, or disprove via a non-abelian quotient.',
-  },
-  {
-    property: 'nilpotent',
-    label: 'Nilpotent',
-    decidability: 'Semi-decidable',
-    hint: "Test nilpotency class c = 1, 2, ... via Sims's algorithm.",
-  },
-  {
-    property: 'has_finite_index_subgroup',
-    label: 'Proper finite-index subgroup',
-    decidability: 'Semi-decidable',
-    hint: 'Search for transitive homomorphisms G → Sₙ for n = 2, 3, ...',
-  },
-  {
-    property: 'solvable',
-    label: 'Solvable',
-    decidability: 'Open',
-    hint: 'Undecidable in general; free solvable groups are not finitely presented.',
-  },
-  {
-    property: 'finite_exponent',
-    label: 'Finite exponent',
-    decidability: 'Not semi-decidable',
-    hint: 'Cannot be certified merely by checking generator powers.',
   },
 ];
 
@@ -785,6 +872,14 @@ export function computeDecidableInvariants(
             proofMethod: 'finite_quotient_epimorphism',
           });
         }
+        if (!q.isSimple) {
+          setRec({
+            property: 'simple',
+            status: 'ProvenFalse',
+            value: `Surjects onto non-simple finite group ${q.name}`,
+            proofMethod: 'finite_quotient_epimorphism',
+          });
+        }
       }
     }
     setRec({
@@ -795,41 +890,26 @@ export function computeDecidableInvariants(
     });
   }
 
-  // Cross-property free-group obstructions:
-  // (a) Non-trivial perfect group cannot be free (F_r^ab = Z^r is trivial only for r=0 => trivial group).
-  if (ab.isTrivial && byProp.get('trivial')?.status === 'ProvenFalse') {
-    setRec({
-      property: 'free',
-      status: 'ProvenFalse',
-      value: 'Non-trivial perfect group (only free group with G/[G,G] = 0 is F₀ = {1})',
-      proofMethod: 'free_group_obstruction',
-    });
+  // 5) Exact proper-power torsion witness: relator r = w^k (k >= 2) with w != 0 in G/[G,G]
+  if (!byProp.has('torsion_free')) {
+    const torsionWitness = findProperPowerTorsionWitness(cp);
+    if (torsionWitness) {
+      setRec({
+        property: 'torsion_free',
+        status: 'ProvenFalse',
+        value: `Relator is a ${torsionWitness.exponent}-th power of a non-trivial element (non-zero in G/[G,G])`,
+        proofMethod: 'proper_power_torsion',
+      });
+    }
   }
-  // (b) Non-abelian group with β₁ ≤ 1 (and no torsion) cannot be free (F₀ and F₁ = ℤ are abelian).
-  if (
-    ab.torsionFactors.length === 0 &&
-    ab.freeRank <= 1 &&
-    byProp.get('abelian')?.status === 'ProvenFalse'
-  ) {
-    setRec({
-      property: 'free',
-      status: 'ProvenFalse',
-      value: `Non-abelian group with G/[G,G] = ${ab.formatted} (F₀ and F₁ are abelian)`,
-      proofMethod: 'free_group_obstruction',
-    });
+
+  // 6) Free-product structural deductions for disconnected presentations G = G_1 * ... * G_k
+  if (!cp.isTrivial && !cp.isConnected && cp.components.length >= 2) {
+    applyFreeProductDeductions(cp, byProp, computeDecidableInvariants);
   }
-  // (c) Non-trivial finite group cannot be free (every free group of rank ≥ 1 is infinite).
-  if (
-    byProp.get('finite')?.status === 'ProvenTrue' &&
-    byProp.get('trivial')?.status === 'ProvenFalse'
-  ) {
-    setRec({
-      property: 'free',
-      status: 'ProvenFalse',
-      value: 'Non-trivial finite group (free groups of rank ≥ 1 are infinite)',
-      proofMethod: 'free_group_obstruction',
-    });
-  }
+
+  // 7) Deterministic fixed-point closure of sound structural implications & obstructions
+  applyStructuralImplications(byProp, ab);
 
   const records = Array.from(byProp.values());
   if (DECIDABLE_INVARIANT_CACHE.size >= MAX_INVARIANT_CACHE_SIZE) {
@@ -844,13 +924,21 @@ export interface FullInvariantRow {
   record: InvariantRecord;
 }
 
+export interface FullInvariantRowsResult {
+  known: FullInvariantRow[];
+  unknown: FullInvariantRow[];
+  structural: FullInvariantRow[];
+  combinatorial: FullInvariantRow[];
+}
+
 /**
  * Merges known/propagated invariants with the full TARGET_INVARIANT_CATALOG,
- * populating missing properties as `Unknown` so users can browse open properties.
+ * populating missing properties as `Unknown` and splitting rows into
+ * structural properties (prioritized at top) vs. combinatorial distinguishing invariants.
  */
 export function buildFullInvariantRows(
   knownRecords: readonly InvariantRecord[]
-): { known: FullInvariantRow[]; unknown: FullInvariantRow[] } {
+): FullInvariantRowsResult {
   const byProp = new Map<string, InvariantRecord>();
   for (const r of knownRecords) {
     byProp.set(r.property, r);
@@ -858,17 +946,25 @@ export function buildFullInvariantRows(
 
   const known: FullInvariantRow[] = [];
   const unknown: FullInvariantRow[] = [];
+  const structural: FullInvariantRow[] = [];
+  const combinatorial: FullInvariantRow[] = [];
 
   for (const cat of TARGET_INVARIANT_CATALOG) {
     const existing = byProp.get(cat.property);
-    if (existing && existing.status !== 'Unknown') {
-      known.push({ catalog: cat, record: existing });
-    } else {
-      unknown.push({
-        catalog: cat,
-        record: existing ?? { property: cat.property, status: 'Unknown' },
-      });
-    }
+    const isKnown = Boolean(existing && existing.status !== 'Unknown');
+    const row: FullInvariantRow = {
+      catalog: cat,
+      record: isKnown
+        ? existing!
+        : existing ?? { property: cat.property, status: 'Unknown' },
+    };
+
+    if (isKnown) known.push(row);
+    else unknown.push(row);
+
+    if (cat.category === 'structural') structural.push(row);
+    else combinatorial.push(row);
+
     byProp.delete(cat.property);
   }
 
@@ -877,14 +973,17 @@ export function buildFullInvariantRows(
     const cat: InvariantCatalogEntry = {
       property: extra.property,
       label: extra.property,
+      category: 'structural',
       decidability: 'Semi-decidable',
       hint: '',
     };
-    if (extra.status === 'Unknown') unknown.push({ catalog: cat, record: extra });
-    else known.push({ catalog: cat, record: extra });
+    const row: FullInvariantRow = { catalog: cat, record: extra };
+    if (extra.status === 'Unknown') unknown.push(row);
+    else known.push(row);
+    structural.push(row);
   }
 
-  return { known, unknown };
+  return { known, unknown, structural, combinatorial };
 }
 
 export interface InvariantConflict {

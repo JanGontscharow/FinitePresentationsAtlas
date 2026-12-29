@@ -30,16 +30,18 @@ Top-level facade:
 - `formatWitness.ts` — Human-readable formatting of witness proofs and algebraic identities.
 
 ### 4. `invariants/` — Decidable Invariants & Deductions
-- `invariants.ts` — Orchestrator computing all decidable invariants, logical implications (`Perfect`, `Infinite`, `Non-trivial`, `Non-free`, etc.), equivalence-class merging, and conflict detection.
+- `invariants.ts` — Orchestrator computing decidable invariants, target property catalog (core structural vs. combinatorial distinguishing invariants), equivalence-class merging, and conflict detection.
+- `structuralDeductions.ts` — Sound fixed-point structural implication closure (`Hyperbolic`, `CAT(0)`, `Residually finite`, `Amenable`, `Torsion-free`, `Hopfian`, `Simple`, `Linear`, etc.), exact SNF proper-power torsion witnesses, and free-product component closure.
 - `snf.ts` — Exact `BigInt` Smith Normal Form for integer relation matrices (used for abelianization $G/[G,G]$ and integer linear systems).
-- `nilpotentQuotient.ts` — Class-2 lower central series factor $\gamma_2(G)/\gamma_3(G)$ and lower exponent-$p$ central series ($p = 2, 3, 5$).
+- `nilpotentQuotient.ts` — Class-2 lower central series factor $\gamma_2(G)/\gamma_3(G)$, lower exponent-$p$ central series ($p = 2, 3, 5$), and Whitehead primitivity in $F_2$.
 - `alexander.ts` — Fox free calculus and canonicalized Alexander polynomial $\Delta(t) \in \mathbb{Z}[t, t^{-1}]$ when $\beta_1(G) = 1$.
-- `subgroups.ts` — Reidemeister–Schreier abelianizations of index-2 subgroups.
-- `finiteGroups.ts` — Exact homomorphism counts $|\operatorname{Hom}(G, Q)|$ into small finite target groups $Q$ (e.g., $S_3, A_4, S_4, A_5, D_4, Q_8, \dots$).
+- `subgroups.ts` — Reidemeister–Schreier abelianizations of index-2/3/4 subgroups and metabelian quotient $G'/G''$.
+- `finiteGroups.ts` — Exact homomorphism counts $|\operatorname{Hom}(G, Q)|$ into small finite target groups $Q$ (e.g., $S_3, A_4, S_4, A_5, D_4, Q_8, \mathrm{PSL}(2,7), \dots$).
 
 ### 5. `graph/` — Equivalence Classes & Statistical Bounds
 - `unionFind.ts` — Disjoint-set (`StringUnionFind`) structure for merging proven isomorphic presentations into equivalence classes.
-- `statistics.ts` — Rigorous upper/lower bounds on enumeration efficiency and infinite-group share up to isomorphism using proven invariants and conflict cliques.
+- `statistics.ts` — Rigorous upper/lower bounds on enumeration efficiency and infinite-group share up to isomorphism using proven invariants, conflict cliques, per-class invariant status summaries, and potentially isomorphic class pairs.
+- `openTasks.ts` — Budgeted discovery of unknown-status presentation pairs (distinct known classes with zero conflicting invariants) ordered from simplest total relator length upward.
 
 ---
 

@@ -6,6 +6,7 @@ export interface FiniteGroup {
   readonly order: number;
   readonly isNilpotent: boolean;
   readonly isSolvable: boolean;
+  readonly isSimple: boolean;
   /** Flat n x n multiplication table: mul[a * order + b] = a * b (identity is 0). */
   readonly mul: Uint8Array;
   /** Inverse table: inv[a] = a^-1. */
@@ -44,6 +45,7 @@ function buildGroupFromTable(
   meta: {
     isNilpotent: boolean;
     isSolvable: boolean;
+    isSimple?: boolean;
     degree?: number;
     perms?: Uint8Array[];
   }
@@ -77,6 +79,7 @@ function buildGroupFromTable(
     order,
     isNilpotent: meta.isNilpotent,
     isSolvable: meta.isSolvable,
+    isSimple: meta.isSimple ?? false,
     mul,
     inv,
     elemOrder,
@@ -294,6 +297,7 @@ function generateSymmetricGroup(
     {
       isNilpotent: false,
       isSolvable,
+      isSimple: evenOnly && (degree === 3 || degree >= 5),
       degree: evenOnly ? undefined : degree,
       perms: evenOnly ? undefined : perms,
     }
@@ -464,7 +468,7 @@ function generatePSL2F7(): FiniteGroup {
       const [ca, cb, cc, cd] = canonicalize(a, b, c, d);
       return indexTable[keyOf(ca, cb, cc, cd)];
     },
-    { isNilpotent: false, isSolvable: false }
+    { isNilpotent: false, isSolvable: false, isSimple: true }
   );
 }
 

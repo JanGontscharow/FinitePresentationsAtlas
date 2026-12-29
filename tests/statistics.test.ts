@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { decodeStandardId } from '../src/math/representation/standardId';
 import {
@@ -13,9 +14,19 @@ import { computeGlobalBucketOffset } from '../src/workers/workerClient';
 import {
   buildFullInvariantRows,
   computeDecidableInvariants,
+  detectInvariantConflicts,
+  TARGET_INVARIANT_CATALOG,
 } from '../src/math/invariants/invariants';
-import { computeSampleStatistics } from '../src/math/graph/statistics';
-import { StaticJsonGraphStore } from '../src/storage/staticJsonStore';
+import { getPropertyDoc } from '../src/data/knowledgeCatalog';
+import { findOpenIsomorphismTasks } from '../src/math/graph/openTasks';
+import {
+  BUBBLE_BOOLEAN_INVARIANTS,
+  computeSampleStatistics,
+} from '../src/math/graph/statistics';
+import {
+  StaticJsonGraphStore,
+  type ConnectionsFileSchema,
+} from '../src/storage/staticJsonStore';
 
 describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
   it('formats conjugate-product witnesses as readable mathematical expressions', () => {
@@ -122,15 +133,37 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     expect(offDeep.globalOffset).toBeNull();
   });
 
-  it('splits known vs unknown invariants cleanly for Entry Page toggle', () => {
+  it('splits known vs unknown and structural vs combinatorial invariants cleanly', () => {
     const z2 = decodeStandardId('2_abAB');
     const decidable = computeDecidableInvariants(z2);
-    const { known, unknown } = buildFullInvariantRows(decidable);
+    const { known, unknown, structural, combinatorial } =
+      buildFullInvariantRows(decidable);
 
     expect(known.some((r) => r.record.property === 'abelianization')).toBe(true);
     expect(known.some((r) => r.record.property === 'finite' && r.record.status === 'ProvenFalse')).toBe(true);
     expect(unknown.some((r) => r.record.property === 'nilpotent')).toBe(true);
     expect(unknown.some((r) => r.record.property === 'abelian')).toBe(true);
+
+    // Structural properties appear first; combinatorial invariants (including abelianization) are grouped separately
+    expect(structural.slice(0, 4).map((r) => r.catalog.property)).toEqual([
+      'finite',
+      'abelian',
+      'free',
+      'trivial',
+    ]);
+    expect(structural.some((r) => r.catalog.property === 'hyperbolic')).toBe(true);
+    expect(structural.some((r) => r.catalog.property === 'cat0')).toBe(true);
+    expect(structural.some((r) => r.catalog.property === 'residually_finite')).toBe(true);
+    expect(combinatorial[0].catalog.property).toBe('abelianization');
+    expect(combinatorial.every((r) => r.catalog.category === 'combinatorial')).toBe(true);
+
+    // Every catalog property has matching docs in knowledgeCatalog
+    for (const entry of TARGET_INVARIANT_CATALOG) {
+      const doc = getPropertyDoc(entry.property);
+      expect(doc, `Missing PropertyDoc for ${entry.property}`).toBeDefined();
+      expect(doc?.category).toBe(entry.category);
+      expect(doc?.decidability).toBe(entry.decidability);
+    }
   });
 
   it('computes sound lower and upper enumeration efficiency bounds [η_min, η_max]', async () => {
@@ -231,6 +264,99 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     expect(totalBinnedCount).toBe(stats.sampleSize);
     for (const pt of binned) {
       expect(pt.efficiencyMin).toBeLessThanOrEqual(pt.efficiencyMax + 1e-12);
+    }
+
+    // Per-class invariantStatuses and potentially isomorphic pairs
+    const byRep = new Map(
+      stats.classesInSample.map((c) => [c.standardRepresentativeId, c])
+    );
+    for (const cls of stats.classesInSample) {
+      for (const prop of BUBBLE_BOOLEAN_INVARIANTS) {
+        expect(['ProvenTrue', 'ProvenFalse', 'Unknown']).toContain(
+          cls.invariantStatuses[prop]
+        );
+      }
+    }
+    expect(byRep.get('1_aa')!.invariantStatuses.finite).toBe('ProvenTrue');
+    expect(byRep.get('1_aa')!.invariantStatuses.abelian).toBe('ProvenTrue');
+    expect(byRep.get('2_abAB')!.invariantStatuses.finite).toBe('ProvenFalse');
+    expect(byRep.get('2_abaBAB')!.invariantStatuses.abelian).toBe('ProvenFalse');
+
+    // Unlinked B_3 presentations (2_abaBAB and 2_aaabb) must appear as potentially isomorphic
+    expect(stats.totalPotentiallyIsomorphicPairs).toBeGreaterThanOrEqual(1);
+    const hasB3Pair = stats.potentiallyIsomorphicPairs.some(
+      (p) =>
+        (p.sourceRepId === '2_abaBAB' && p.targetRepId === '2_aaabb') ||
+        (p.sourceRepId === '2_aaabb' && p.targetRepId === '2_abaBAB')
+    );
+    expect(hasB3Pair).toBe(true);
+    // Confirmed-distinct pair (1_aa vs 2_abAB) must NOT appear
+    const hasDistinctPair = stats.potentiallyIsomorphicPairs.some(
+      (p) =>
+        (p.sourceRepId === '1_aa' && p.targetRepId === '2_abAB') ||
+        (p.sourceRepId === '2_abAB' && p.targetRepId === '1_aa')
+    );
+    expect(hasDistinctPair).toBe(false);
+  });
+
+  it('finds only strictly unknown-status pairs in findOpenIsomorphismTasks', async () => {
+    const emptyStore = new StaticJsonGraphStore({
+      initialData: { schemaVersion: 1, edges: [] },
+      enableLocalStorage: false,
+    });
+
+    const res = await findOpenIsomorphismTasks(emptyStore, {
+      totalLength: 6,
+      maxPresentations: 100,
+      maxPairs: 15,
+      timeoutMs: 3000,
+    });
+
+    expect(res.tasks.length).toBeGreaterThan(0);
+    expect(res.tasks.length).toBeLessThanOrEqual(15);
+
+    const seenPairKeys = new Set<string>();
+    for (const task of res.tasks) {
+      expect(task.sourceComponentId).not.toBe(task.targetComponentId);
+      const key =
+        task.sourceComponentId < task.targetComponentId
+          ? `${task.sourceComponentId}||${task.targetComponentId}`
+          : `${task.targetComponentId}||${task.sourceComponentId}`;
+      expect(seenPairKeys.has(key)).toBe(false);
+      seenPairKeys.add(key);
+
+      const compA = await emptyStore.getComponent(task.sourceId);
+      const compB = await emptyStore.getComponent(task.targetId);
+      expect(compA.componentId).not.toBe(compB.componentId);
+      const conflicts = detectInvariantConflicts(
+        compA.invariants,
+        compB.invariants
+      );
+      expect(conflicts).toHaveLength(0);
+    }
+
+    // Verify against real connections.json at length 8 (known open pair 3_aabAbcbC vs 3_aabAbcBC)
+    const raw = JSON.parse(
+      readFileSync('public/data/connections.json', 'utf8')
+    ) as ConnectionsFileSchema;
+    const realStore = new StaticJsonGraphStore({
+      initialData: raw,
+      enableLocalStorage: false,
+    });
+    const realRes = await findOpenIsomorphismTasks(realStore, {
+      totalLength: 8,
+      maxPresentations: 1000,
+      maxPairs: 20,
+      timeoutMs: 4000,
+    });
+    expect(realRes.tasks.length).toBeGreaterThanOrEqual(1);
+    for (const task of realRes.tasks) {
+      const compA = await realStore.getComponent(task.sourceId);
+      const compB = await realStore.getComponent(task.targetId);
+      expect(compA.componentId).not.toBe(compB.componentId);
+      expect(
+        detectInvariantConflicts(compA.invariants, compB.invariants)
+      ).toHaveLength(0);
     }
   });
 });

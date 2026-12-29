@@ -1,4 +1,7 @@
-import type { InvariantCatalogEntry } from '../math/invariants/invariants';
+import type {
+  InvariantCatalogEntry,
+  InvariantCategory,
+} from '../math/invariants/invariants';
 
 export type DecidabilityClass = InvariantCatalogEntry['decidability'];
 
@@ -6,6 +9,7 @@ export interface PropertyDoc {
   id: string;
   label: string;
   shortName: string;
+  category: InvariantCategory;
   decidability: DecidabilityClass;
   summary: string;
   definition: string;
@@ -30,217 +34,63 @@ export interface AlgorithmDoc {
 }
 
 export const PROPERTY_DOCS: readonly PropertyDoc[] = [
-  {
-    id: 'abelianization',
-    label: 'Abelianization G/[G,G]',
-    shortName: 'Abelianization',
-    decidability: 'Decidable',
-    summary:
-      'The largest abelian quotient of G, obtained by forcing all generators to commute.',
-    definition:
-      'For a finitely presented group G = ⟨x₁, …, xᵣ | r₁, …, rₘ⟩, the abelianization is the quotient G^ab = G/[G, G], where [G, G] is the commutator subgroup. By the Fundamental Theorem of Finitely Generated Abelian Groups, G^ab ≅ ℤ^β₁ ⊕ ℤ/d₁ℤ ⊕ ⋯ ⊕ ℤ/dₖℤ with d₁ | d₂ | ⋯ | dₖ (dᵢ > 1). The integer β₁ is the first Betti number (free rank).',
-    decidabilityExplanation:
-      'Fully decidable in polynomial time (up to intermediate integer growth). Because every relator in G^ab reduces to its net generator exponent vector, G^ab is completely determined by the integer relation matrix M ∈ ℤ^{m×r}, whose Smith Normal Form yields the exact invariant factors dᵢ and free rank β₁.',
-    atlasBehavior:
-      'Computed automatically client-side for every presentation. Also used directly to deduce Perfect (G^ab = 0), Infinite (β₁ > 0), Non-trivial (G^ab ≠ 0), Non-free (torsion > 0), and Proper finite-index subgroup (G^ab ≠ 0).',
-    algorithmIds: ['smith_normal_form'],
-    relatedPropertyIds: ['perfect', 'finite', 'free', 'lcs_2', 'metabelian_quotient'],
-  },
-  {
-    id: 'lcs_2',
-    label: 'LCS factor γ₂(G)/γ₃(G)',
-    shortName: 'LCS factor γ₂/γ₃',
-    decidability: 'Decidable',
-    summary:
-      'The class-2 lower central series quotient [G, G] / [[G, G], G], capturing the first non-abelian commutator layer.',
-    definition:
-      'The lower central series is defined recursively by γ₁(G) = G and γ_{k+1}(G) = [γ_k(G), G]. The second factor γ₂(G)/γ₃(G) = [G, G]/[[G, G], G] is a finitely generated abelian group that is an isomorphism invariant of G (and of its maximal class-2 nilpotent quotient G/γ₃(G)).',
-    decidabilityExplanation:
-      'Fully decidable for any finite presentation. Every word in a class-2 nilpotent group reduces to a unique Hall normal form using generator powers and basic commutators [xᵢ, xⱼ] (i < j), so the relators translate into a finite integer linear system solved via Smith Normal Form.',
-    atlasBehavior:
-      'Computed automatically client-side. A non-trivial γ₂/γ₃ immediately disproves Abelian; an infinite γ₂/γ₃ disproves Finite and Finite Exponent; and any deviation from Witt’s formula ℤ^{r(r-1)/2} (for r = β₁) disproves Free.',
-    algorithmIds: ['nilpotent_quotient_c2', 'smith_normal_form'],
-    relatedPropertyIds: ['abelianization', 'p_central_series', 'abelian', 'nilpotent', 'free'],
-  },
-  {
-    id: 'p_central_series',
-    label: 'Exponent-p central series (p=2,3,5)',
-    shortName: 'Exponent-p series',
-    decidability: 'Decidable',
-    summary:
-      'Exact 𝔽_p-dimensions of the first two quotients of the lower exponent-p central series for primes p = 2, 3, 5.',
-    definition:
-      'For a prime p, the lower exponent-p central series is defined by P₀(G) = G and P_{k+1}(G) = [P_k(G), G] · P_k(G)^p. Each quotient P_k(G)/P_{k+1}(G) is an elementary abelian p-group (a vector space over 𝔽_p). Its dimension vector [dim(P₀/P₁), dim(P₁/P₂)] is a strong isomorphism invariant.',
-    decidabilityExplanation:
-      'Fully decidable for any fixed prime p and class bound c. The quotient G/P_c(G) is a finite p-group whose presentation is obtained by linear algebra over 𝔽_p.',
-    atlasBehavior:
-      'Computed automatically client-side for p ∈ {2, 3, 5} up to class 2 and used by the conflict guard and statistics lower-bound solver to distinguish non-isomorphic groups.',
-    algorithmIds: ['exponent_p_central_series'],
-    relatedPropertyIds: ['lcs_2', 'abelianization', 'nilpotent'],
-  },
-  {
-    id: 'alexander_polynomial',
-    label: 'Alexander polynomial Δ(t)',
-    shortName: 'Alexander polynomial',
-    decidability: 'Decidable',
-    summary:
-      'Classical Laurent polynomial invariant Δ(t) ∈ ℤ[t, t⁻¹] derived from the Fox Jacobian when β₁(G) = 1.',
-    definition:
-      'When a group G has free abelian rank β₁(G) = 1, the abelianization map projects G onto ℤ = ⟨t⟩. Evaluating the Fox free derivatives ∂rᵢ/∂xⱼ in the group ring ℤ[t, t⁻¹] yields the Alexander matrix; the gcd of its (r−1)×(r−1) minors is the Alexander polynomial Δ(t), well-defined up to multiplication by units ±tⁿ and inversion t ↔ t⁻¹.',
-    decidabilityExplanation:
-      'Fully decidable whenever β₁(G) = 1 (and more generally for any fixed epimorphism G → ℤ). Computing Fox derivatives and polynomial gcds over ℤ[t, t⁻¹] is completely algorithmic.',
-    atlasBehavior:
-      'Computed automatically client-side whenever β₁(G) = 1 and canonicalized up to ±tⁿ and t ↔ t⁻¹. Especially powerful for distinguishing knot groups and 1-relator groups with G^ab ≅ ℤ; any Δ(t) ≠ 1 also disproves G ≅ F₁ = ℤ.',
-    algorithmIds: ['fox_calculus', 'smith_normal_form'],
-    relatedPropertyIds: ['abelianization', 'free'],
-  },
-  {
-    id: 'subgroups_idx2',
-    label: 'Index-2 subgroup abelianizations',
-    shortName: 'Index-2 subgroups',
-    decidability: 'Decidable',
-    summary:
-      'Exact multiset of abelianizations H/[H, H] across all subgroups H ≤ G of index 2.',
-    definition:
-      'Subgroups of index 2 correspond bijectively to surjective homomorphisms G → ℤ/2ℤ (equivalently, non-zero elements of Hom(G^ab, ℤ/2ℤ)). Computing the abelianization H/[H, H] of every such subgroup produces a canonical multiset invariant of G.',
-    decidabilityExplanation:
-      'Fully decidable for every finitely presented group. Index-2 subgroups are read directly from G^ab / 2G^ab, and Reidemeister–Schreier yields an exact finite presentation (and SNF abelianization) for each subgroup.',
-    atlasBehavior:
-      'Computed automatically client-side whenever dim_{𝔽₂}(G^ab/2) ≤ 5. Any index-2 subgroup with infinite abelianization proves G infinite; any torsion or deviation from Nielsen–Schreier rank 1 + 2(β₁ − 1) disproves Free.',
-    algorithmIds: ['reidemeister_schreier', 'smith_normal_form'],
-    relatedPropertyIds: ['subgroups_idx3', 'subgroups_idx4', 'has_finite_index_subgroup', 'finite', 'free'],
-  },
-  {
-    id: 'subgroups_idx3',
-    label: 'Index-3 subgroup abelianizations',
-    shortName: 'Index-3 subgroups',
-    decidability: 'Decidable',
-    summary:
-      'Exact multiset of abelianizations H/[H, H] (with conjugacy class sizes) over all index-3 subgroups.',
-    definition:
-      'Conjugacy classes of index-3 subgroups correspond to S₃-conjugacy orbits of transitive homomorphisms G → S₃. For each orbit, H = Stab_G(1) has a well-defined abelianization H/[H, H] and conjugacy class size c = [G : N_G(H)] ∈ {1, 3}.',
-    decidabilityExplanation:
-      'Fully decidable for every fixed finite index n: there are finitely many maps X → Sₙ to test for relator preservation and transitivity, and Reidemeister–Schreier + SNF computes H/[H, H] exactly.',
-    atlasBehavior:
-      'Computed automatically client-side for rank ≤ 4. Provides strong separation even for groups with identical abelianizations, proves infinity when any H^ab is infinite, and checks Nielsen–Schreier obstructions to freeness.',
-    algorithmIds: ['reidemeister_schreier', 'aut_orbit_hom_search', 'smith_normal_form'],
-    relatedPropertyIds: ['subgroups_idx2', 'subgroups_idx4', 'has_finite_index_subgroup', 'finite', 'free'],
-  },
-  {
-    id: 'subgroups_idx4',
-    label: 'Index-4 subgroup abelianizations',
-    shortName: 'Index-4 subgroups',
-    decidability: 'Decidable',
-    summary:
-      'Exact multiset of abelianizations H/[H, H] (with conjugacy class sizes) over all index-4 subgroups.',
-    definition:
-      'Conjugacy classes of index-4 subgroups correspond to S₄-conjugacy orbits of transitive actions G → S₄. Recording each stabilizer’s abelianization H/[H, H] together with its conjugacy class size c yields a rich isomorphism invariant.',
-    decidabilityExplanation:
-      'Fully decidable for any finite presentation via exhaustive transitive action enumeration into S₄ followed by Reidemeister–Schreier abelianization.',
-    atlasBehavior:
-      'Computed automatically client-side for rank ≤ 3. Distinguishes subtle finite and infinite groups (including many 2-generator groups with identical index-2 and index-3 profiles).',
-    algorithmIds: ['reidemeister_schreier', 'aut_orbit_hom_search', 'smith_normal_form'],
-    relatedPropertyIds: ['subgroups_idx2', 'subgroups_idx3', 'has_finite_index_subgroup', 'finite', 'free'],
-  },
-  {
-    id: 'metabelian_quotient',
-    label: 'Metabelian quotient G′/G″',
-    shortName: 'Metabelian quotient',
-    decidability: 'Decidable',
-    summary:
-      'Abelianization of the commutator subgroup G′ = [G, G] whenever G^ab is finite.',
-    definition:
-      'The second derived quotient G′/G″ = [G, G] / [[G, G], [G, G]] is the abelianization of the commutator subgroup G′. When G^ab = G/G′ is finite, G′ has finite index |G^ab| in G and is therefore itself finitely presented.',
-    decidabilityExplanation:
-      'Fully decidable whenever G^ab is finite (since G′ has known finite index |G^ab|, allowing Reidemeister–Schreier on the regular coset action of G on G^ab). When G^ab is infinite, G′ need not be finitely generated.',
-    atlasBehavior:
-      'Computed automatically client-side whenever 1 < |G^ab| ≤ 64. If G′/G″ ≠ 0, G is provably non-abelian; if G′/G″ is infinite, G is provably infinite.',
-    algorithmIds: ['reidemeister_schreier', 'smith_normal_form'],
-    relatedPropertyIds: ['abelianization', 'abelian', 'finite', 'solvable'],
-  },
-  {
-    id: 'hom_counts',
-    label: 'Homomorphism counts |Hom(G, Q)|',
-    shortName: 'Homomorphism counts',
-    decidability: 'Decidable',
-    summary:
-      'Exact counts of homomorphisms |Hom(G, Q)| and epimorphisms |Epi(G, Q)| into small finite reference groups Q.',
-    definition:
-      'For any fixed finite group Q, the set Hom(G, Q) of group homomorphisms G → Q is finite (bounded by |Q|^r where r = |X|). Both |Hom(G, Q)| and the number of surjections |Epi(G, Q)| are strict isomorphism invariants of G.',
-    decidabilityExplanation:
-      'Fully decidable for any fixed finite target group Q: a map X → Q extends to a homomorphism G → Q if and only if every relator evaluates to 1 in Q.',
-    atlasBehavior:
-      'Computed automatically client-side using Aut(Q) orbit-stabilizer symmetry reduction over non-abelian reference targets (such as S₃, A₄, D₄, Q₈, S₄, A₅, PSL(2, 7)). Any epimorphism onto a non-abelian / non-nilpotent / non-solvable Q immediately disproves those properties for G.',
-    algorithmIds: ['aut_orbit_hom_search'],
-    relatedPropertyIds: ['trivial', 'abelian', 'nilpotent', 'solvable', 'has_finite_index_subgroup'],
-  },
-  {
-    id: 'perfect',
-    label: 'Perfect (G = [G,G])',
-    shortName: 'Perfect',
-    decidability: 'Decidable',
-    summary:
-      'A group G is perfect if it equals its own commutator subgroup, i.e., G/[G, G] = 0.',
-    definition:
-      'G is perfect iff [G, G] = G, equivalently iff G admits no non-trivial abelian quotient (G^ab = 0). Examples include the trivial group {1}, all non-abelian simple groups such as A₅, and binary icosahedral groups.',
-    decidabilityExplanation:
-      'Fully decidable! Despite the Adian–Rabin theorem making most properties undecidable, being perfect depends solely on the abelianization G/[G, G], which is computable via Smith Normal Form.',
-    atlasBehavior:
-      'Decided automatically for every presentation from Smith Normal Form. Notice that a non-trivial perfect group is also provably non-free.',
-    algorithmIds: ['smith_normal_form'],
-    relatedPropertyIds: ['abelianization', 'trivial', 'solvable', 'free'],
-  },
-  {
-    id: 'trivial',
-    label: 'Trivial (|G| = 1)',
-    shortName: 'Trivial',
-    decidability: 'Semi-decidable',
-    summary:
-      'Whether G consists solely of the identity element (G ≅ {1}, standard ID 0).',
-    definition:
-      'A presentation ⟨X | R⟩ defines the trivial group if and only if every generator x ∈ X lies in the normal closure ⟨⟨R⟩⟩ of the relators in the free group F(X).',
-    decidabilityExplanation:
-      'Undecidable in general (Adian–Rabin theorem, 1955–1958), but semi-decidable: if G = {1}, enumerating finite products of conjugates of relators (or running Knuth–Bendix / Todd–Coxeter) is guaranteed to eventually witness x = 1 for every generator x ∈ X. Conversely, any non-trivial quotient (abelianization, subgroup, or finite epimorphism) proves G ≠ {1}, though no algorithm can detect all non-trivial presentations.',
-    atlasBehavior:
-      'Proved true via empty presentation, rank-1 gcd = 1, or a verified isomorphism certificate to standard ID 0. Disproved automatically whenever G^ab ≠ 0, a low-index subgroup exists, or G surjects onto a non-trivial finite group Q.',
-    algorithmIds: [
-      'proof_knuth_bendix',
-      'tietze_simplification',
-      'conjugate_witness_verification',
-      'smith_normal_form',
-      'aut_orbit_hom_search',
-      'reidemeister_schreier',
-      'todd_coxeter',
-    ],
-    relatedPropertyIds: ['finite', 'free', 'perfect', 'has_finite_index_subgroup'],
-  },
+  // --- Core Structural Properties ---
   {
     id: 'finite',
     label: 'Finite (and order |G|)',
     shortName: 'Finite',
+    category: 'structural',
     decidability: 'Semi-decidable',
     summary:
       'Whether G has finitely many elements, together with its exact order |G| when known.',
     definition:
       'A group G is finite if its cardinality |G| < ∞. When proven finite in the Atlas, the invariant value records the exact order |G| (when determined) alongside the proof method.',
     decidabilityExplanation:
-      'Undecidable in general (being finite is a Markov property, hence undecidable by Adian–Rabin), but semi-decidable: Todd–Coxeter coset enumeration on the trivial subgroup {1} is guaranteed to terminate and return the exact order |G| whenever G is finite, while it may run forever if G is infinite. Infinity can often be proved by exhibiting an infinite quotient or a finite-index subgroup with positive Betti number.',
+      'Undecidable in general (being finite is a Markov property, hence undecidable by Adian–Rabin), but semi-decidable: Todd–Coxeter coset enumeration on the trivial subgroup {1} is guaranteed to terminate and return the exact order |G| whenever G is finite, while it may run forever if G is infinite. Infinity can often be proved by exhibiting an infinite quotient, a non-trivial free product, or a finite-index subgroup with positive Betti number.',
     atlasBehavior:
-      'Proved finite automatically for trivial and finite rank-1 cyclic presentations (and via seeded/verified finite proofs or isomorphism propagation). Proved infinite automatically whenever β₁(G) > 0, β₁(γ₂/γ₃) > 0, G′/G″ is infinite, or any index-2/3/4 subgroup has infinite abelianization.',
+      'Proved finite automatically for trivial, finite rank-1 cyclic, and proven-abelian presentations with β₁ = 0 (plus seeded proofs and isomorphism propagation). Proved infinite automatically whenever β₁(G) > 0, β₁(γ₂/γ₃) > 0, G′/G″ is infinite, a low-index subgroup has infinite abelianization, or G is a non-trivial free product.',
     algorithmIds: [
       'todd_coxeter',
       'smith_normal_form',
       'nilpotent_quotient_c2',
       'reidemeister_schreier',
       'rank_1_classification',
+      'free_product_closure',
       'classical_seed',
     ],
-    relatedPropertyIds: ['trivial', 'free', 'finite_exponent', 'abelianization'],
+    relatedPropertyIds: ['trivial', 'free', 'finite_exponent', 'hyperbolic', 'cat0', 'residually_finite'],
+  },
+  {
+    id: 'abelian',
+    label: 'Abelian',
+    shortName: 'Abelian',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    summary:
+      'Whether all elements of G commute (xy = yx for all x, y ∈ G).',
+    definition:
+      'A finitely presented group G = ⟨X | R⟩ is abelian if and only if every commutator [xᵢ, xⱼ] = xᵢxⱼxᵢ⁻¹xⱼ⁻¹ represents the identity element in G (equivalently, G ≅ G/[G, G]).',
+    decidabilityExplanation:
+      'Undecidable in general (Markov property by Adian–Rabin), but semi-decidable: if G is abelian, searching for conjugate-product witnesses proving [xᵢ, xⱼ] = 1 for all generator pairs eventually terminates. Non-abelianity can be proved by exhibiting any non-abelian quotient or non-trivial commutator layer.',
+    atlasBehavior:
+      'Proved true for trivial, rank-1 cyclic, and Whitehead-primitive F₂ presentations (plus seeded proofs and isomorphism propagation). Disproved automatically via non-trivial γ₂/γ₃, non-trivial G′/G″, non-primitive 2-gen 1-relator with G^ab ≅ ℤ, non-trivial free products, or any epimorphism onto a non-abelian finite group Q.',
+    algorithmIds: [
+      'nilpotent_quotient_c2',
+      'reidemeister_schreier',
+      'aut_orbit_hom_search',
+      'whitehead_primitivity_f2',
+      'rank_1_classification',
+      'free_product_closure',
+      'proof_knuth_bendix',
+      'classical_seed',
+    ],
+    relatedPropertyIds: ['abelianization', 'nilpotent', 'solvable', 'cat0', 'amenable'],
   },
   {
     id: 'free',
     label: 'Free (and rank r)',
     shortName: 'Free',
+    category: 'structural',
     decidability: 'Semi-decidable',
     summary:
       'Whether G is isomorphic to a free group F_r, displaying its exact rank r when proven free.',
@@ -261,36 +111,38 @@ export const PROPERTY_DOCS: readonly PropertyDoc[] = [
       'fox_calculus',
       'rank_1_classification',
     ],
-    relatedPropertyIds: ['finite', 'trivial', 'abelianization', 'lcs_2', 'alexander_polynomial'],
+    relatedPropertyIds: ['finite', 'trivial', 'hyperbolic', 'cat0', 'torsion_free', 'amenable'],
   },
   {
-    id: 'abelian',
-    label: 'Abelian',
-    shortName: 'Abelian',
+    id: 'trivial',
+    label: 'Trivial (|G| = 1)',
+    shortName: 'Trivial',
+    category: 'structural',
     decidability: 'Semi-decidable',
     summary:
-      'Whether all elements of G commute (xy = yx for all x, y ∈ G).',
+      'Whether G consists solely of the identity element (G ≅ {1}, standard ID 0).',
     definition:
-      'A finitely presented group G = ⟨X | R⟩ is abelian if and only if every commutator [xᵢ, xⱼ] = xᵢxⱼxᵢ⁻¹xⱼ⁻¹ represents the identity element in G (equivalently, G ≅ G/[G, G]).',
+      'A presentation ⟨X | R⟩ defines the trivial group if and only if every generator x ∈ X lies in the normal closure ⟨⟨R⟩⟩ of the relators in the free group F(X).',
     decidabilityExplanation:
-      'Undecidable in general (Markov property by Adian–Rabin), but semi-decidable: if G is abelian, searching for conjugate-product witnesses proving [xᵢ, xⱼ] = 1 for all generator pairs eventually terminates. Non-abelianity can be proved by exhibiting any non-abelian quotient or non-trivial commutator layer.',
+      'Undecidable in general (Adian–Rabin theorem, 1955–1958), but semi-decidable: if G = {1}, enumerating finite products of conjugates of relators (or running Knuth–Bendix / Todd–Coxeter) is guaranteed to eventually witness x = 1 for every generator x ∈ X. Conversely, any non-trivial quotient (abelianization, subgroup, or finite epimorphism) proves G ≠ {1}, though no algorithm can detect all non-trivial presentations.',
     atlasBehavior:
-      'Proved true for trivial, rank-1 cyclic, and Whitehead-primitive F₂ presentations (plus seeded proofs and isomorphism propagation). Disproved automatically via non-trivial γ₂/γ₃, non-trivial G′/G″, non-primitive 2-gen 1-relator with G^ab ≅ ℤ, or any epimorphism onto a non-abelian finite group Q.',
+      'Proved true via empty presentation, rank-1 gcd = 1, or a verified isomorphism certificate to standard ID 0. Disproved automatically whenever G^ab ≠ 0, a low-index subgroup exists, or G surjects onto a non-trivial finite group Q.',
     algorithmIds: [
-      'nilpotent_quotient_c2',
-      'reidemeister_schreier',
-      'aut_orbit_hom_search',
-      'whitehead_primitivity_f2',
-      'rank_1_classification',
       'proof_knuth_bendix',
-      'classical_seed',
+      'tietze_simplification',
+      'conjugate_witness_verification',
+      'smith_normal_form',
+      'aut_orbit_hom_search',
+      'reidemeister_schreier',
+      'todd_coxeter',
     ],
-    relatedPropertyIds: ['abelianization', 'nilpotent', 'solvable', 'lcs_2', 'metabelian_quotient'],
+    relatedPropertyIds: ['finite', 'free', 'perfect', 'simple', 'has_finite_index_subgroup'],
   },
   {
     id: 'nilpotent',
     label: 'Nilpotent',
     shortName: 'Nilpotent',
+    category: 'structural',
     decidability: 'Semi-decidable',
     summary:
       'Whether the lower central series γ₁(G) ⊇ γ₂(G) ⊇ ⋯ reaches {1} in finitely many steps.',
@@ -299,30 +151,22 @@ export const PROPERTY_DOCS: readonly PropertyDoc[] = [
     decidabilityExplanation:
       'Undecidable in general (Adian–Rabin), but semi-decidable via Sims’s algorithm (1987): one can test nilpotency of class c = 1, 2, 3, … sequentially by computing the maximal class-c nilpotent quotient and verifying whether the kernel is trivial. Non-nilpotency can be certified by any epimorphism onto a non-nilpotent finite group (such as S₃ or A₄).',
     atlasBehavior:
-      'Proved true whenever G is proven abelian; disproved automatically whenever G surjects onto a non-nilpotent finite reference group Q (e.g., S₃, A₄, S₄, A₅, PSL(2, 7)).',
-    algorithmIds: ['sims_nilpotency', 'aut_orbit_hom_search', 'nilpotent_quotient_c2', 'rank_1_classification'],
-    relatedPropertyIds: ['abelian', 'solvable', 'lcs_2', 'p_central_series'],
-  },
-  {
-    id: 'has_finite_index_subgroup',
-    label: 'Proper finite-index subgroup',
-    shortName: 'Proper finite-index subgroup',
-    decidability: 'Semi-decidable',
-    summary:
-      'Whether G possesses at least one proper subgroup H < G with finite index [G : H] < ∞.',
-    definition:
-      'A group G has a proper subgroup of finite index n ≥ 2 if and only if G admits a transitive permutation action G → Sₙ (equivalently, G has a non-trivial finite quotient). Infinite simple groups and the Higman group have no proper finite-index subgroups.',
-    decidabilityExplanation:
-      'Semi-decidable (recursively enumerable for true instances): dovetailing over n = 2, 3, 4, … and enumerating transitive homomorphisms G → Sₙ is guaranteed to halt if a proper finite-index subgroup exists, though it cannot in general certify that none exists (e.g., recognizing the trivial group reduces to it).',
-    atlasBehavior:
-      'Proved true automatically whenever G^ab ≠ 0, any index-2/3/4 subgroup is found, or G surjects onto any non-trivial finite reference group Q. Proved false for the trivial group.',
-    algorithmIds: ['reidemeister_schreier', 'aut_orbit_hom_search', 'smith_normal_form'],
-    relatedPropertyIds: ['subgroups_idx2', 'subgroups_idx3', 'subgroups_idx4', 'hom_counts', 'trivial'],
+      'Proved true whenever G is proven abelian; disproved automatically for free groups F_r (r ≥ 2), non-trivial free products, or whenever G surjects onto a non-nilpotent finite reference group Q (e.g., S₃, A₄, S₄, A₅, PSL(2, 7)).',
+    algorithmIds: [
+      'sims_nilpotency',
+      'aut_orbit_hom_search',
+      'nilpotent_quotient_c2',
+      'structural_implication',
+      'free_product_closure',
+      'rank_1_classification',
+    ],
+    relatedPropertyIds: ['abelian', 'solvable', 'residually_finite', 'linear', 'lcs_2'],
   },
   {
     id: 'solvable',
     label: 'Solvable',
     shortName: 'Solvable',
+    category: 'structural',
     decidability: 'Open',
     summary:
       'Whether the derived series G^(0) ⊇ G^(1) ⊇ G^(2) ⊇ ⋯ reaches {1} in finitely many steps.',
@@ -331,14 +175,225 @@ export const PROPERTY_DOCS: readonly PropertyDoc[] = [
     decidabilityExplanation:
       'Undecidable by Adian–Rabin, and whether solvability (or even metabelianity) of finitely presented groups is semi-decidable remains a famous open problem! Unlike nilpotency, free solvable groups of derived length ≥ 2 are not finitely presented, so checking finitely many commutator laws is insufficient.',
     atlasBehavior:
-      'Proved true whenever G is proven abelian (or nilpotent); disproved automatically whenever G surjects onto a non-solvable finite reference group such as A₅ or PSL(2, 7).',
-    algorithmIds: ['aut_orbit_hom_search', 'reidemeister_schreier', 'rank_1_classification'],
-    relatedPropertyIds: ['abelian', 'nilpotent', 'metabelian_quotient', 'perfect'],
+      'Proved true whenever G is proven abelian, nilpotent, or infinite dihedral C₂ ∗ C₂; disproved automatically for F_r (r ≥ 2), free products containing F₂, or whenever G surjects onto a non-solvable finite reference group such as A₅ or PSL(2, 7).',
+    algorithmIds: [
+      'aut_orbit_hom_search',
+      'structural_implication',
+      'free_product_closure',
+      'reidemeister_schreier',
+      'rank_1_classification',
+    ],
+    relatedPropertyIds: ['abelian', 'nilpotent', 'amenable', 'metabelian_quotient', 'perfect'],
+  },
+  {
+    id: 'perfect',
+    label: 'Perfect (G = [G,G])',
+    shortName: 'Perfect',
+    category: 'structural',
+    decidability: 'Decidable',
+    summary:
+      'A group G is perfect if it equals its own commutator subgroup, i.e., G/[G, G] = 0.',
+    definition:
+      'G is perfect iff [G, G] = G, equivalently iff G admits no non-trivial abelian quotient (G^ab = 0). Examples include the trivial group {1}, all non-abelian simple groups such as A₅, and binary icosahedral groups.',
+    decidabilityExplanation:
+      'Fully decidable! Despite the Adian–Rabin theorem making most properties undecidable, being perfect depends solely on the abelianization G/[G, G], which is computable via Smith Normal Form.',
+    atlasBehavior:
+      'Decided automatically for every presentation from Smith Normal Form. Notice that a non-trivial perfect group is also provably non-free.',
+    algorithmIds: ['smith_normal_form'],
+    relatedPropertyIds: ['abelianization', 'trivial', 'simple', 'solvable', 'free'],
+  },
+  {
+    id: 'simple',
+    label: 'Simple',
+    shortName: 'Simple',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    summary:
+      'Whether G is non-trivial and possesses no proper non-trivial normal subgroups.',
+    definition:
+      'A group G is simple if |G| > 1 and the only normal subgroups of G are {1} and G itself. Abelian simple groups are precisely the cyclic groups ℤ/pℤ of prime order; non-abelian simple groups include finite groups like A₅ and PSL(2, 7) as well as finitely presented infinite simple groups such as Thompson’s groups T and V and Burger–Mozes groups.',
+    decidabilityExplanation:
+      'Undecidable (Adian–Rabin) and not semi-decidable (in fact Π₂-complete for finite presentations): certifying simplicity requires proving both G ≠ {1} (which is already not recursively enumerable) and that every non-identity word normally generates G.',
+    atlasBehavior:
+      'Proved true automatically for proven-abelian groups of prime order ℤ/pℤ. Disproved automatically for the trivial group, non-abelian groups with G^ab ≠ 0, groups surjecting onto a non-simple abelianization or non-simple finite quotient Q, infinite groups with a proper finite-index subgroup (whose normal core is proper and non-trivial), and non-trivial free products.',
+    algorithmIds: [
+      'structural_implication',
+      'aut_orbit_hom_search',
+      'free_product_closure',
+      'smith_normal_form',
+    ],
+    relatedPropertyIds: ['perfect', 'trivial', 'finite', 'has_finite_index_subgroup'],
+  },
+  {
+    id: 'torsion_free',
+    label: 'Torsion-free',
+    shortName: 'Torsion-free',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    summary:
+      'Whether the identity is the only element of finite order in G (no g ≠ 1 with gⁿ = 1).',
+    definition:
+      'A group G is torsion-free if every non-identity element g ∈ G \\ {1} has infinite order. Free groups, free abelian groups ℤʳ, surface groups, and knot groups (including the Klein bottle group) are torsion-free; non-trivial finite groups and Coxeter/triangle groups have torsion.',
+    decidabilityExplanation:
+      'Undecidable by Adian–Rabin and not semi-decidable (Π₂-complete for finitely presented groups): ruling out all non-trivial elements of finite order requires quantifying over all words and powers while distinguishing g ≠ 1 from g = 1. Beware a common pitfall: torsion in G/[G, G] does NOT imply torsion in G (e.g., the Klein bottle group ⟨a, b | a²b²⟩ has 2-torsion in its abelianization yet is torsion-free).',
+    atlasBehavior:
+      'Proved true for trivial, free, torsion-free abelian groups, and free products of torsion-free factors. Disproved soundly for non-trivial finite groups, abelian groups with torsion, free products containing a factor with torsion, or presentations with a proper-power relator r = wᵏ (k ≥ 2) whose root w maps to a non-zero element of G/[G, G].',
+    algorithmIds: [
+      'structural_implication',
+      'proper_power_torsion',
+      'free_product_closure',
+      'smith_normal_form',
+    ],
+    relatedPropertyIds: ['free', 'finite', 'finite_exponent', 'hyperbolic', 'cat0'],
+  },
+  {
+    id: 'hyperbolic',
+    label: 'Hyperbolic',
+    shortName: 'Hyperbolic',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    summary:
+      'Whether G is Gromov-hyperbolic (negatively curved Cayley graph with δ-thin geodesic triangles).',
+    definition:
+      'A finitely generated group G is Gromov-hyperbolic (word-hyperbolic) if its Cayley graph is a δ-hyperbolic metric space for some δ ≥ 0 — equivalently, G admits a finite Dehn presentation or satisfies a linear isoperimetric inequality. Hyperbolic groups have solvable word and conjugacy problems and cannot contain a subgroup isomorphic to ℤ².',
+    decidabilityExplanation:
+      'Undecidable in general (Markov property by Adian–Rabin), yet famously semi-decidable! Papasoglu (1996) showed that hyperbolicity can be certified by verifying geodesic bigon thinness / subquadratic isoperimetric bounds up to a computable radius (or by discovering a Dehn presentation), halting if and only if G is hyperbolic.',
+    atlasBehavior:
+      'Proved true automatically for finite groups, free groups F_r, virtually cyclic abelian groups (β₁ ≤ 1), and free products of hyperbolic factors. Disproved automatically for abelian or nilpotent groups with β₁ ≥ 2 (which contain ℤ² or fail virtual cyclicity) and free products containing a non-hyperbolic factor.',
+    algorithmIds: [
+      'papasoglu_hyperbolicity',
+      'structural_implication',
+      'free_product_closure',
+      'rank_1_classification',
+    ],
+    relatedPropertyIds: ['cat0', 'free', 'finite', 'residually_finite', 'amenable'],
+  },
+  {
+    id: 'cat0',
+    label: 'CAT(0)',
+    shortName: 'CAT(0)',
+    category: 'structural',
+    decidability: 'Open',
+    summary:
+      'Whether G acts properly and cocompactly by isometries on a non-positively curved CAT(0) space.',
+    definition:
+      'A group G is a CAT(0) group if it acts geometrically (properly discontinuously and cocompactly by isometries) on a geodesic metric space X whose geodesic triangles are no thicker than Euclidean comparison triangles. Examples include all finite groups, free groups, finitely generated abelian groups ℤʳ ⊕ T (acting on ℝʳ), right-angled Artin/Coxeter groups, and fundamental groups of non-positively curved manifolds.',
+    decidabilityExplanation:
+      'Undecidable in general (Markov property by Adian–Rabin; e.g., the Baumslag–Solitar group BS(1, 2) and the Heisenberg group cannot embed in any CAT(0) group by the Flat Torus Theorem). Whether recognizing CAT(0) groups from arbitrary finite presentations is semi-decidable remains open, as does Gromov’s question of whether every hyperbolic group is CAT(0).',
+    atlasBehavior:
+      'Proved true automatically for finite groups, free groups, finitely generated abelian groups, and free products of CAT(0) factors. Left Unknown in general (notably, the Atlas never assumes Hyperbolic ⇒ CAT(0), which is an open problem).',
+    algorithmIds: [
+      'structural_implication',
+      'free_product_closure',
+      'rank_1_classification',
+    ],
+    relatedPropertyIds: ['hyperbolic', 'abelian', 'free', 'finite', 'torsion_free'],
+  },
+  {
+    id: 'residually_finite',
+    label: 'Residually finite',
+    shortName: 'Residually finite',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    summary:
+      'Whether every non-trivial element of G survives in some finite quotient (⋂ finite-index H = {1}).',
+    definition:
+      'A group G is residually finite if for every g ∈ G \\ {1} there exists a finite group Q and a homomorphism φ: G → Q with φ(g) ≠ 1. Every finitely presented residually finite group has a solvable word problem (McKinsey 1943) and is Hopfian (Mal’cev 1940). Whether every hyperbolic group is residually finite is one of the most famous open problems in geometric group theory.',
+    decidabilityExplanation:
+      'Undecidable by Adian–Rabin and not semi-decidable (not recursively enumerable): although individual non-trivial elements can be separated by enumerating finite quotients, certifying that EVERY non-trivial word is separated cannot be done by a partial algorithm over arbitrary presentations.',
+    atlasBehavior:
+      'Proved true automatically for finite, free, abelian, nilpotent, and linear groups, as well as free products of residually finite factors (Gruenberg). Disproved automatically for non-trivial groups proven to have no proper finite-index subgroup or proven non-Hopfian.',
+    algorithmIds: [
+      'structural_implication',
+      'free_product_closure',
+      'aut_orbit_hom_search',
+    ],
+    relatedPropertyIds: ['hopfian', 'linear', 'hyperbolic', 'has_finite_index_subgroup', 'finite'],
+  },
+  {
+    id: 'amenable',
+    label: 'Amenable',
+    shortName: 'Amenable',
+    category: 'structural',
+    decidability: 'Open',
+    summary:
+      'Whether G admits a left-invariant finitely additive probability measure (mean) on all subsets of G.',
+    definition:
+      'A discrete group G is amenable (von Neumann 1929) if it admits a finitely additive left-invariant probability measure μ: P(G) → [0, 1] (equivalently, Følner sets with arbitrarily small boundary-to-volume ratio). All finite, abelian, nilpotent, solvable, and subexponential-growth groups are amenable; any group containing a non-abelian free subgroup F₂ is non-amenable (giving rise to paradoxical decompositions).',
+    decidabilityExplanation:
+      'Undecidable in general (Markov property by Adian–Rabin since amenability passes to subgroups and F₂ is non-amenable). Whether amenability of finitely presented groups is semi-decidable is open — even checking Følner sets in a Cayley graph requires solving the word problem, which can be unsolvable even for finitely presented solvable (hence amenable) groups.',
+    atlasBehavior:
+      'Proved true automatically for finite, abelian, nilpotent, solvable, and infinite dihedral (C₂ ∗ C₂) groups. Disproved automatically for free groups F_r (r ≥ 2) and non-trivial free products containing F₂ (such as C₂ ∗ C₃ or ≥ 3 non-trivial factors).',
+    algorithmIds: [
+      'structural_implication',
+      'free_product_closure',
+      'rank_1_classification',
+    ],
+    relatedPropertyIds: ['solvable', 'nilpotent', 'abelian', 'free', 'hyperbolic'],
+  },
+  {
+    id: 'linear',
+    label: 'Linear',
+    shortName: 'Linear',
+    category: 'structural',
+    decidability: 'Open',
+    summary:
+      'Whether G admits a faithful finite-dimensional matrix representation G ↪ GLₙ(K) over some field K.',
+    definition:
+      'A group G is linear if it is isomorphic to a subgroup of GLₙ(K) for some integer n ≥ 1 and some field K. By Mal’cev’s theorem, every finitely generated linear group is residually finite (and hence Hopfian); by the Tits alternative, every finitely generated linear group in characteristic 0 either contains F₂ or is virtually solvable.',
+    decidabilityExplanation:
+      'Undecidable in general (Markov property by Adian–Rabin because linearity is inherited by subgroups and non-residually-finite finitely presented groups exist). Whether recognizing linearity over arbitrary fields from finite presentations is semi-decidable remains open.',
+    atlasBehavior:
+      'Proved true automatically for finite groups (Cayley permutation matrices), free groups (Sanov embedding in SL₂(ℤ)), finitely generated abelian and nilpotent groups (Auslander–Swan), and free products of characteristic-0 linear factors (Nisnewitsch). Disproved automatically if G is proven not residually finite.',
+    algorithmIds: [
+      'structural_implication',
+      'free_product_closure',
+      'rank_1_classification',
+    ],
+    relatedPropertyIds: ['residually_finite', 'hopfian', 'nilpotent', 'free', 'finite'],
+  },
+  {
+    id: 'hopfian',
+    label: 'Hopfian',
+    shortName: 'Hopfian',
+    category: 'structural',
+    decidability: 'Not semi-decidable',
+    summary:
+      'Whether every surjective endomorphism φ: G → G is automatically an isomorphism (cannot be isomorphic to a proper quotient).',
+    definition:
+      'A group G is Hopfian if no proper quotient G/N (N ≠ {1}) is isomorphic to G. By Mal’cev’s theorem (1940), every finitely generated residually finite group is Hopfian, and Sela proved every torsion-free hyperbolic group is Hopfian. Classic non-Hopfian finitely presented groups include the Baumslag–Solitar group BS(2, 3) = ⟨a, b | ab²a⁻¹ = b³⟩.',
+    decidabilityExplanation:
+      'Undecidable (Adian–Rabin) and not semi-decidable for finitely presented groups: ruling out all surjective endomorphisms with non-trivial kernel is not recursively enumerable.',
+    atlasBehavior:
+      'Proved true automatically for finite, free, abelian, nilpotent, linear, and residually finite groups, as well as free products of finitely generated Hopfian factors (Dey–Neumann).',
+    algorithmIds: [
+      'structural_implication',
+      'free_product_closure',
+    ],
+    relatedPropertyIds: ['residually_finite', 'linear', 'free', 'finite'],
+  },
+  {
+    id: 'has_finite_index_subgroup',
+    label: 'Proper finite-index subgroup',
+    shortName: 'Proper finite-index subgroup',
+    category: 'structural',
+    decidability: 'Semi-decidable',
+    summary:
+      'Whether G possesses at least one proper subgroup H < G with finite index [G : H] < ∞.',
+    definition:
+      'A group G has a proper subgroup of finite index n ≥ 2 if and only if G admits a transitive permutation action G → Sₙ (equivalently, G has a non-trivial finite quotient). Infinite simple groups and the Higman group have no proper finite-index subgroups.',
+    decidabilityExplanation:
+      'Semi-decidable (recursively enumerable for true instances): dovetailing over n = 2, 3, 4, … and enumerating transitive homomorphisms G → Sₙ is guaranteed to halt if a proper finite-index subgroup exists, though it cannot in general certify that none exists (e.g., recognizing the trivial group reduces to it).',
+    atlasBehavior:
+      'Proved true automatically whenever G^ab ≠ 0, any index-2/3/4 subgroup is found, G surjects onto any non-trivial finite reference group Q, or G is non-trivial finite / residually finite. Proved false for the trivial group.',
+    algorithmIds: ['reidemeister_schreier', 'aut_orbit_hom_search', 'smith_normal_form', 'structural_implication'],
+    relatedPropertyIds: ['residually_finite', 'simple', 'subgroups_idx2', 'subgroups_idx3', 'subgroups_idx4', 'hom_counts', 'trivial'],
   },
   {
     id: 'finite_exponent',
     label: 'Finite exponent',
     shortName: 'Finite exponent',
+    category: 'structural',
     decidability: 'Not semi-decidable',
     summary:
       'Whether there exists a positive integer n ≥ 1 such that gⁿ = 1 for every element g ∈ G.',
@@ -347,9 +402,164 @@ export const PROPERTY_DOCS: readonly PropertyDoc[] = [
     decidabilityExplanation:
       'Neither decidable nor semi-decidable in general! Checking xⁿ = 1 on the generators does not imply gⁿ = 1 for all words g ∈ G, and infinite finitely presented groups of finite exponent are closely tied to the Burnside problem and non-recursively enumerable properties.',
     atlasBehavior:
-      'Proved true automatically whenever G is proven finite (e.g., trivial or finite cyclic). Disproved automatically whenever G surjects onto ℤ (via infinite abelianization, infinite γ₂/γ₃, infinite G′/G″, or an infinite-abelianization finite-index subgroup).',
-    algorithmIds: ['smith_normal_form', 'nilpotent_quotient_c2', 'reidemeister_schreier', 'rank_1_classification'],
-    relatedPropertyIds: ['finite', 'abelianization', 'lcs_2'],
+      'Proved true automatically whenever G is proven finite (e.g., trivial, finite cyclic, or seeded finite classes). Disproved automatically whenever G surjects onto ℤ (via infinite abelianization, infinite γ₂/γ₃, infinite G′/G″, or an infinite-abelianization finite-index subgroup) or is a non-trivial free product.',
+    algorithmIds: ['smith_normal_form', 'nilpotent_quotient_c2', 'reidemeister_schreier', 'rank_1_classification', 'free_product_closure'],
+    relatedPropertyIds: ['finite', 'torsion_free', 'abelianization', 'lcs_2'],
+  },
+
+  // --- Combinatorial / Distinguishing Invariants ---
+  {
+    id: 'abelianization',
+    label: 'Abelianization G/[G,G]',
+    shortName: 'Abelianization',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'The largest abelian quotient of G, obtained by forcing all generators to commute.',
+    definition:
+      'For a finitely presented group G = ⟨x₁, …, xᵣ | r₁, …, rₘ⟩, the abelianization is the quotient G^ab = G/[G, G], where [G, G] is the commutator subgroup. By the Fundamental Theorem of Finitely Generated Abelian Groups, G^ab ≅ ℤ^β₁ ⊕ ℤ/d₁ℤ ⊕ ⋯ ⊕ ℤ/dₖℤ with d₁ | d₂ | ⋯ | dₖ (dᵢ > 1). The integer β₁ is the first Betti number (free rank).',
+    decidabilityExplanation:
+      'Fully decidable in polynomial time (up to intermediate integer growth). Because every relator in G^ab reduces to its net generator exponent vector, G^ab is completely determined by the integer relation matrix M ∈ ℤ^{m×r}, whose Smith Normal Form yields the exact invariant factors dᵢ and free rank β₁.',
+    atlasBehavior:
+      'Computed automatically client-side for every presentation. Used to distinguish isomorphism classes and to deduce Perfect (G^ab = 0), Infinite (β₁ > 0), Non-trivial (G^ab ≠ 0), Non-free (torsion > 0), Non-simple (non-prime G^ab ≠ 0), and Proper finite-index subgroup (G^ab ≠ 0).',
+    algorithmIds: ['smith_normal_form'],
+    relatedPropertyIds: ['perfect', 'finite', 'free', 'simple', 'lcs_2', 'metabelian_quotient'],
+  },
+  {
+    id: 'lcs_2',
+    label: 'LCS factor γ₂(G)/γ₃(G)',
+    shortName: 'LCS factor γ₂/γ₃',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'The class-2 lower central series quotient [G, G] / [[G, G], G], capturing the first non-abelian commutator layer.',
+    definition:
+      'The lower central series is defined recursively by γ₁(G) = G and γ_{k+1}(G) = [γ_k(G), G]. The second factor γ₂(G)/γ₃(G) = [G, G]/[[G, G], G] is a finitely generated abelian group that is an isomorphism invariant of G (and of its maximal class-2 nilpotent quotient G/γ₃(G)).',
+    decidabilityExplanation:
+      'Fully decidable for any finite presentation. Every word in a class-2 nilpotent group reduces to a unique Hall normal form using generator powers and basic commutators [xᵢ, xⱼ] (i < j), so the relators translate into a finite integer linear system solved via Smith Normal Form.',
+    atlasBehavior:
+      'Computed automatically client-side. A non-trivial γ₂/γ₃ immediately disproves Abelian; an infinite γ₂/γ₃ disproves Finite and Finite Exponent; and any deviation from Witt’s formula ℤ^{r(r-1)/2} (for r = β₁) disproves Free.',
+    algorithmIds: ['nilpotent_quotient_c2', 'smith_normal_form'],
+    relatedPropertyIds: ['abelianization', 'p_central_series', 'abelian', 'nilpotent', 'free'],
+  },
+  {
+    id: 'p_central_series',
+    label: 'Exponent-p central series (p=2,3,5)',
+    shortName: 'Exponent-p series',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'Exact 𝔽_p-dimensions of the first two quotients of the lower exponent-p central series for primes p = 2, 3, 5.',
+    definition:
+      'For a prime p, the lower exponent-p central series is defined by P₀(G) = G and P_{k+1}(G) = [P_k(G), G] · P_k(G)^p. Each quotient P_k(G)/P_{k+1}(G) is an elementary abelian p-group (a vector space over 𝔽_p). Its dimension vector [dim(P₀/P₁), dim(P₁/P₂)] is a strong isomorphism invariant.',
+    decidabilityExplanation:
+      'Fully decidable for any fixed prime p and class bound c. The quotient G/P_c(G) is a finite p-group whose presentation is obtained by linear algebra over 𝔽_p.',
+    atlasBehavior:
+      'Computed automatically client-side for p ∈ {2, 3, 5} up to class 2 and used by the conflict guard and statistics lower-bound solver to distinguish non-isomorphic groups.',
+    algorithmIds: ['exponent_p_central_series'],
+    relatedPropertyIds: ['lcs_2', 'abelianization', 'nilpotent'],
+  },
+  {
+    id: 'alexander_polynomial',
+    label: 'Alexander polynomial Δ(t)',
+    shortName: 'Alexander polynomial',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'Classical Laurent polynomial invariant Δ(t) ∈ ℤ[t, t⁻¹] derived from the Fox Jacobian when β₁(G) = 1.',
+    definition:
+      'When a group G has free abelian rank β₁(G) = 1, the abelianization map projects G onto ℤ = ⟨t⟩. Evaluating the Fox free derivatives ∂rᵢ/∂xⱼ in the group ring ℤ[t, t⁻¹] yields the Alexander matrix; the gcd of its (r−1)×(r−1) minors is the Alexander polynomial Δ(t), well-defined up to multiplication by units ±tⁿ and inversion t ↔ t⁻¹.',
+    decidabilityExplanation:
+      'Fully decidable whenever β₁(G) = 1 (and more generally for any fixed epimorphism G → ℤ). Computing Fox derivatives and polynomial gcds over ℤ[t, t⁻¹] is completely algorithmic.',
+    atlasBehavior:
+      'Computed automatically client-side whenever β₁(G) = 1 and canonicalized up to ±tⁿ and t ↔ t⁻¹. Especially powerful for distinguishing knot groups and 1-relator groups with G^ab ≅ ℤ; any Δ(t) ≠ 1 also disproves G ≅ F₁ = ℤ.',
+    algorithmIds: ['fox_calculus', 'smith_normal_form'],
+    relatedPropertyIds: ['abelianization', 'free'],
+  },
+  {
+    id: 'subgroups_idx2',
+    label: 'Index-2 subgroup abelianizations',
+    shortName: 'Index-2 subgroups',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'Exact multiset of abelianizations H/[H, H] across all subgroups H ≤ G of index 2.',
+    definition:
+      'Subgroups of index 2 correspond bijectively to surjective homomorphisms G → ℤ/2ℤ (equivalently, non-zero elements of Hom(G^ab, ℤ/2ℤ)). Computing the abelianization H/[H, H] of every such subgroup produces a canonical multiset invariant of G.',
+    decidabilityExplanation:
+      'Fully decidable for every finitely presented group. Index-2 subgroups are read directly from G^ab / 2G^ab, and Reidemeister–Schreier yields an exact finite presentation (and SNF abelianization) for each subgroup.',
+    atlasBehavior:
+      'Computed automatically client-side whenever dim_{𝔽₂}(G^ab/2) ≤ 5. Any index-2 subgroup with infinite abelianization proves G infinite; any torsion or deviation from Nielsen–Schreier rank 1 + 2(β₁ − 1) disproves Free.',
+    algorithmIds: ['reidemeister_schreier', 'smith_normal_form'],
+    relatedPropertyIds: ['subgroups_idx3', 'subgroups_idx4', 'has_finite_index_subgroup', 'finite', 'free'],
+  },
+  {
+    id: 'subgroups_idx3',
+    label: 'Index-3 subgroup abelianizations',
+    shortName: 'Index-3 subgroups',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'Exact multiset of abelianizations H/[H, H] (with conjugacy class sizes) over all index-3 subgroups.',
+    definition:
+      'Conjugacy classes of index-3 subgroups correspond to S₃-conjugacy orbits of transitive homomorphisms G → S₃. For each orbit, H = Stab_G(1) has a well-defined abelianization H/[H, H] and conjugacy class size c = [G : N_G(H)] ∈ {1, 3}.',
+    decidabilityExplanation:
+      'Fully decidable for every fixed finite index n: there are finitely many maps X → Sₙ to test for relator preservation and transitivity, and Reidemeister–Schreier + SNF computes H/[H, H] exactly.',
+    atlasBehavior:
+      'Computed automatically client-side for rank ≤ 4. Provides strong separation even for groups with identical abelianizations, proves infinity when any H^ab is infinite, and checks Nielsen–Schreier obstructions to freeness.',
+    algorithmIds: ['reidemeister_schreier', 'aut_orbit_hom_search', 'smith_normal_form'],
+    relatedPropertyIds: ['subgroups_idx2', 'subgroups_idx4', 'has_finite_index_subgroup', 'finite', 'free'],
+  },
+  {
+    id: 'subgroups_idx4',
+    label: 'Index-4 subgroup abelianizations',
+    shortName: 'Index-4 subgroups',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'Exact multiset of abelianizations H/[H, H] (with conjugacy class sizes) over all index-4 subgroups.',
+    definition:
+      'Conjugacy classes of index-4 subgroups correspond to S₄-conjugacy orbits of transitive actions G → S₄. Recording each stabilizer’s abelianization H/[H, H] together with its conjugacy class size c yields a rich isomorphism invariant.',
+    decidabilityExplanation:
+      'Fully decidable for any finite presentation via exhaustive transitive action enumeration into S₄ followed by Reidemeister–Schreier abelianization.',
+    atlasBehavior:
+      'Computed automatically client-side for rank ≤ 3. Distinguishes subtle finite and infinite groups (including many 2-generator groups with identical index-2 and index-3 profiles).',
+    algorithmIds: ['reidemeister_schreier', 'aut_orbit_hom_search', 'smith_normal_form'],
+    relatedPropertyIds: ['subgroups_idx2', 'subgroups_idx3', 'has_finite_index_subgroup', 'finite', 'free'],
+  },
+  {
+    id: 'metabelian_quotient',
+    label: 'Metabelian quotient G′/G″',
+    shortName: 'Metabelian quotient',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'Abelianization of the commutator subgroup G′ = [G, G] whenever G^ab is finite.',
+    definition:
+      'The second derived quotient G′/G″ = [G, G] / [[G, G], [G, G]] is the abelianization of the commutator subgroup G′. When G^ab = G/G′ is finite, G′ has finite index |G^ab| in G and is therefore itself finitely presented.',
+    decidabilityExplanation:
+      'Fully decidable whenever G^ab is finite (since G′ has known finite index |G^ab|, allowing Reidemeister–Schreier on the regular coset action of G on G^ab). When G^ab is infinite, G′ need not be finitely generated.',
+    atlasBehavior:
+      'Computed automatically client-side whenever 1 < |G^ab| ≤ 64. If G′/G″ ≠ 0, G is provably non-abelian; if G′/G″ is infinite, G is provably infinite.',
+    algorithmIds: ['reidemeister_schreier', 'smith_normal_form'],
+    relatedPropertyIds: ['abelianization', 'abelian', 'finite', 'solvable'],
+  },
+  {
+    id: 'hom_counts',
+    label: 'Homomorphism counts |Hom(G, Q)|',
+    shortName: 'Homomorphism counts',
+    category: 'combinatorial',
+    decidability: 'Decidable',
+    summary:
+      'Exact counts of homomorphisms |Hom(G, Q)| and epimorphisms |Epi(G, Q)| into small finite reference groups Q.',
+    definition:
+      'For any fixed finite group Q, the set Hom(G, Q) of group homomorphisms G → Q is finite (bounded by |Q|^r where r = |X|). Both |Hom(G, Q)| and the number of surjections |Epi(G, Q)| are strict isomorphism invariants of G.',
+    decidabilityExplanation:
+      'Fully decidable for any fixed finite target group Q: a map X → Q extends to a homomorphism G → Q if and only if every relator evaluates to 1 in Q.',
+    atlasBehavior:
+      'Computed automatically client-side using Aut(Q) orbit-stabilizer symmetry reduction over non-abelian reference targets (such as S₃, A₄, D₄, Q₈, S₄, A₅, PSL(2, 7)). Any epimorphism onto a non-abelian / non-nilpotent / non-solvable / non-simple Q immediately disproves those properties for G.',
+    algorithmIds: ['aut_orbit_hom_search'],
+    relatedPropertyIds: ['trivial', 'abelian', 'nilpotent', 'solvable', 'simple', 'has_finite_index_subgroup'],
   },
 ];
 
@@ -697,6 +907,107 @@ export const ALGORITHM_DOCS: readonly AlgorithmDoc[] = [
       'Instant lookup; protected by the Atlas invariant conflict guard so contradictory certificates are flagged before merging.',
     propertyIds: ['finite', 'abelian'],
     relatedAlgorithmIds: ['todd_coxeter', 'conjugate_witness_verification'],
+  },
+  {
+    id: 'structural_implication',
+    aliases: ['structural_implication'],
+    name: 'Structural Implication & Obstruction Closure',
+    shortName: 'Structural Implications',
+    category: 'Invariant Computation',
+    implementedInAtlas: true,
+    summary:
+      'Deterministic fixed-point closure deducing sound group-theoretic consequences (Hyperbolic, CAT(0), Residually finite, Amenable, Linear, Hopfian, Simple, Torsion-free) from already-proven invariants.',
+    howItWorks: [
+      'Runs a bounded fixed-point loop over proven properties both after client-side decidable invariants and after equivalence-class propagation of seeded certificates.',
+      'Applies classical one-sided theorems: Finite/Free ⇒ Hyperbolic, CAT(0), Residually finite, Hopfian, Linear; Abelian ⇒ CAT(0), Residually finite, Amenable, Hopfian, Linear, Hyperbolic iff β₁ ≤ 1, Torsion-free iff T = 0, Simple iff prime cyclic; Nilpotent ⇒ Residually finite (Hirsch), Amenable, Linear (Auslander–Swan).',
+      'Applies Mal’cev’s chain Linear ⇒ Residually finite ⇒ Hopfian (and contrapositives) plus sound simplicity obstructions (surjection onto a non-simple quotient, non-abelian with G^ab ≠ 0, or infinite with a proper finite-index subgroup).',
+    ],
+    complexityAndLimits:
+      'O(1) bounded fixed-point pass (≤ 8 iterations over 26 properties). Strictly sound: never overwrites proven records and never assumes open conjectures (such as Hyperbolic ⇒ CAT(0) or Hyperbolic ⇒ Residually finite).',
+    propertyIds: [
+      'hyperbolic',
+      'cat0',
+      'residually_finite',
+      'amenable',
+      'torsion_free',
+      'hopfian',
+      'simple',
+      'linear',
+      'nilpotent',
+      'solvable',
+    ],
+    relatedAlgorithmIds: ['free_product_closure', 'proper_power_torsion', 'free_group_obstruction'],
+  },
+  {
+    id: 'proper_power_torsion',
+    aliases: ['proper_power_torsion'],
+    name: 'Proper-Power Relator Torsion Witness (SNF)',
+    shortName: 'Proper-Power Torsion (SNF)',
+    category: 'Invariant Computation',
+    implementedInAtlas: true,
+    summary:
+      'Certifies non-trivial torsion elements when a relator is a proper power r = wᵏ (k ≥ 2) whose root w maps to a non-zero element in G/[G, G].',
+    howItWorks: [
+      'Scans flattened relators for periodic repetitions r = wᵏ with k ≥ 2.',
+      'Computes the unimodular Smith Normal Form transform U·M·V = D of the abelianization relation matrix M.',
+      'Evaluates the exponent vector v(w)·V modulo the invariant factors d₁, …, d_s; if non-zero, w ≠ 1 in G while wᵏ = 1, certifying a genuine torsion element.',
+    ],
+    complexityAndLimits:
+      'Polynomial via BigInt SNF (rank ≤ 24). Carefully avoids the false trap of inferring torsion in G from torsion in G/[G, G] alone (so torsion-free groups like the Klein bottle group are never falsely flagged).',
+    propertyIds: ['torsion_free'],
+    relatedAlgorithmIds: ['smith_normal_form', 'structural_implication'],
+  },
+  {
+    id: 'free_product_closure',
+    aliases: ['free_product_closure'],
+    name: 'Free-Product Structural Decomposition',
+    shortName: 'Free-Product Closure',
+    category: 'Invariant Computation',
+    implementedInAtlas: true,
+    summary:
+      'Transfers proven geometric and algebraic properties across connected free-product factors G = G₁ ∗ ⋯ ∗ Gₖ.',
+    howItWorks: [
+      'Standard presentations decompose automatically into connected free-product factors G₁, …, Gₖ.',
+      'Applies exact closure theorems: free products preserve hyperbolicity (Gromov), CAT(0) (Bridson–Haefliger), residual finiteness (Gruenberg), torsion-freeness (Kurosh), Hopfianity for f.g. factors (Dey–Neumann), and characteristic-0 linearity (Nisnewitsch).',
+      'For ≥ 2 non-trivial factors, proves Infinite, Non-abelian, Non-nilpotent, Non-simple, and No finite exponent; detects F₂ subgroups (proving Non-amenable and Non-solvable) except for C₂ ∗ C₂ ≅ D∞, which is proven Solvable and Amenable.',
+    ],
+    complexityAndLimits:
+      'Linear in the number of connected components (reusing cached single-component invariants).',
+    propertyIds: [
+      'finite',
+      'abelian',
+      'nilpotent',
+      'solvable',
+      'simple',
+      'torsion_free',
+      'hyperbolic',
+      'cat0',
+      'residually_finite',
+      'amenable',
+      'linear',
+      'hopfian',
+      'finite_exponent',
+    ],
+    relatedAlgorithmIds: ['structural_implication', 'hyperoctahedral_standardization'],
+  },
+  {
+    id: 'papasoglu_hyperbolicity',
+    aliases: ['papasoglu_hyperbolicity'],
+    name: "Papasoglu's Hyperbolicity Semi-Decision Procedure",
+    shortName: "Papasoglu's Algorithm",
+    category: 'Classical / Reference',
+    implementedInAtlas: false,
+    summary:
+      'Classical semi-decision algorithm (1996) certifying Gromov-hyperbolicity from a finite presentation via thin geodesic bigons and linear isoperimetric bounds.',
+    howItWorks: [
+      'Enumerate increasing balls in the Cayley graph (via word-problem consequences) and test whether geodesic triangles/bigons satisfy a uniform thinness constant δ.',
+      'Papasoglu proved that verifying subquadratic isoperimetric bounds (or thin bigons) up to a computable radius L(δ) implies global hyperbolicity of the Cayley graph.',
+      'Alternatively, dovetail searches for a finite Dehn presentation (a confluent length-reducing rewriting system for the group), which certifies hyperbolicity immediately.',
+    ],
+    complexityAndLimits:
+      'Guaranteed to halt if G is Gromov-hyperbolic, though running time is non-elementary in general and diverges on non-hyperbolic groups. Referenced here for decidability completeness.',
+    propertyIds: ['hyperbolic'],
+    relatedAlgorithmIds: ['proof_knuth_bendix', 'structural_implication'],
   },
 ];
 

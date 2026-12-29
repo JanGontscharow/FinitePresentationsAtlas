@@ -437,74 +437,69 @@ export function IsomorphismForm({
 
   // Sync URL prop changes when navigating directly to #/connect?source=...&target=...
   useEffect(() => {
-    if (prevInitialSourceRef.current === initialSourceId) return;
+    const srcChanged = prevInitialSourceRef.current !== initialSourceId;
+    const tgtChanged = prevInitialTargetRef.current !== initialTargetId;
+    if (!srcChanged && !tgtChanged) return;
     prevInitialSourceRef.current = initialSourceId;
-    if (initialSourceId) {
-      const nextSource = buildSideFromStandardId(initialSourceId);
-      setSourceSide(nextSource);
-      setRawVerification(null);
-      setStdVerification(null);
-      setSavedCert(null);
-      setSaveError(null);
-      if (nextSource.raw && targetSide.raw) {
-        setRawPhiInputs((prev) =>
-          reconcileMapInputs(
-            prev,
-            nextSource.raw!.generators,
-            targetSide.raw!.generators
-          )
-        );
-        setRawPsiInputs((prev) =>
-          reconcileMapInputs(
-            prev,
-            targetSide.raw!.generators,
-            nextSource.raw!.generators
-          )
-        );
-      }
-      if (nextSource.stdResult && targetSide.stdResult) {
-        const fs = flattenStandardPresentation(nextSource.stdResult.standard);
-        const ft = flattenStandardPresentation(targetSide.stdResult.standard);
-        setStdPhiInputs(defaultMapStrings(fs.generators, ft.generators));
-        setStdPsiInputs(defaultMapStrings(ft.generators, fs.generators));
-      }
-    }
-  }, [initialSourceId]);
-
-  useEffect(() => {
-    if (prevInitialTargetRef.current === initialTargetId) return;
     prevInitialTargetRef.current = initialTargetId;
-    if (initialTargetId) {
-      const nextTarget = buildSideFromStandardId(initialTargetId);
+
+    const nextSource =
+      srcChanged && initialSourceId
+        ? buildSideFromStandardId(initialSourceId)
+        : sourceSide;
+    const nextTarget =
+      tgtChanged && initialTargetId
+        ? buildSideFromStandardId(initialTargetId)
+        : targetSide;
+
+    if (srcChanged && initialSourceId) {
+      setSourceSide(nextSource);
+    }
+    if (tgtChanged && initialTargetId) {
       setTargetSide(nextTarget);
+    }
+
+    if ((srcChanged && initialSourceId) || (tgtChanged && initialTargetId)) {
       setRawVerification(null);
       setStdVerification(null);
+      setRawManualDrafts({});
+      setStdManualDrafts({});
       setSavedCert(null);
       setSaveError(null);
-      if (sourceSide.raw && nextTarget.raw) {
-        setRawPhiInputs((prev) =>
-          reconcileMapInputs(
-            prev,
-            sourceSide.raw!.generators,
-            nextTarget.raw!.generators
-          )
-        );
-        setRawPsiInputs((prev) =>
-          reconcileMapInputs(
-            prev,
-            nextTarget.raw!.generators,
-            sourceSide.raw!.generators
-          )
-        );
+
+      if (nextSource.raw && nextTarget.raw) {
+        if (srcChanged && tgtChanged && initialSourceId && initialTargetId) {
+          setRawPhiInputs(
+            defaultMapStrings(nextSource.raw.generators, nextTarget.raw.generators)
+          );
+          setRawPsiInputs(
+            defaultMapStrings(nextTarget.raw.generators, nextSource.raw.generators)
+          );
+        } else {
+          setRawPhiInputs((prev) =>
+            reconcileMapInputs(
+              prev,
+              nextSource.raw!.generators,
+              nextTarget.raw!.generators
+            )
+          );
+          setRawPsiInputs((prev) =>
+            reconcileMapInputs(
+              prev,
+              nextTarget.raw!.generators,
+              nextSource.raw!.generators
+            )
+          );
+        }
       }
-      if (sourceSide.stdResult && nextTarget.stdResult) {
-        const fs = flattenStandardPresentation(sourceSide.stdResult.standard);
+      if (nextSource.stdResult && nextTarget.stdResult) {
+        const fs = flattenStandardPresentation(nextSource.stdResult.standard);
         const ft = flattenStandardPresentation(nextTarget.stdResult.standard);
         setStdPhiInputs(defaultMapStrings(fs.generators, ft.generators));
         setStdPsiInputs(defaultMapStrings(ft.generators, fs.generators));
       }
     }
-  }, [initialTargetId]);
+  }, [initialSourceId, initialTargetId]);
 
   const sourceStd = sourceSide.stdResult?.standard ?? null;
   const targetStd = targetSide.stdResult?.standard ?? null;

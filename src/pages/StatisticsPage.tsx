@@ -596,77 +596,49 @@ export function StatisticsPage({
             </div>
             <ClassBubbleChart
               classes={stats.classesInSample}
+              potentiallyIsomorphicPairs={stats.potentiallyIsomorphicPairs}
+              totalPotentiallyIsomorphicPairs={stats.totalPotentiallyIsomorphicPairs}
               wordStyle={wordStyle}
             />
           </section>
 
-          <div className="grid-2">
-            <section className="card">
-              <h2 className="card-title">
-                <a href={buildPropertyHref('abelianization')} className="knowledge-link">
-                  Abelianizations ({stats.abelianizationDistribution.length} distinct)
-                </a>
-              </h2>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>G/[G, G]</th>
-                    <th>Count</th>
-                    <th>Share</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stats.abelianizationDistribution.slice(0, 20).map((row) => (
-                    <tr key={row.label}>
-                      <td style={{ fontFamily: 'var(--mono)', fontWeight: 600 }}>
-                        {row.label}
-                      </td>
-                      <td>{row.count}</td>
-                      <td>{formatPct(row.count / stats.sampleSize)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-
-            <section className="card">
-              <h2 className="card-title">Merged Classes</h2>
-              {stats.mergedClassesInSample.length === 0 ? (
-                <p className="muted">
-                  No presentations in this sample are linked yet.
-                </p>
-              ) : (
-                stats.mergedClassesInSample.map((cls) => (
-                  <div
-                    key={cls.componentId}
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderRadius: 8,
-                      padding: '0.65rem',
-                      marginBottom: '0.55rem',
-                    }}
-                  >
-                    <div className="flex-between">
-                      <a
-                        href={buildClassHref(cls.componentId)}
-                        style={{ fontWeight: 700 }}
-                      >
-                        {cls.membersInSample.length} merged · Class {cls.componentId} →
-                      </a>
-                      <span className="badge">{cls.abelianization}</span>
-                    </div>
-                    <div className="chips">
-                      {cls.membersInSample.map((id) => (
-                        <a key={id} href={buildGroupHref(id)} className="chip">
-                          {id}
-                        </a>
-                      ))}
-                    </div>
+          <section className="card">
+            <h2 className="card-title">Merged Classes</h2>
+            {stats.mergedClassesInSample.length === 0 ? (
+              <p className="muted">
+                No presentations in this sample are linked yet.
+              </p>
+            ) : (
+              stats.mergedClassesInSample.map((cls) => (
+                <div
+                  key={cls.componentId}
+                  style={{
+                    border: '1px solid var(--border)',
+                    borderRadius: 8,
+                    padding: '0.65rem',
+                    marginBottom: '0.55rem',
+                  }}
+                >
+                  <div className="flex-between">
+                    <a
+                      href={buildClassHref(cls.componentId)}
+                      style={{ fontWeight: 700 }}
+                    >
+                      {cls.membersInSample.length} merged · Class {cls.componentId} →
+                    </a>
+                    <span className="badge">{cls.abelianization}</span>
                   </div>
-                ))
-              )}
-            </section>
-          </div>
+                  <div className="chips">
+                    {cls.membersInSample.map((id) => (
+                      <a key={id} href={buildGroupHref(id)} className="chip">
+                        {id}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
 
           <section className="card">
             <details>

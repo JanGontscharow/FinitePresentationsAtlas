@@ -108,6 +108,10 @@ export function DocsPage() {
           <code>ProvenFalse</code>, <code>Unknown</code>) and propagates proven
           facts across isomorphism classes. Click any property or algorithm to learn more.
         </p>
+        <h3 style={{ fontSize: '0.98rem', margin: '0.85rem 0 0.45rem' }}>
+          Core Structural Properties (
+          {PROPERTY_DOCS.filter((p) => p.category === 'structural').length})
+        </h3>
         <table className="table">
           <thead>
             <tr>
@@ -117,7 +121,55 @@ export function DocsPage() {
             </tr>
           </thead>
           <tbody>
-            {PROPERTY_DOCS.map((prop) => (
+            {PROPERTY_DOCS.filter((p) => p.category === 'structural').map((prop) => (
+              <tr key={prop.id}>
+                <td style={{ fontWeight: 600 }}>
+                  <a href={buildPropertyHref(prop.id)}>{prop.label}</a>
+                  <div className="muted" style={{ fontSize: '0.78rem', fontWeight: 400 }}>
+                    {prop.summary}
+                  </div>
+                </td>
+                <td>
+                  <span className={`badge ${getDecidabilityBadgeClass(prop.decidability)}`}>
+                    {prop.decidability}
+                  </span>
+                </td>
+                <td>
+                  <div className="chips" style={{ marginTop: 0 }}>
+                    {prop.algorithmIds.slice(0, 4).map((aid) => {
+                      const algo = getAlgorithmDoc(aid);
+                      if (!algo) return null;
+                      return (
+                        <a
+                          key={aid}
+                          href={buildAlgorithmHref(algo.id)}
+                          className="chip"
+                        >
+                          {algo.shortName}
+                        </a>
+                      );
+                    })}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
+        <h3 style={{ fontSize: '0.98rem', margin: '1.25rem 0 0.45rem' }}>
+          Combinatorial &amp; Distinguishing Invariants (
+          {PROPERTY_DOCS.filter((p) => p.category === 'combinatorial').length})
+        </h3>
+        <table className="table">
+          <thead>
+            <tr>
+              <th>Invariant</th>
+              <th>Decidability</th>
+              <th>Relevant Algorithms</th>
+            </tr>
+          </thead>
+          <tbody>
+            {PROPERTY_DOCS.filter((p) => p.category === 'combinatorial').map((prop) => (
               <tr key={prop.id}>
                 <td style={{ fontWeight: 600 }}>
                   <a href={buildPropertyHref(prop.id)}>{prop.label}</a>
