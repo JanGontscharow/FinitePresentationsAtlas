@@ -16,7 +16,6 @@ import {
   buildBrowseHref,
   buildClassHref,
   buildGroupHref,
-  buildPropertyHref,
 } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 import {
@@ -95,7 +94,6 @@ export function StatisticsPage({
   const [clampedNotice, setClampedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sampleItems, setSampleItems] = useState<StandardPresentation[]>([]);
-  const [sampleHasMore, setSampleHasMore] = useState(false);
   const [stats, setStats] = useState<SampleEfficiencyStats | null>(null);
   const [appliedStartOffset, setAppliedStartOffset] = useState(0);
   const analysisSeqRef = useRef(0);
@@ -225,7 +223,6 @@ export function StatisticsPage({
       if (seq !== analysisSeqRef.current) return;
 
       setSampleItems(res.items);
-      setSampleHasMore(res.hasMore);
       setAppliedStartOffset(startIndex);
       setStats(computed);
     } catch (err) {
@@ -482,70 +479,7 @@ export function StatisticsPage({
               </div>
             </div>
 
-            <div className="efficiency-bar-block">
-              <div className="flex-between" style={{ marginBottom: '0.4rem' }}>
-                <h2 className="card-title" style={{ margin: 0 }}>
-                  <a href={buildPropertyHref('finite')} className="knowledge-link">
-                    Infinite Groups (up to ≅)
-                  </a>
-                </h2>
-                <span
-                  style={{
-                    fontWeight: 650,
-                    fontSize: '0.92rem',
-                    color: stats.infiniteShareIsExact ? 'var(--success)' : 'var(--text)',
-                  }}
-                >
-                  {stats.infiniteCountIsExact && stats.infiniteShareIsExact
-                    ? `Exact: ${stats.infiniteGroupCountMin} (${formatPct(stats.infiniteShareMin)})`
-                    : stats.infiniteShareIsExact
-                      ? `${stats.infiniteGroupCountMin}–${stats.infiniteGroupCountMax} · ${formatPct(stats.infiniteShareMin)}`
-                      : `${stats.infiniteGroupCountMin}–${stats.infiniteGroupCountMax} (${formatPct(stats.infiniteShareMin)} – ${formatPct(stats.infiniteShareMax)})`}
-                </span>
-              </div>
-
-              <div
-                className="efficiency-track"
-                aria-label="Infinite groups up to isomorphism bounds"
-              >
-                <div
-                  className="efficiency-lower"
-                  style={{ width: `${stats.infiniteShareMin * 100}%` }}
-                  title={`Lower bound: ≥ ${stats.infiniteGroupCountMin} distinct infinite groups (${formatPct(stats.infiniteShareMin)})`}
-                />
-                <div
-                  className="efficiency-interval"
-                  style={{
-                    left: `${stats.infiniteShareMin * 100}%`,
-                    width: `${Math.max(0, stats.infiniteShareMax - stats.infiniteShareMin) * 100}%`,
-                  }}
-                  title={`Uncertainty interval [${formatPct(stats.infiniteShareMin)}, ${formatPct(stats.infiniteShareMax)}]`}
-                />
-              </div>
-
-              <div className="flex-between muted" style={{ fontSize: '0.82rem' }}>
-                <span>
-                  Lower: ≥ {stats.infiniteGroupCountMin} distinct infinite (
-                  {formatPct(stats.infiniteShareMin)})
-                </span>
-                <span>
-                  Upper: ≤ {stats.infiniteGroupCountMax} infinite (
-                  {formatPct(stats.infiniteShareMax)}) · Finite classes:{' '}
-                  {stats.finiteGroupCountMin === stats.knownFiniteClassCount
-                    ? stats.knownFiniteClassCount
-                    : `${stats.finiteGroupCountMin}–${stats.knownFiniteClassCount}`}
-                </span>
-              </div>
-            </div>
-
             <div className="stat-grid" style={{ marginTop: '1rem', marginBottom: 0 }}>
-              <div className="stat-box">
-                <div className="stat-label">Sampled (N)</div>
-                <div className="stat-value">
-                  {stats.sampleSize}
-                  {sampleHasMore ? '+' : ''}
-                </div>
-              </div>
               <div className="stat-box">
                 <div className="stat-label">Provably Distinct</div>
                 <div className="stat-value">{stats.provablyDistinctCount}</div>
@@ -553,28 +487,6 @@ export function StatisticsPage({
               <div className="stat-box">
                 <div className="stat-label">Known Classes</div>
                 <div className="stat-value">{stats.knownClassCount}</div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-label">Infinite (≅)</div>
-                <div className="stat-value">
-                  {stats.infiniteCountIsExact
-                    ? stats.infiniteGroupCountMin
-                    : `${stats.infiniteGroupCountMin}–${stats.infiniteGroupCountMax}`}
-                </div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-label">
-                  <a href={buildPropertyHref('perfect')} className="knowledge-link">
-                    Perfect
-                  </a>
-                </div>
-                <div className="stat-value">{stats.perfectCount}</div>
-              </div>
-              <div className="stat-box">
-                <div className="stat-label">Speed</div>
-                <div className="stat-value">
-                  {stats.timing.msPerPresentation.toFixed(2)} ms
-                </div>
               </div>
             </div>
           </section>
@@ -608,6 +520,7 @@ export function StatisticsPage({
               classes={stats.classesInSample}
               potentiallyIsomorphicPairs={stats.potentiallyIsomorphicPairs}
               totalPotentiallyIsomorphicPairs={stats.totalPotentiallyIsomorphicPairs}
+              propertyShareBounds={stats.propertyShareBounds}
               wordStyle={wordStyle}
             />
           </section>

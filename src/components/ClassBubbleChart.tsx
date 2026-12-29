@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   decodeStandardId,
   formatStandardPresentation,
@@ -7,9 +7,15 @@ import type {
   BubbleBooleanInvariantProperty,
   InvariantStatusValue,
   PotentialIsomorphismPair,
+  PropertyShareBounds,
   SampledClassSummary,
 } from '../math/graph/statistics';
-import { buildClassHref, buildConnectHref, navigateTo } from '../state/router';
+import {
+  buildClassHref,
+  buildConnectHref,
+  buildPropertyHref,
+  navigateTo,
+} from '../state/router';
 
 export type BubbleColorInvariant = BubbleBooleanInvariantProperty;
 
@@ -45,12 +51,6 @@ const GRAY_SCHEME: BubbleColorScheme = {
   stroke: '#64748b',
   text: '#334155',
 };
-
-const SPLIT_BAR_COLORS = {
-  true: '#22c55e',
-  false: '#f43f5e',
-  unknown: '#cbd5e1',
-} as const;
 
 const BOOLEAN_INVARIANT_CONFIGS: Record<
   BubbleBooleanInvariantProperty,
@@ -133,25 +133,27 @@ const PROPERTY_ORDER: readonly BubbleBooleanInvariantProperty[] = [
   'has_finite_index_subgroup',
 ];
 
-type BubbleItem =
-  | {
-      kind: 'single';
-      key: string;
-      radius: number;
-      cls: SampledClassSummary;
-    }
-  | {
-      kind: 'group';
-      key: string;
-      radius: number;
-      classSize: number;
-      classCount: number;
-      totalPresentations: number;
-      classes: SampledClassSummary[];
-    };
+const SEA_KEY = 'sea';
+const WAVE_PERIOD = 180;
+const SEA_HEIGHT = 74;
+
+interface SingleBubbleItem {
+  key: string;
+  radius: number;
+  cls: SampledClassSummary;
+}
+
+interface SeaSummary {
+  key: typeof SEA_KEY;
+  classCount: number;
+  totalPresentations: number;
+  minClassSize: number;
+  maxClassSize: number;
+  classes: SampledClassSummary[];
+}
 
 interface PlacedBubble {
-  item: BubbleItem;
+  item: SingleBubbleItem;
   x: number;
   y: number;
 }
@@ -171,6 +173,8 @@ interface AggregatedBubbleEdge extends RawBubbleEdge {
   y2: number;
   cx?: number;
   cy?: number;
+  labelX: number;
+  labelY: number;
 }
 
 const MAX_INDIVIDUAL_BUBBLES = 36;
@@ -208,9 +212,9 @@ function computeBounds(placed: readonly PlacedBubble[]): {
 }
 
 function layoutConnectedComponent(
-  comp: readonly BubbleItem[],
+  comp: readonly SingleBubbleItem[],
   singleAdj: ReadonlyMap<string, ReadonlySet<string>>,
-  linkedToGroup: ReadonlySet<string>
+  linkedToSea: ReadonlySet<string>
 ): ZoneBox {
   const n = comp.length;
   if (n === 0) return { placed: [], minX: 0, maxX: 0, minY: 0, maxY: 0 };
@@ -230,13 +234,13 @@ function layoutConnectedComponent(
     return { placed, ...computeBounds(placed) };
   }
 
-  // Initial deterministic circular arrangement with group-linked nodes on the left
+  // Initial deterministic circular arrangement with sea-linked nodes toward the bottom (+Y)
   const circumference = comp.reduce((sum, item) => sum + item.radius * 2 + 36, 0);
   const ringR = Math.max(62, circumference / (2 * Math.PI));
   const px = new Float64Array(n);
   const py = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const angle = Math.PI + (2 * Math.PI * i) / n;
+    const angle = Math.PI / 2 + (2 * Math.PI * i) / n;
     px[i] = ringR * Math.cos(angle);
     py[i] = ringR * Math.sin(angle);
   }
@@ -260,7 +264,6 @@ function layoutConnectedComponent(
         let dy = py[j] - py[i];
         let dist = Math.hypot(dx, dy);
         if (dist < 0.01) {
-          // Deterministic tie-break direction
           const a = ((i * 7 + j * 13) % 16) * (Math.PI / 8);
           dx = Math.cos(a) * 0.5;
           dy = Math.sin(a) * 0.5;
@@ -299,10 +302,10 @@ function layoutConnectedComponent(
         }
       }
 
-      if (linkedToGroup.has(itemI.key)) {
-        fx[i] -= 1.8;
+      // Gently gravitate sea-connected nodes downward toward the waterline
+      if (linkedToSea.has(itemI.key)) {
+        fy[i] += 2.0;
       }
-      // Mild centering pull to prevent drift
       fx[i] -= px[i] * 0.012;
       fy[i] -= py[i] * 0.012;
     }
@@ -352,26 +355,27 @@ function layoutConnectedComponent(
   return { placed, ...computeBounds(placed) };
 }
 
-function layoutConnectedMiddleZone(
-  connectedSingles: readonly BubbleItem[],
+function layoutConnectedLeftZone(
+  connectedSingles: readonly SingleBubbleItem[],
   singleAdj: ReadonlyMap<string, ReadonlySet<string>>,
-  linkedToGroup: ReadonlySet<string>
+  linkedToSea: ReadonlySet<string>
 ): ZoneBox {
   if (connectedSingles.length === 0) {
     return { placed: [], minX: 0, maxX: 0, minY: 0, maxY: 0 };
   }
 
-  const byKey = new Map<string, BubbleItem>();
+  const byKey = new Map<string, SingleBubbleItem>();
   for (const item of connectedSingles) byKey.set(item.key, item);
 
   // Extract connected components among single-class bubbles
   const visited = new Set<string>();
-  const components: BubbleItem[][] = [];
+  const multiComponents: SingleBubbleItem[][] = [];
+  const seaOnlySingles: SingleBubbleItem[] = [];
 
   for (const start of connectedSingles) {
     if (visited.has(start.key)) continue;
-    const comp: BubbleItem[] = [];
-    const queue: BubbleItem[] = [start];
+    const comp: SingleBubbleItem[] = [];
+    const queue: SingleBubbleItem[] = [start];
     visited.add(start.key);
     while (queue.length > 0) {
       const curr = queue.shift()!;
@@ -389,96 +393,131 @@ function layoutConnectedMiddleZone(
       }
     }
 
-    // Order nodes inside component: group-linked first, then degree desc, then radius desc
-    comp.sort((a, b) => {
-      const aG = linkedToGroup.has(a.key) ? 1 : 0;
-      const bG = linkedToGroup.has(b.key) ? 1 : 0;
-      if (aG !== bG) return bG - aG;
-      const aDeg = singleAdj.get(a.key)?.size ?? 0;
-      const bDeg = singleAdj.get(b.key)?.size ?? 0;
-      if (aDeg !== bDeg) return bDeg - aDeg;
-      if (a.radius !== b.radius) return b.radius - a.radius;
-      return a.key < b.key ? -1 : 1;
-    });
-    components.push(comp);
-  }
-
-  // Sort components: group-linked components first (so they land on the left side of rows), then larger components first
-  const compBoxes = components
-    .map((comp) => {
-      const box = layoutConnectedComponent(comp, singleAdj, linkedToGroup);
-      const hasGroupLink = comp.some((c) => linkedToGroup.has(c.key));
-      return {
-        box,
-        width: box.maxX - box.minX,
-        height: box.maxY - box.minY,
-        count: comp.length,
-        hasGroupLink,
-      };
-    })
-    .sort((a, b) => {
-      if (a.hasGroupLink !== b.hasGroupLink) return a.hasGroupLink ? -1 : 1;
-      if (a.count !== b.count) return b.count - a.count;
-      return b.width * b.height - a.width * a.height;
-    });
-
-  // Pack component bounding boxes into clean rows with generous separation
-  const compGap = 40;
-  let maxCompW = 0;
-  let totalArea = 0;
-  for (const cb of compBoxes) {
-    maxCompW = Math.max(maxCompW, cb.width);
-    totalArea += (cb.width + compGap) * (cb.height + compGap);
-  }
-  const targetRowWidth = Math.max(maxCompW, Math.sqrt(totalArea * 1.15));
-
-  interface RowBucket {
-    items: typeof compBoxes;
-    width: number;
-    height: number;
-  }
-  const rows: RowBucket[] = [];
-  let currentRow: RowBucket = { items: [], width: 0, height: 0 };
-
-  for (const cb of compBoxes) {
-    const projectedW =
-      currentRow.items.length === 0
-        ? cb.width
-        : currentRow.width + compGap + cb.width;
-    if (currentRow.items.length > 0 && projectedW > targetRowWidth) {
-      rows.push(currentRow);
-      currentRow = { items: [cb], width: cb.width, height: cb.height };
+    if (comp.length === 1) {
+      seaOnlySingles.push(comp[0]);
     } else {
-      currentRow.items.push(cb);
-      currentRow.width = projectedW;
-      currentRow.height = Math.max(currentRow.height, cb.height);
+      comp.sort((a, b) => {
+        const aS = linkedToSea.has(a.key) ? 1 : 0;
+        const bS = linkedToSea.has(b.key) ? 1 : 0;
+        if (aS !== bS) return bS - aS;
+        const aDeg = singleAdj.get(a.key)?.size ?? 0;
+        const bDeg = singleAdj.get(b.key)?.size ?? 0;
+        if (aDeg !== bDeg) return bDeg - aDeg;
+        if (a.radius !== b.radius) return b.radius - a.radius;
+        return a.key < b.key ? -1 : 1;
+      });
+      multiComponents.push(comp);
     }
   }
-  if (currentRow.items.length > 0) rows.push(currentRow);
+
+  // Sort sea-only singles largest-first so big bubbles sit smoothly along the waterline
+  seaOnlySingles.sort(
+    (a, b) => b.radius - a.radius || (a.key < b.key ? -1 : 1)
+  );
 
   const placed: PlacedBubble[] = [];
   let cursorY = 0;
-  for (const row of rows) {
-    let cursorX = 0;
-    for (const cb of row.items) {
-      const offsetX = cursorX - cb.box.minX;
-      const offsetY = cursorY + (row.height - cb.height) / 2 - cb.box.minY;
-      for (const p of cb.box.placed) {
-        placed.push({ item: p.item, x: p.x + offsetX, y: p.y + offsetY });
-      }
-      cursorX += cb.width + compGap;
+
+  // 1) Multi-node connected components arranged above any sea-only row
+  if (multiComponents.length > 0) {
+    const compBoxes = multiComponents
+      .map((comp) => {
+        const box = layoutConnectedComponent(comp, singleAdj, linkedToSea);
+        return {
+          box,
+          width: box.maxX - box.minX,
+          height: box.maxY - box.minY,
+          count: comp.length,
+        };
+      })
+      .sort((a, b) => b.count - a.count || b.width * b.height - a.width * a.height);
+
+    const compGap = 40;
+    let maxCompW = 0;
+    let totalArea = 0;
+    for (const cb of compBoxes) {
+      maxCompW = Math.max(maxCompW, cb.width);
+      totalArea += (cb.width + compGap) * (cb.height + compGap);
     }
-    cursorY += row.height + compGap;
+    const targetRowWidth = Math.max(maxCompW, Math.sqrt(totalArea * 1.25));
+
+    interface RowBucket {
+      items: typeof compBoxes;
+      width: number;
+      height: number;
+    }
+    const rows: RowBucket[] = [];
+    let currentRow: RowBucket = { items: [], width: 0, height: 0 };
+
+    for (const cb of compBoxes) {
+      const projectedW =
+        currentRow.items.length === 0
+          ? cb.width
+          : currentRow.width + compGap + cb.width;
+      if (currentRow.items.length > 0 && projectedW > targetRowWidth) {
+        rows.push(currentRow);
+        currentRow = { items: [cb], width: cb.width, height: cb.height };
+      } else {
+        currentRow.items.push(cb);
+        currentRow.width = projectedW;
+        currentRow.height = Math.max(currentRow.height, cb.height);
+      }
+    }
+    if (currentRow.items.length > 0) rows.push(currentRow);
+
+    for (const row of rows) {
+      let cursorX = 0;
+      for (const cb of row.items) {
+        const offsetX = cursorX - cb.box.minX;
+        const offsetY = cursorY + (row.height - cb.height) / 2 - cb.box.minY;
+        for (const p of cb.box.placed) {
+          placed.push({ item: p.item, x: p.x + offsetX, y: p.y + offsetY });
+        }
+        cursorX += cb.width + compGap;
+      }
+      cursorY += row.height + compGap;
+    }
   }
 
-  const rawBounds = computeBounds(placed);
-  const cy = (rawBounds.minY + rawBounds.maxY) / 2;
-  const centered = placed.map((p) => ({ item: p.item, x: p.x, y: p.y - cy }));
-  return { placed: centered, ...computeBounds(centered) };
+  // 2) Single bubbles connected only to the sea: place in neat horizontal rows right near the bottom waterline
+  if (seaOnlySingles.length > 0) {
+    const hGap = 26;
+    const vGap = 28;
+    const maxPerRow = seaOnlySingles.length <= 6 ? seaOnlySingles.length : Math.ceil(seaOnlySingles.length / 2);
+
+    // Split into rows (top row gets slightly smaller ones, bottom row closest to sea gets the rest)
+    const seaRows: SingleBubbleItem[][] = [];
+    for (let i = 0; i < seaOnlySingles.length; i += maxPerRow) {
+      seaRows.push(seaOnlySingles.slice(i, i + maxPerRow));
+    }
+    // Reverse so the primary largest-bubble row sits directly above the sea
+    seaRows.reverse();
+
+    for (let rIdx = 0; rIdx < seaRows.length; rIdx++) {
+      const rowItems = seaRows[rIdx];
+      const maxR = Math.max(...rowItems.map((it) => it.radius));
+      // Stagger upper rows slightly by half-step so vertical lines into the sea thread cleanly between lower bubbles!
+      const staggerX = seaRows.length > 1 && rIdx < seaRows.length - 1 ? 26 : 0;
+      let cursorX = staggerX;
+      // Align bottoms within the row so edges down to the sea have clean uniform length
+      const rowBottomY = cursorY + maxR * 2;
+      for (const item of rowItems) {
+        placed.push({
+          item,
+          x: cursorX + item.radius,
+          y: rowBottomY - item.radius,
+        });
+        cursorX += item.radius * 2 + hGap;
+      }
+      cursorY = rowBottomY + vGap;
+    }
+  }
+
+  return { placed, ...computeBounds(placed) };
 }
 
 function packIsolatedCircles(
-  items: readonly BubbleItem[],
+  items: readonly SingleBubbleItem[],
   scaleX: number,
   scaleY: number
 ): ZoneBox {
@@ -533,234 +572,147 @@ function packIsolatedCircles(
     placed.push({ item, x: bestX, y: bestY });
   }
 
-  const rawBounds = computeBounds(placed);
-  const cy = (rawBounds.minY + rawBounds.maxY) / 2;
-  const centered = placed.map((p) => ({ item: p.item, x: p.x, y: p.y - cy }));
-  return { placed: centered, ...computeBounds(centered) };
-}
-
-function layoutLeftSummaryZone(
-  groupItems: readonly BubbleItem[],
-  middlePlacedByKey: ReadonlyMap<string, PlacedBubble>,
-  groupToMiddleKeys: ReadonlyMap<string, ReadonlySet<string>>
-): ZoneBox {
-  if (groupItems.length === 0) {
-    return { placed: [], minX: 0, maxX: 0, minY: 0, maxY: 0 };
-  }
-
-  const targetYByKey = new Map<string, number>();
-  for (const g of groupItems) {
-    const linked = groupToMiddleKeys.get(g.key);
-    if (linked && linked.size > 0) {
-      let sumY = 0;
-      let count = 0;
-      for (const mk of linked) {
-        const pb = middlePlacedByKey.get(mk);
-        if (pb) {
-          sumY += pb.y;
-          count++;
-        }
-      }
-      if (count > 0) targetYByKey.set(g.key, sumY / count);
-    }
-  }
-
-  // Order squares: those linked to middle sorted by target Y (to reduce edge crossings), then unlinked by size desc
-  const sorted = groupItems.slice().sort((a, b) => {
-    const aHas = targetYByKey.has(a.key);
-    const bHas = targetYByKey.has(b.key);
-    if (aHas && bHas) return targetYByKey.get(a.key)! - targetYByKey.get(b.key)!;
-    if (aHas !== bHas) return aHas ? -1 : 1;
-    return b.radius - a.radius || (a.key < b.key ? -1 : 1);
-  });
-
-  const pad = 22;
-  const cols = sorted.length > 4 ? 2 : 1;
-  const perCol = Math.ceil(sorted.length / cols);
-
-  // Put group-linked items into the rightmost column of the left zone (closest to the middle zone)
-  const columns: BubbleItem[][] = Array.from({ length: cols }, () => []);
-  if (cols === 1) {
-    columns[0] = sorted;
-  } else {
-    // First perCol (including linked ones) go in right column (index 1); remaining go in left column (index 0)
-    columns[1] = sorted.slice(0, perCol);
-    columns[0] = sorted.slice(perCol);
-  }
-
-  const placed: PlacedBubble[] = [];
-  let cursorX = 0;
-
-  for (const col of columns) {
-    if (col.length === 0) continue;
-    const colHalfW = Math.max(...col.map((g) => g.radius));
-    const colCenterX = cursorX + colHalfW;
-    let cursorY = 0;
-    const colPlaced: PlacedBubble[] = [];
-
-    for (const item of col) {
-      colPlaced.push({ item, x: colCenterX, y: cursorY + item.radius });
-      cursorY += item.radius * 2 + pad;
-    }
-
-    const colBounds = computeBounds(colPlaced);
-    const colMidY = (colBounds.minY + colBounds.maxY) / 2;
-
-    // If this column has squares linked to middle bubbles, bias vertical centering gently toward their average target Y
-    let targetShift = 0;
-    let linkedCount = 0;
-    for (const p of colPlaced) {
-      const ty = targetYByKey.get(p.item.key);
-      if (ty !== undefined) {
-        targetShift += ty - (p.y - colMidY);
-        linkedCount++;
-      }
-    }
-    const desiredCenterY =
-      linkedCount > 0
-        ? Math.max(-70, Math.min(70, targetShift / linkedCount))
-        : 0;
-
-    for (const p of colPlaced) {
-      placed.push({ item: p.item, x: p.x, y: p.y - colMidY + desiredCenterY });
-    }
-    cursorX += colHalfW * 2 + pad;
-  }
-
   return { placed, ...computeBounds(placed) };
 }
 
-function layoutThreeZones(
-  items: readonly BubbleItem[],
-  rawEdges: readonly RawBubbleEdge[]
+function layoutBubblesAboveSea(
+  singles: readonly SingleBubbleItem[],
+  rawEdges: readonly RawBubbleEdge[],
+  hasSea: boolean
 ): {
   placed: PlacedBubble[];
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
+  seaTopY: number | null;
 } {
-  if (items.length === 0) {
-    return { placed: [], minX: -60, maxX: 60, minY: -40, maxY: 40 };
+  if (singles.length === 0) {
+    return {
+      placed: [],
+      minX: -150,
+      maxX: 150,
+      minY: -40,
+      maxY: 40,
+      seaTopY: hasSea ? 0 : null,
+    };
   }
 
-  const byKey = new Map<string, BubbleItem>();
-  for (const item of items) byKey.set(item.key, item);
-
   const singleAdj = new Map<string, Set<string>>();
-  const linkedToGroup = new Set<string>();
-  const groupToMiddleKeys = new Map<string, Set<string>>();
+  const linkedToSea = new Set<string>();
   const connectedSingleKeys = new Set<string>();
 
   for (const edge of rawEdges) {
-    const a = byKey.get(edge.sourceBubbleKey);
-    const b = byKey.get(edge.targetBubbleKey);
-    if (!a || !b) continue;
-
-    if (a.kind === 'single' && b.kind === 'single') {
-      connectedSingleKeys.add(a.key);
-      connectedSingleKeys.add(b.key);
-      let sA = singleAdj.get(a.key);
+    if (edge.sourceBubbleKey === SEA_KEY && edge.targetBubbleKey !== SEA_KEY) {
+      connectedSingleKeys.add(edge.targetBubbleKey);
+      linkedToSea.add(edge.targetBubbleKey);
+    } else if (edge.targetBubbleKey === SEA_KEY && edge.sourceBubbleKey !== SEA_KEY) {
+      connectedSingleKeys.add(edge.sourceBubbleKey);
+      linkedToSea.add(edge.sourceBubbleKey);
+    } else if (edge.sourceBubbleKey !== SEA_KEY && edge.targetBubbleKey !== SEA_KEY) {
+      connectedSingleKeys.add(edge.sourceBubbleKey);
+      connectedSingleKeys.add(edge.targetBubbleKey);
+      let sA = singleAdj.get(edge.sourceBubbleKey);
       if (!sA) {
         sA = new Set();
-        singleAdj.set(a.key, sA);
+        singleAdj.set(edge.sourceBubbleKey, sA);
       }
-      sA.add(b.key);
-      let sB = singleAdj.get(b.key);
+      sA.add(edge.targetBubbleKey);
+      let sB = singleAdj.get(edge.targetBubbleKey);
       if (!sB) {
         sB = new Set();
-        singleAdj.set(b.key, sB);
+        singleAdj.set(edge.targetBubbleKey, sB);
       }
-      sB.add(a.key);
-    } else if (a.kind === 'group' && b.kind === 'single') {
-      connectedSingleKeys.add(b.key);
-      linkedToGroup.add(b.key);
-      let set = groupToMiddleKeys.get(a.key);
-      if (!set) {
-        set = new Set();
-        groupToMiddleKeys.set(a.key, set);
-      }
-      set.add(b.key);
-    } else if (a.kind === 'single' && b.kind === 'group') {
-      connectedSingleKeys.add(a.key);
-      linkedToGroup.add(a.key);
-      let set = groupToMiddleKeys.get(b.key);
-      if (!set) {
-        set = new Set();
-        groupToMiddleKeys.set(b.key, set);
-      }
-      set.add(a.key);
+      sB.add(edge.sourceBubbleKey);
     }
   }
 
-  const groupItems = items.filter((i) => i.kind === 'group');
-  const connectedSingles = items.filter(
-    (i) => i.kind === 'single' && connectedSingleKeys.has(i.key)
-  );
-  const isolatedSingles = items.filter(
-    (i) => i.kind === 'single' && !connectedSingleKeys.has(i.key)
-  );
+  const connectedSingles = singles.filter((i) => connectedSingleKeys.has(i.key));
+  const isolatedSingles = singles.filter((i) => !connectedSingleKeys.has(i.key));
 
-  // 1. Middle zone: connected single-class bubbles (edge-aware spread layout)
-  const middleZone = layoutConnectedMiddleZone(
+  // Left zone: connected bubbles (sea-connected bubbles sit low near the waterline)
+  const leftZone = layoutConnectedLeftZone(
     connectedSingles,
     singleAdj,
-    linkedToGroup
-  );
-  const middlePlacedByKey = new Map<string, PlacedBubble>();
-  for (const p of middleZone.placed) middlePlacedByKey.set(p.item.key, p);
-
-  // 2. Left zone: multi-class summary squares
-  const leftZone = layoutLeftSummaryZone(
-    groupItems,
-    middlePlacedByKey,
-    groupToMiddleKeys
+    linkedToSea
   );
 
-  // 3. Right zone: unconnected single-class bubbles
-  const hasOtherZones =
-    leftZone.placed.length > 0 || middleZone.placed.length > 0;
+  // Right zone: unconnected bubbles spread out cleanly
+  const hasConnected = leftZone.placed.length > 0;
   const rightZone = packIsolatedCircles(
     isolatedSingles,
-    hasOtherZones ? 1.0 : 1.45,
-    hasOtherZones ? 1.15 : 0.9
+    hasConnected ? 1.15 : 1.55,
+    hasConnected ? 1.0 : 0.85
   );
 
-  // Assemble zones left -> middle -> right with clear spacing
   const combined: PlacedBubble[] = [];
   let cursorX = 0;
 
+  // Align bottoms of left & right zones nicely so connected bubbles sit closest to the sea waterline
+  const targetBottomY = 0;
+
   if (leftZone.placed.length > 0) {
     const shiftX = cursorX - leftZone.minX;
+    const shiftY = targetBottomY - leftZone.maxY;
     for (const p of leftZone.placed) {
-      combined.push({ item: p.item, x: p.x + shiftX, y: p.y });
+      combined.push({ item: p.item, x: p.x + shiftX, y: p.y + shiftY });
     }
     cursorX += leftZone.maxX - leftZone.minX;
   }
 
-  if (middleZone.placed.length > 0) {
-    if (leftZone.placed.length > 0) {
-      cursorX += linkedToGroup.size > 0 ? 68 : 48;
-    }
-    const shiftX = cursorX - middleZone.minX;
-    for (const p of middleZone.placed) {
-      combined.push({ item: p.item, x: p.x + shiftX, y: p.y });
-    }
-    cursorX += middleZone.maxX - middleZone.minX;
-  }
-
   if (rightZone.placed.length > 0) {
-    if (leftZone.placed.length > 0 || middleZone.placed.length > 0) {
-      cursorX += 52;
+    if (leftZone.placed.length > 0) {
+      cursorX += 56;
     }
     const shiftX = cursorX - rightZone.minX;
+    // Float isolated bubbles slightly higher when sea-connected bubbles exist below on the left
+    const rightBottomLift = linkedToSea.size > 0 ? -12 : 0;
+    const shiftY = targetBottomY + rightBottomLift - rightZone.maxY;
     for (const p of rightZone.placed) {
-      combined.push({ item: p.item, x: p.x + shiftX, y: p.y });
+      combined.push({ item: p.item, x: p.x + shiftX, y: p.y + shiftY });
     }
   }
 
   const bounds = computeBounds(combined);
-  return { placed: combined, ...bounds };
+  const seaGap = linkedToSea.size > 0 ? 54 : 34;
+  const seaTopY = hasSea ? bounds.maxY + seaGap : null;
+
+  return {
+    placed: combined,
+    minX: bounds.minX,
+    maxX: bounds.maxX,
+    minY: bounds.minY,
+    maxY: bounds.maxY,
+    seaTopY,
+  };
+}
+
+/**
+ * Builds a seamless periodic cubic-Bezier wave path covering [startX, endX] with
+ * exact horizontal period `period` so translating by `-period` loops seamlessly.
+ */
+function buildWavePaths(
+  startX: number,
+  endX: number,
+  baseY: number,
+  bottomY: number,
+  amplitude: number,
+  period: number
+): { fillPath: string; strokePath: string } {
+  const half = period / 2;
+  const q = period / 4;
+  const count = Math.ceil((endX - startX) / period) + 1;
+
+  let strokeD = `M ${startX} ${baseY}`;
+  let x = startX;
+  for (let i = 0; i < count; i++) {
+    strokeD += ` C ${x + q} ${baseY - amplitude}, ${x + half - q} ${baseY - amplitude}, ${x + half} ${baseY}`;
+    strokeD += ` C ${x + half + q} ${baseY + amplitude}, ${x + period - q} ${baseY + amplitude}, ${x + period} ${baseY}`;
+    x += period;
+  }
+
+  const fillD = `${strokeD} L ${x} ${bottomY} L ${startX} ${bottomY} Z`;
+  return { fillPath: fillD, strokePath: strokeD };
 }
 
 function getClassStatusForProperty(
@@ -796,10 +748,15 @@ function getGroupStatusCounts(
   return { trueCount, falseCount, unknownCount };
 }
 
+function formatPct(x: number): string {
+  return `${(x * 100).toFixed(1)}%`;
+}
+
 interface ClassBubbleChartProps {
   classes: readonly SampledClassSummary[];
   potentiallyIsomorphicPairs?: readonly PotentialIsomorphismPair[];
   totalPotentiallyIsomorphicPairs?: number;
+  propertyShareBounds?: Record<BubbleBooleanInvariantProperty, PropertyShareBounds>;
   wordStyle: 'case' | 'inverse';
 }
 
@@ -807,8 +764,12 @@ export function ClassBubbleChart({
   classes,
   potentiallyIsomorphicPairs = [],
   totalPotentiallyIsomorphicPairs,
+  propertyShareBounds,
   wordStyle,
 }: ClassBubbleChartProps) {
+  const reactId = useId().replace(/:/g, '');
+  const seaClipId = `bubble-sea-clip-${reactId}`;
+
   const [pinnedProperty, setPinnedProperty] =
     useState<BubbleColorInvariant>('finite');
   const [hoveredProperty, setHoveredProperty] =
@@ -816,7 +777,7 @@ export function ClassBubbleChart({
   const [showEdges, setShowEdges] = useState(true);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [hoveredEdgeKey, setHoveredEdgeKey] = useState<string | null>(null);
-  const [expandedGroupSize, setExpandedGroupSize] = useState<number | null>(null);
+  const [seaExpanded, setSeaExpanded] = useState(false);
   const [expandedEdgeKey, setExpandedEdgeKey] = useState<string | null>(null);
 
   const activeProperty = hoveredProperty ?? pinnedProperty;
@@ -824,14 +785,15 @@ export function ClassBubbleChart({
   const effectiveTotalPairs =
     totalPotentiallyIsomorphicPairs ?? potentiallyIsomorphicPairs.length;
 
-  const { bubbles, layout, bubbleEdges, intraGroupPairsByKey, edgesTruncated } =
+  const { singles, sea, layout, bubbleEdges, intraSeaPairs, edgesTruncated } =
     useMemo(() => {
       if (classes.length === 0) {
         return {
-          bubbles: [] as BubbleItem[],
-          layout: layoutThreeZones([], []),
+          singles: [] as SingleBubbleItem[],
+          sea: null as SeaSummary | null,
+          layout: layoutBubblesAboveSea([], [], false),
           bubbleEdges: [] as AggregatedBubbleEdge[],
-          intraGroupPairsByKey: new Map<string, PotentialIsomorphismPair[]>(),
+          intraSeaPairs: [] as PotentialIsomorphismPair[],
           edgesTruncated: false,
         };
       }
@@ -852,10 +814,11 @@ export function ClassBubbleChart({
       const singleRadius = (size: number): number => {
         if (maxSingleSize <= 1) return 18;
         const ratio = Math.sqrt(size / maxSingleSize);
-        return Math.max(14, Math.min(50, 14 + ratio * 36));
+        return Math.max(14, Math.min(48, 14 + ratio * 34));
       };
 
-      const items: BubbleItem[] = [];
+      const singleItems: SingleBubbleItem[] = [];
+      const seaClasses: SampledClassSummary[] = [];
       let individualUsed = 0;
 
       for (const size of sizesDesc) {
@@ -866,8 +829,7 @@ export function ClassBubbleChart({
 
         if (fitsIndividually) {
           for (const cls of tier) {
-            items.push({
-              kind: 'single',
+            singleItems.push({
               key: `single:${cls.componentId}`,
               radius: singleRadius(cls.sampleCount),
               cls,
@@ -875,40 +837,45 @@ export function ClassBubbleChart({
           }
           individualUsed += tier.length;
         } else {
-          const totalPresentations = tier.length * size;
-          // Square half-side scaled sublinearly so summary squares stay readable and balanced
-          const halfSide = Math.max(
-            28,
-            Math.min(50, 26 + Math.log10(tier.length + 1) * 8.5 + Math.sqrt(size) * 2.0)
-          );
-          items.push({
-            kind: 'group',
-            key: `group:${size}`,
-            radius: halfSide,
-            classSize: size,
-            classCount: tier.length,
-            totalPresentations,
-            classes: tier,
-          });
-        }
-      }
-
-      // Map componentId -> bubble key and aggregate edges BEFORE layout so layout is edge-aware
-      const itemByKey = new Map<string, BubbleItem>();
-      const bubbleKeyByComponentId = new Map<string, string>();
-      for (const item of items) {
-        itemByKey.set(item.key, item);
-        if (item.kind === 'single') {
-          bubbleKeyByComponentId.set(item.cls.componentId, item.key);
-        } else {
-          for (const cls of item.classes) {
-            bubbleKeyByComponentId.set(cls.componentId, item.key);
+          for (const cls of tier) {
+            seaClasses.push(cls);
           }
         }
       }
 
+      let seaSummary: SeaSummary | null = null;
+      if (seaClasses.length > 0) {
+        let totalPres = 0;
+        let minSize = Infinity;
+        let maxSize = 0;
+        for (const c of seaClasses) {
+          totalPres += c.sampleCount;
+          if (c.sampleCount < minSize) minSize = c.sampleCount;
+          if (c.sampleCount > maxSize) maxSize = c.sampleCount;
+        }
+        seaSummary = {
+          key: SEA_KEY,
+          classCount: seaClasses.length,
+          totalPresentations: totalPres,
+          minClassSize: minSize,
+          maxClassSize: maxSize,
+          classes: seaClasses,
+        };
+      }
+
+      // Map every componentId -> single bubble key or SEA_KEY
+      const bubbleKeyByComponentId = new Map<string, string>();
+      for (const item of singleItems) {
+        bubbleKeyByComponentId.set(item.cls.componentId, item.key);
+      }
+      if (seaSummary) {
+        for (const cls of seaSummary.classes) {
+          bubbleKeyByComponentId.set(cls.componentId, SEA_KEY);
+        }
+      }
+
       const rawEdgeMap = new Map<string, RawBubbleEdge>();
-      const intraMap = new Map<string, PotentialIsomorphismPair[]>();
+      const intraSea: PotentialIsomorphismPair[] = [];
 
       for (const pair of potentiallyIsomorphicPairs) {
         const keyA = bubbleKeyByComponentId.get(pair.sourceComponentId);
@@ -916,12 +883,7 @@ export function ClassBubbleChart({
         if (!keyA || !keyB) continue;
 
         if (keyA === keyB) {
-          let list = intraMap.get(keyA);
-          if (!list) {
-            list = [];
-            intraMap.set(keyA, list);
-          }
-          list.push(pair);
+          if (keyA === SEA_KEY) intraSea.push(pair);
           continue;
         }
 
@@ -929,14 +891,11 @@ export function ClassBubbleChart({
         const eKey = `${lo}||${hi}`;
         let edge = rawEdgeMap.get(eKey);
         if (!edge) {
-          const itemA = itemByKey.get(lo)!;
-          const itemB = itemByKey.get(hi)!;
           edge = {
             key: eKey,
             sourceBubbleKey: lo,
             targetBubbleKey: hi,
-            isDirectSinglePair:
-              itemA.kind === 'single' && itemB.kind === 'single',
+            isDirectSinglePair: lo !== SEA_KEY && hi !== SEA_KEY,
             pairs: [],
           };
           rawEdgeMap.set(eKey, edge);
@@ -956,47 +915,90 @@ export function ClassBubbleChart({
         ? allRawEdges.slice(0, MAX_RENDERED_BUBBLE_EDGES)
         : allRawEdges;
 
-      const computedLayout = layoutThreeZones(items, visibleRawEdges);
+      const computedLayout = layoutBubblesAboveSea(
+        singleItems,
+        visibleRawEdges,
+        seaSummary !== null
+      );
       const placedByKey = new Map<string, PlacedBubble>();
       for (const pb of computedLayout.placed) {
         placedByKey.set(pb.item.key, pb);
       }
 
-      const positionedEdges: AggregatedBubbleEdge[] = visibleRawEdges.map((re) => {
-        const pbA = placedByKey.get(re.sourceBubbleKey)!;
-        const pbB = placedByKey.get(re.targetBubbleKey)!;
-        let cx: number | undefined;
-        let cy: number | undefined;
+      const seaTopY = computedLayout.seaTopY ?? computedLayout.maxY + 40;
 
-        // If two summary squares share the same left column and are non-adjacent, arc the edge cleanly to the right
-        if (
-          pbA.item.kind === 'group' &&
-          pbB.item.kind === 'group' &&
-          Math.abs(pbA.x - pbB.x) < 4
-        ) {
-          const distY = Math.abs(pbA.y - pbB.y);
-          if (distY > pbA.item.radius + pbB.item.radius + 32) {
-            cx = Math.max(pbA.x, pbB.x) + Math.max(pbA.item.radius, pbB.item.radius) + 36;
-            cy = (pbA.y + pbB.y) / 2;
+      const positionedEdges: AggregatedBubbleEdge[] = visibleRawEdges.map((re) => {
+        if (re.sourceBubbleKey === SEA_KEY || re.targetBubbleKey === SEA_KEY) {
+          const singleKey =
+            re.sourceBubbleKey === SEA_KEY
+              ? re.targetBubbleKey
+              : re.sourceBubbleKey;
+          const pb = placedByKey.get(singleKey)!;
+          const x1 = pb.x;
+          const y1 = pb.y;
+          const x2 = pb.x;
+          const y2 = seaTopY + 3;
+
+          // Check if another placed bubble sits directly below pb on its drop to the sea
+          let blocker: PlacedBubble | null = null;
+          for (const other of computedLayout.placed) {
+            if (other.item.key === singleKey) continue;
+            if (
+              other.y > pb.y + 4 &&
+              Math.abs(other.x - pb.x) < other.item.radius + 10
+            ) {
+              if (!blocker || other.y < blocker.y) blocker = other;
+            }
           }
+
+          if (blocker) {
+            const side = pb.x <= blocker.x ? -1 : 1;
+            const cx = blocker.x + side * (blocker.item.radius + 20);
+            const cy = (y1 + y2) / 2;
+            return {
+              ...re,
+              x1,
+              y1,
+              x2: pb.x + side * 10,
+              y2,
+              cx,
+              cy,
+              labelX: 0.25 * x1 + 0.5 * cx + 0.25 * (pb.x + side * 10),
+              labelY: 0.25 * y1 + 0.5 * cy + 0.25 * y2,
+            };
+          }
+
+          const edgeStartVisY = y1 + pb.item.radius;
+          return {
+            ...re,
+            x1,
+            y1,
+            x2,
+            y2,
+            labelX: x1,
+            labelY: (edgeStartVisY + seaTopY) / 2,
+          };
         }
 
+        const pbA = placedByKey.get(re.sourceBubbleKey)!;
+        const pbB = placedByKey.get(re.targetBubbleKey)!;
         return {
           ...re,
           x1: pbA.x,
           y1: pbA.y,
           x2: pbB.x,
           y2: pbB.y,
-          cx,
-          cy,
+          labelX: (pbA.x + pbB.x) / 2,
+          labelY: (pbA.y + pbB.y) / 2,
         };
       });
 
       return {
-        bubbles: items,
+        singles: singleItems,
+        sea: seaSummary,
         layout: computedLayout,
         bubbleEdges: positionedEdges,
-        intraGroupPairsByKey: intraMap,
+        intraSeaPairs: intraSea,
         edgesTruncated: truncated,
       };
     }, [classes, potentiallyIsomorphicPairs]);
@@ -1014,24 +1016,20 @@ export function ClassBubbleChart({
     return { trueCount, falseCount, unknownCount };
   }, [classes, activeProperty]);
 
-  const hoveredItem = useMemo(
-    () => bubbles.find((b) => b.key === hoveredKey) ?? null,
-    [bubbles, hoveredKey]
+  const seaCounts = useMemo(() => {
+    if (!sea) return null;
+    return getGroupStatusCounts(sea.classes, activeProperty);
+  }, [sea, activeProperty]);
+
+  const hoveredSingle = useMemo(
+    () => singles.find((b) => b.key === hoveredKey) ?? null,
+    [singles, hoveredKey]
   );
 
   const hoveredEdge = useMemo(
     () => bubbleEdges.find((e) => e.key === hoveredEdgeKey) ?? null,
     [bubbleEdges, hoveredEdgeKey]
   );
-
-  const expandedGroup = useMemo(() => {
-    if (expandedGroupSize === null) return null;
-    const found = bubbles.find(
-      (b): b is Extract<BubbleItem, { kind: 'group' }> =>
-        b.kind === 'group' && b.classSize === expandedGroupSize
-    );
-    return found ?? null;
-  }, [bubbles, expandedGroupSize]);
 
   const expandedEdge = useMemo(() => {
     if (!expandedEdgeKey) return null;
@@ -1053,28 +1051,49 @@ export function ClassBubbleChart({
     return cfg.unknownLabel;
   };
 
-  const describeGroupInvariantBreakdown = (
-    groupClasses: readonly SampledClassSummary[]
-  ): string => {
+  const describeSeaInvariantBreakdown = (): string => {
+    if (!seaCounts) return '';
     const cfg = BOOLEAN_INVARIANT_CONFIGS[activeProperty];
-    const { trueCount, falseCount, unknownCount } = getGroupStatusCounts(
-      groupClasses,
-      activeProperty
-    );
     const parts: string[] = [];
-    if (trueCount > 0) parts.push(`${trueCount} ${cfg.trueLabel}`);
-    if (falseCount > 0) parts.push(`${falseCount} ${cfg.falseLabel}`);
-    if (unknownCount > 0) parts.push(`${unknownCount} ${cfg.unknownLabel}`);
+    if (seaCounts.trueCount > 0) parts.push(`${seaCounts.trueCount} ${cfg.trueLabel}`);
+    if (seaCounts.falseCount > 0) parts.push(`${seaCounts.falseCount} ${cfg.falseLabel}`);
+    if (seaCounts.unknownCount > 0)
+      parts.push(`${seaCounts.unknownCount} ${cfg.unknownLabel}`);
     return parts.join(', ');
   };
 
   if (classes.length === 0) return null;
 
-  const pad = 22;
-  const vbX = layout.minX - pad;
-  const vbY = layout.minY - pad;
-  const vbW = Math.max(260, layout.maxX - layout.minX + pad * 2);
-  const vbH = Math.max(160, layout.maxY - layout.minY + pad * 2);
+  const padX = 28;
+  const padTop = 22;
+  const padBottom = sea ? 0 : 22;
+  const vbY = layout.minY - padTop;
+  const seaTopY = layout.seaTopY;
+  const bottomLimit =
+    sea && seaTopY !== null ? seaTopY + SEA_HEIGHT : layout.maxY + padBottom;
+  const vbH = Math.max(190, bottomLimit - vbY);
+  const rawW = layout.maxX - layout.minX + padX * 2;
+  const vbW = Math.max(560, rawW, vbH * 1.9);
+  const centerX = (layout.minX + layout.maxX) / 2;
+  const vbX = centerX - vbW / 2;
+
+  const seaWaveStart = vbX - WAVE_PERIOD;
+  const seaWaveEnd = vbX + vbW + WAVE_PERIOD;
+  const frontWave =
+    sea && seaTopY !== null
+      ? buildWavePaths(seaWaveStart, seaWaveEnd, seaTopY, bottomLimit + 10, 5.5, WAVE_PERIOD)
+      : null;
+  const backWave =
+    sea && seaTopY !== null
+      ? buildWavePaths(
+          seaWaveStart - WAVE_PERIOD * 0.35,
+          seaWaveEnd + WAVE_PERIOD * 0.35,
+          seaTopY - 2.5,
+          bottomLimit + 10,
+          4.2,
+          WAVE_PERIOD
+        )
+      : null;
 
   const formatRep = (id: string): string => {
     try {
@@ -1085,6 +1104,27 @@ export function ClassBubbleChart({
   };
 
   const activeBoolCfg = BOOLEAN_INVARIANT_CONFIGS[activeProperty];
+  const activeBounds = propertyShareBounds?.[activeProperty] ?? null;
+
+  const seaTotal = seaCounts
+    ? Math.max(1, seaCounts.trueCount + seaCounts.falseCount + seaCounts.unknownCount)
+    : 1;
+  const seaTrueW = seaCounts ? (seaCounts.trueCount / seaTotal) * vbW : 0;
+  const seaFalseW = seaCounts ? (seaCounts.falseCount / seaTotal) * vbW : 0;
+  const seaUnknownW = Math.max(0, vbW - seaTrueW - seaFalseW);
+
+  const isSeaHovered = hoveredKey === SEA_KEY;
+  const isSeaConnectedToHoveredEdge =
+    hoveredEdge !== null &&
+    (hoveredEdge.sourceBubbleKey === SEA_KEY ||
+      hoveredEdge.targetBubbleKey === SEA_KEY);
+
+  const seaSizeLabel =
+    sea === null
+      ? ''
+      : sea.minClassSize === sea.maxClassSize
+        ? `size ${sea.minClassSize}`
+        : `sizes ${sea.minClassSize}–${sea.maxClassSize}`;
 
   return (
     <div className="bubble-chart-container">
@@ -1120,17 +1160,12 @@ export function ClassBubbleChart({
             />
             {activeBoolCfg.unknownLabel} ({booleanLegendCounts.unknownCount})
           </span>
-          <span className="bubble-legend-item">
-            <span
-              className="bubble-swatch bubble-swatch-square"
-              style={{
-                background: '#fffbeb',
-                borderColor: '#b45309',
-                borderStyle: 'dashed',
-              }}
-            />
-            Multi-class summary
-          </span>
+          {sea && (
+            <span className="bubble-legend-item">
+              <span className="bubble-sea-swatch" aria-hidden="true" />
+              Smaller classes sea
+            </span>
+          )}
           {showEdges && effectiveTotalPairs > 0 && (
             <span className="bubble-legend-item">
               <span className="bubble-edge-swatch" />
@@ -1166,6 +1201,72 @@ export function ClassBubbleChart({
         </div>
       </div>
 
+      {activeBounds && (
+        <div
+          className="efficiency-bar-block"
+          style={{ marginTop: '0.1rem', marginBottom: '0.65rem' }}
+        >
+          <div className="flex-between" style={{ marginBottom: '0.3rem', fontSize: '0.86rem' }}>
+            <span>
+              <a
+                href={buildPropertyHref(activeProperty)}
+                className="knowledge-link"
+                style={{ fontWeight: 600 }}
+              >
+                {activeBoolCfg.sidebarLabel}
+              </a>{' '}
+              <span className="muted">(up to ≅)</span>
+            </span>
+            <span
+              style={{
+                fontWeight: 650,
+                color: activeBounds.shareIsExact ? 'var(--success)' : 'var(--text)',
+              }}
+            >
+              {activeBounds.countIsExact && activeBounds.shareIsExact
+                ? `Exact: ${activeBounds.trueGroupCountMin} (${formatPct(activeBounds.shareMin)})`
+                : activeBounds.shareIsExact
+                  ? `${activeBounds.trueGroupCountMin}–${activeBounds.trueGroupCountMax} · ${formatPct(activeBounds.shareMin)}`
+                  : `${activeBounds.trueGroupCountMin}–${activeBounds.trueGroupCountMax} (${formatPct(activeBounds.shareMin)} – ${formatPct(activeBounds.shareMax)})`}
+            </span>
+          </div>
+
+          <div
+            className="efficiency-track"
+            style={{ height: 10 }}
+            aria-label={`${activeBoolCfg.sidebarLabel} share up to isomorphism bounds`}
+          >
+            <div
+              className="efficiency-lower"
+              style={{ width: `${activeBounds.shareMin * 100}%` }}
+              title={`Lower bound: ≥ ${activeBounds.trueGroupCountMin} distinct ${activeBoolCfg.trueLabel.toLowerCase()} groups (${formatPct(activeBounds.shareMin)})`}
+            />
+            <div
+              className="efficiency-interval"
+              style={{
+                left: `${activeBounds.shareMin * 100}%`,
+                width: `${Math.max(0, activeBounds.shareMax - activeBounds.shareMin) * 100}%`,
+              }}
+              title={`Uncertainty interval [${formatPct(activeBounds.shareMin)}, ${formatPct(activeBounds.shareMax)}]`}
+            />
+          </div>
+
+          <div className="flex-between muted" style={{ fontSize: '0.78rem' }}>
+            <span>
+              Lower: ≥ {activeBounds.trueGroupCountMin} distinct{' '}
+              {activeBoolCfg.trueLabel.toLowerCase()} ({formatPct(activeBounds.shareMin)})
+            </span>
+            <span>
+              Upper: ≤ {activeBounds.trueGroupCountMax} ({formatPct(activeBounds.shareMax)}) ·{' '}
+              {activeBoolCfg.falseLabel}:{' '}
+              {activeBounds.falseGroupCountMin === activeBounds.falseGroupCountMax
+                ? activeBounds.falseGroupCountMin
+                : `${activeBounds.falseGroupCountMin}–${activeBounds.falseGroupCountMax}`}
+            </span>
+          </div>
+        </div>
+      )}
+
       <div className="bubble-chart-workspace">
         <div className="bubble-chart-canvas">
           <svg
@@ -1174,33 +1275,38 @@ export function ClassBubbleChart({
             role="img"
             aria-label="Isomorphism classes bubble visualization"
           >
-            {/* Potential isomorphism edges rendered beneath bubbles */}
+            {sea && frontWave && (
+              <defs>
+                <clipPath id={seaClipId}>
+                  <path
+                    d={frontWave.fillPath}
+                    className="bubble-sea-wave bubble-sea-wave-front"
+                  />
+                </clipPath>
+              </defs>
+            )}
+
+            {/* Potential isomorphism edges rendered beneath bubbles and sea waterline */}
             {showEdges && bubbleEdges.length > 0 && (
               <g className="bubble-edges-layer">
                 {bubbleEdges.map((edge) => {
                   const isEdgeHovered = hoveredEdgeKey === edge.key;
                   const isEdgeExpanded = expandedEdgeKey === edge.key;
-                  const isIncidentToHoveredBubble =
+                  const isIncidentToHovered =
                     hoveredKey !== null &&
                     (edge.sourceBubbleKey === hoveredKey ||
                       edge.targetBubbleKey === hoveredKey);
                   const dimmed =
-                    (hoveredKey !== null && !isIncidentToHoveredBubble) ||
+                    (hoveredKey !== null && !isIncidentToHovered) ||
                     (hoveredEdgeKey !== null && !isEdgeHovered);
                   const highlighted =
-                    isEdgeHovered || isEdgeExpanded || isIncidentToHoveredBubble;
+                    isEdgeHovered || isEdgeExpanded || isIncidentToHovered;
 
                   const hasCurve =
                     edge.cx !== undefined && edge.cy !== undefined;
                   const pathD = hasCurve
                     ? `M ${edge.x1} ${edge.y1} Q ${edge.cx} ${edge.cy} ${edge.x2} ${edge.y2}`
                     : undefined;
-                  const mx = hasCurve
-                    ? 0.25 * edge.x1 + 0.5 * edge.cx! + 0.25 * edge.x2
-                    : (edge.x1 + edge.x2) / 2;
-                  const my = hasCurve
-                    ? 0.25 * edge.y1 + 0.5 * edge.cy! + 0.25 * edge.y2
-                    : (edge.y1 + edge.y2) / 2;
 
                   const strokeWidth = highlighted
                     ? Math.min(4, 2 + Math.log10(edge.pairs.length + 1))
@@ -1217,14 +1323,13 @@ export function ClassBubbleChart({
                           const p = edge.pairs[0];
                           navigateTo(buildConnectHref(p.sourceRepId, p.targetRepId));
                         } else {
-                          setExpandedGroupSize(null);
+                          setSeaExpanded(false);
                           setExpandedEdgeKey((prev) =>
                             prev === edge.key ? null : edge.key
                           );
                         }
                       }}
                     >
-                      {/* Generous invisible hit area for easy hovering/clicking */}
                       {hasCurve ? (
                         <>
                           <path
@@ -1265,7 +1370,7 @@ export function ClassBubbleChart({
                         </>
                       )}
                       {(edge.pairs.length > 1 || highlighted) && (
-                        <g transform={`translate(${mx}, ${my})`}>
+                        <g transform={`translate(${edge.labelX}, ${edge.labelY})`}>
                           <rect
                             x={-13}
                             y={-8}
@@ -1298,6 +1403,138 @@ export function ClassBubbleChart({
               </g>
             )}
 
+            {/* Animated sea aggregating all grouped smaller classes along the bottom */}
+            {sea && seaTopY !== null && frontWave && backWave && (
+              <g
+                className="bubble-sea-group"
+                onMouseEnter={() => setHoveredKey(SEA_KEY)}
+                onMouseLeave={() => setHoveredKey(null)}
+                onClick={() => {
+                  setExpandedEdgeKey(null);
+                  setSeaExpanded((prev) => !prev);
+                }}
+              >
+                {/* Gentle background wave ripple for subtle depth */}
+                <path
+                  d={backWave.strokePath}
+                  fill="none"
+                  stroke="#94a3b8"
+                  strokeWidth={1.1}
+                  opacity={0.45}
+                  className="bubble-sea-wave bubble-sea-wave-back"
+                />
+
+                {/* Proportional green / red / gray background clipped inside the animated wave */}
+                <g clipPath={`url(#${seaClipId})`}>
+                  {seaTrueW > 0 && (
+                    <rect
+                      x={vbX - 2}
+                      y={seaTopY - 12}
+                      width={seaTrueW + 2.5}
+                      height={SEA_HEIGHT + 24}
+                      fill={GREEN_SCHEME.fill}
+                    />
+                  )}
+                  {seaFalseW > 0 && (
+                    <rect
+                      x={vbX + seaTrueW - 0.5}
+                      y={seaTopY - 12}
+                      width={seaFalseW + 1}
+                      height={SEA_HEIGHT + 24}
+                      fill={RED_SCHEME.fill}
+                    />
+                  )}
+                  {seaUnknownW > 0 && (
+                    <rect
+                      x={vbX + seaTrueW + seaFalseW - 0.5}
+                      y={seaTopY - 12}
+                      width={seaUnknownW + 3}
+                      height={SEA_HEIGHT + 24}
+                      fill={GRAY_SCHEME.fill}
+                    />
+                  )}
+
+                  {/* Subtle hairline boundaries between adjacent non-zero property bands */}
+                  {seaTrueW > 0 && (seaFalseW > 0 || seaUnknownW > 0) && (
+                    <line
+                      x1={vbX + seaTrueW}
+                      y1={seaTopY - 12}
+                      x2={vbX + seaTrueW}
+                      y2={bottomLimit + 10}
+                      stroke="rgba(24, 32, 44, 0.14)"
+                      strokeWidth={1}
+                    />
+                  )}
+                  {seaFalseW > 0 && seaUnknownW > 0 && (
+                    <line
+                      x1={vbX + seaTrueW + seaFalseW}
+                      y1={seaTopY - 12}
+                      x2={vbX + seaTrueW + seaFalseW}
+                      y2={bottomLimit + 10}
+                      stroke="rgba(24, 32, 44, 0.14)"
+                      strokeWidth={1}
+                    />
+                  )}
+                </g>
+
+                {/* Crisp moving top waterline */}
+                <path
+                  d={frontWave.strokePath}
+                  fill="none"
+                  stroke={
+                    isSeaConnectedToHoveredEdge
+                      ? '#6d28d9'
+                      : isSeaHovered || seaExpanded
+                        ? '#334155'
+                        : '#64748b'
+                  }
+                  strokeWidth={
+                    isSeaHovered || seaExpanded || isSeaConnectedToHoveredEdge
+                      ? 2.2
+                      : 1.5
+                  }
+                  className="bubble-sea-wave bubble-sea-wave-front"
+                />
+
+                {/* Centered summary label */}
+                <text
+                  x={vbX + vbW / 2}
+                  y={seaTopY + SEA_HEIGHT * 0.44}
+                  textAnchor="middle"
+                  fontSize={12.5}
+                  fontWeight={700}
+                  fill="#18202c"
+                  paintOrder="stroke"
+                  stroke="rgba(255, 255, 255, 0.78)"
+                  strokeWidth={3.5}
+                  strokeLinejoin="round"
+                >
+                  {sea.classCount.toLocaleString()} smaller{' '}
+                  {sea.classCount === 1 ? 'class' : 'classes'}
+                </text>
+                <text
+                  x={vbX + vbW / 2}
+                  y={seaTopY + SEA_HEIGHT * 0.71}
+                  textAnchor="middle"
+                  fontSize={10}
+                  fontWeight={500}
+                  fill="#334155"
+                  paintOrder="stroke"
+                  stroke="rgba(255, 255, 255, 0.78)"
+                  strokeWidth={3}
+                  strokeLinejoin="round"
+                >
+                  {sea.totalPresentations.toLocaleString()} presentations · {seaSizeLabel}
+                  {showEdges && intraSeaPairs.length > 0
+                    ? ` · ${intraSeaPairs.length.toLocaleString()} internal open ${
+                        intraSeaPairs.length === 1 ? 'pair' : 'pairs'
+                      }`
+                    : ''}
+                </text>
+              </g>
+            )}
+
+            {/* Individual class bubbles floating above the sea */}
             {layout.placed.map(({ item, x, y }) => {
               const isHovered = hoveredKey === item.key;
               const isConnectedToHoveredEdge =
@@ -1305,199 +1542,62 @@ export function ClassBubbleChart({
                 (hoveredEdge.sourceBubbleKey === item.key ||
                   hoveredEdge.targetBubbleKey === item.key);
 
-              if (item.kind === 'single') {
-                const colors = getSingleColors(item.cls);
-                const r = item.radius;
-                const shortId =
-                  item.cls.standardRepresentativeId.length > 9
-                    ? `${item.cls.standardRepresentativeId.slice(0, 8)}…`
-                    : item.cls.standardRepresentativeId;
+              const colors = getSingleColors(item.cls);
+              const r = item.radius;
+              const shortId =
+                item.cls.standardRepresentativeId.length > 9
+                  ? `${item.cls.standardRepresentativeId.slice(0, 8)}…`
+                  : item.cls.standardRepresentativeId;
 
-                return (
-                  <g
-                    key={item.key}
-                    className="bubble-node"
-                    transform={`translate(${x}, ${y})`}
-                    onMouseEnter={() => setHoveredKey(item.key)}
-                    onMouseLeave={() => setHoveredKey(null)}
-                    onClick={() =>
-                      navigateTo(buildClassHref(item.cls.standardRepresentativeId))
-                    }
-                  >
-                    <circle
-                      r={isHovered || isConnectedToHoveredEdge ? r + 2 : r}
-                      fill={colors.fill}
-                      stroke={isConnectedToHoveredEdge ? '#6d28d9' : colors.stroke}
-                      strokeWidth={isHovered || isConnectedToHoveredEdge ? 2.6 : 1.6}
-                    />
-                    {r >= 22 ? (
-                      <>
-                        <text
-                          y={-3}
-                          textAnchor="middle"
-                          fontSize={Math.min(13, r * 0.42)}
-                          fontWeight={700}
-                          fill={colors.text}
-                        >
-                          {item.cls.sampleCount}
-                        </text>
-                        <text
-                          y={10}
-                          textAnchor="middle"
-                          fontSize={Math.min(9.5, r * 0.28)}
-                          fontFamily="var(--mono)"
-                          fill={colors.text}
-                          opacity={0.85}
-                        >
-                          {shortId}
-                        </text>
-                      </>
-                    ) : (
+              return (
+                <g
+                  key={item.key}
+                  className="bubble-node"
+                  transform={`translate(${x}, ${y})`}
+                  onMouseEnter={() => setHoveredKey(item.key)}
+                  onMouseLeave={() => setHoveredKey(null)}
+                  onClick={() =>
+                    navigateTo(buildClassHref(item.cls.standardRepresentativeId))
+                  }
+                >
+                  <circle
+                    r={isHovered || isConnectedToHoveredEdge ? r + 2 : r}
+                    fill={colors.fill}
+                    stroke={isConnectedToHoveredEdge ? '#6d28d9' : colors.stroke}
+                    strokeWidth={isHovered || isConnectedToHoveredEdge ? 2.6 : 1.6}
+                  />
+                  {r >= 22 ? (
+                    <>
                       <text
-                        dy="0.34em"
+                        y={-3}
                         textAnchor="middle"
-                        fontSize={Math.min(11, r * 0.6)}
+                        fontSize={Math.min(13, r * 0.42)}
                         fontWeight={700}
                         fill={colors.text}
                       >
                         {item.cls.sampleCount}
                       </text>
-                    )}
-                  </g>
-                );
-              }
-
-              // Multi-class summary square with subtle green/red/gray breakdown split bar
-              const half = item.radius;
-              const isExpanded = expandedGroupSize === item.classSize;
-              const isActive = isHovered || isExpanded || isConnectedToHoveredEdge;
-              const drawHalf = isActive ? half + 2 : half;
-              const intraPairs = intraGroupPairsByKey.get(item.key) ?? [];
-
-              const counts = getGroupStatusCounts(item.classes, activeProperty);
-              const total = Math.max(
-                1,
-                counts.trueCount + counts.falseCount + counts.unknownCount
-              );
-              const barW = Math.max(20, half * 2 - 16);
-              const barH = 5.5;
-              const barX = -barW / 2;
-              const barY = half - 11;
-              const trueW = (counts.trueCount / total) * barW;
-              const falseW = (counts.falseCount / total) * barW;
-              const unknownW = Math.max(0, barW - trueW - falseW);
-
-              return (
-                <g
-                  key={item.key}
-                  className="bubble-node bubble-node-group"
-                  transform={`translate(${x}, ${y})`}
-                  onMouseEnter={() => setHoveredKey(item.key)}
-                  onMouseLeave={() => setHoveredKey(null)}
-                  onClick={() => {
-                    setExpandedEdgeKey(null);
-                    setExpandedGroupSize((prev) =>
-                      prev === item.classSize ? null : item.classSize
-                    );
-                  }}
-                >
-                  <rect
-                    x={-drawHalf}
-                    y={-drawHalf}
-                    width={drawHalf * 2}
-                    height={drawHalf * 2}
-                    rx={7}
-                    ry={7}
-                    fill="#fffbeb"
-                    stroke={isConnectedToHoveredEdge ? '#6d28d9' : '#b45309'}
-                    strokeWidth={isActive ? 2.5 : 1.7}
-                    strokeDasharray="5 3"
-                  />
-                  <text
-                    y={half >= 38 ? -11 : -8}
-                    textAnchor="middle"
-                    fontSize={Math.min(12.5, half * 0.32)}
-                    fontWeight={700}
-                    fill="#92400e"
-                  >
-                    {item.classCount.toLocaleString()}×
-                  </text>
-                  <text
-                    y={half >= 38 ? 3 : 5}
-                    textAnchor="middle"
-                    fontSize={Math.min(10.5, half * 0.27)}
-                    fontWeight={600}
-                    fill="#92400e"
-                  >
-                    size {item.classSize}
-                  </text>
-                  {half >= 38 && (
-                    <text
-                      y={15}
-                      textAnchor="middle"
-                      fontSize={8.5}
-                      fill="#b45309"
-                      opacity={0.85}
-                    >
-                      ({item.totalPresentations.toLocaleString()} pres.)
-                    </text>
-                  )}
-
-                  {/* Subtle proportional property split bar */}
-                  <g>
-                    {trueW > 0 && (
-                      <rect
-                        x={barX}
-                        y={barY}
-                        width={trueW}
-                        height={barH}
-                        fill={SPLIT_BAR_COLORS.true}
-                      />
-                    )}
-                    {falseW > 0 && (
-                      <rect
-                        x={barX + trueW}
-                        y={barY}
-                        width={falseW}
-                        height={barH}
-                        fill={SPLIT_BAR_COLORS.false}
-                      />
-                    )}
-                    {unknownW > 0 && (
-                      <rect
-                        x={barX + trueW + falseW}
-                        y={barY}
-                        width={unknownW}
-                        height={barH}
-                        fill={SPLIT_BAR_COLORS.unknown}
-                      />
-                    )}
-                    <rect
-                      x={barX}
-                      y={barY}
-                      width={barW}
-                      height={barH}
-                      rx={1.5}
-                      ry={1.5}
-                      fill="none"
-                      stroke="rgba(146, 64, 14, 0.28)"
-                      strokeWidth={0.75}
-                    />
-                  </g>
-
-                  {showEdges && intraPairs.length > 0 && (
-                    <g transform={`translate(${half - 2}, ${-half + 2})`}>
-                      <circle r={9.5} fill="#7c3aed" stroke="#ffffff" strokeWidth={1.5} />
                       <text
-                        dy="0.33em"
+                        y={10}
                         textAnchor="middle"
-                        fontSize={7.5}
-                        fontWeight={700}
-                        fill="#ffffff"
+                        fontSize={Math.min(9.5, r * 0.28)}
+                        fontFamily="var(--mono)"
+                        fill={colors.text}
+                        opacity={0.85}
                       >
-                        {intraPairs.length > 99 ? '99+' : intraPairs.length}
+                        {shortId}
                       </text>
-                    </g>
+                    </>
+                  ) : (
+                    <text
+                      dy="0.34em"
+                      textAnchor="middle"
+                      fontSize={Math.min(11, r * 0.6)}
+                      fontWeight={700}
+                      fill={colors.text}
+                    >
+                      {item.cls.sampleCount}
+                    </text>
                   )}
                 </g>
               );
@@ -1551,42 +1651,44 @@ export function ClassBubbleChart({
           ) : (
             <span>
               <strong>{hoveredEdge.pairs.length.toLocaleString()} potentially isomorphic</strong>{' '}
-              {hoveredEdge.pairs.length === 1 ? 'pair' : 'pairs'} between these bubbles — click
+              {hoveredEdge.pairs.length === 1 ? 'pair' : 'pairs'} along this link — click
               edge to inspect and open in Verify &amp; Link.
             </span>
           )
-        ) : hoveredItem ? (
-          hoveredItem.kind === 'single' ? (
-            <span>
-              Class <strong>{hoveredItem.cls.standardRepresentativeId}</strong> (
-              <span className="math-expr" style={{ fontSize: '0.84rem' }}>
-                {formatRep(hoveredItem.cls.standardRepresentativeId)}
-              </span>
-              ) · <strong>{hoveredItem.cls.sampleCount}</strong>{' '}
-              {hoveredItem.cls.sampleCount === 1 ? 'presentation' : 'presentations'} in sample ·{' '}
-              G/[G,G] = <code>{hoveredItem.cls.abelianization}</code> ·{' '}
-              <strong>{describeClassInvariant(hoveredItem.cls)}</strong> (click to open class page)
+        ) : hoveredSingle ? (
+          <span>
+            Class <strong>{hoveredSingle.cls.standardRepresentativeId}</strong> (
+            <span className="math-expr" style={{ fontSize: '0.84rem' }}>
+              {formatRep(hoveredSingle.cls.standardRepresentativeId)}
             </span>
-          ) : (
-            <span>
-              <strong>Multi-class summary square:</strong> depicts{' '}
-              <strong>{hoveredItem.classCount.toLocaleString()}</strong> distinct classes of size{' '}
-              <strong>{hoveredItem.classSize}</strong> ({hoveredItem.totalPresentations.toLocaleString()}{' '}
-              total presentations) · {describeGroupInvariantBreakdown(hoveredItem.classes)}
-              {(intraGroupPairsByKey.get(hoveredItem.key)?.length ?? 0) > 0
-                ? ` · ${intraGroupPairsByKey.get(hoveredItem.key)!.length.toLocaleString()} internal open pairs`
-                : ''}
-              . Click to browse.
-            </span>
-          )
+            ) · <strong>{hoveredSingle.cls.sampleCount}</strong>{' '}
+            {hoveredSingle.cls.sampleCount === 1 ? 'presentation' : 'presentations'} in sample ·{' '}
+            G/[G,G] = <code>{hoveredSingle.cls.abelianization}</code> ·{' '}
+            <strong>{describeClassInvariant(hoveredSingle.cls)}</strong> (click to open class page)
+          </span>
+        ) : isSeaHovered && sea ? (
+          <span>
+            <strong>Smaller classes sea:</strong> aggregates{' '}
+            <strong>{sea.classCount.toLocaleString()}</strong> distinct classes ({seaSizeLabel},{' '}
+            {sea.totalPresentations.toLocaleString()} total presentations) ·{' '}
+            {describeSeaInvariantBreakdown()}
+            {intraSeaPairs.length > 0
+              ? ` · ${intraSeaPairs.length.toLocaleString()} internal open pairs`
+              : ''}
+            . Click to browse.
+          </span>
         ) : (
           <span>
-            Each circle represents an isomorphism class sized by member count in this sample; squares summarize many classes of equal size.
+            Each bubble represents an isomorphism class sized by member count in this sample
+            {sea
+              ? '; the sea below aggregates all remaining smaller classes with its background split by property share'
+              : ''}
+            .
             {showEdges && effectiveTotalPairs > 0
               ? ` Purple dashed edges connect classes with no conflicting invariants (${effectiveTotalPairs.toLocaleString()} open ${
                   effectiveTotalPairs === 1 ? 'pair' : 'pairs'
-                }${edgesTruncated ? `; showing top ${MAX_RENDERED_BUBBLE_EDGES} links` : ''}). Click any node or edge to inspect.`
-              : ' Click any node to inspect.'}
+                }${edgesTruncated ? `; showing top ${MAX_RENDERED_BUBBLE_EDGES} links` : ''}). Click any bubble, edge, or the sea to inspect.`
+              : ' Click any bubble to inspect.'}
           </span>
         )}
       </div>
@@ -1626,47 +1728,48 @@ export function ClassBubbleChart({
         </div>
       )}
 
-      {expandedGroup && (
+      {seaExpanded && sea && (
         <div className="bubble-group-drawer">
           <div className="flex-between" style={{ marginBottom: '0.5rem' }}>
             <strong>
-              {expandedGroup.classCount.toLocaleString()} classes of size {expandedGroup.classSize}{' '}
-              ({expandedGroup.totalPresentations.toLocaleString()} presentations ·{' '}
-              {describeGroupInvariantBreakdown(expandedGroup.classes)})
+              {sea.classCount.toLocaleString()} smaller classes ({seaSizeLabel} ·{' '}
+              {sea.totalPresentations.toLocaleString()} presentations ·{' '}
+              {describeSeaInvariantBreakdown()})
             </strong>
             <button
               type="button"
               className="btn btn-sm"
-              onClick={() => setExpandedGroupSize(null)}
+              onClick={() => setSeaExpanded(false)}
             >
               Close
             </button>
           </div>
           <div className="chips" style={{ marginTop: 0 }}>
-            {expandedGroup.classes.slice(0, 40).map((cls) => (
+            {sea.classes.slice(0, 48).map((cls) => (
               <a
                 key={cls.componentId}
                 href={buildClassHref(cls.standardRepresentativeId)}
                 className="chip"
-                title={`G/[G,G] = ${cls.abelianization} · ${describeClassInvariant(cls)}`}
+                title={`size ${cls.sampleCount} · G/[G,G] = ${cls.abelianization} · ${describeClassInvariant(cls)}`}
               >
                 {cls.standardRepresentativeId}
+                {sea.minClassSize !== sea.maxClassSize ? ` (${cls.sampleCount})` : ''}
               </a>
             ))}
-            {expandedGroup.classes.length > 40 && (
+            {sea.classes.length > 48 && (
               <span className="muted" style={{ fontSize: '0.8rem', alignSelf: 'center' }}>
-                +{expandedGroup.classes.length - 40} more
+                +{sea.classes.length - 48} more
               </span>
             )}
           </div>
 
-          {(intraGroupPairsByKey.get(expandedGroup.key)?.length ?? 0) > 0 && (
-            <div style={{ marginTop: '0.65rem', paddingTop: '0.55rem', borderTop: '1px solid var(--warning-border)' }}>
+          {intraSeaPairs.length > 0 && (
+            <div style={{ marginTop: '0.65rem', paddingTop: '0.55rem', borderTop: '1px solid var(--border)' }}>
               <div style={{ fontSize: '0.82rem', fontWeight: 600, marginBottom: '0.35rem', color: '#5b21b6' }}>
-                Internal potentially isomorphic pairs ({intraGroupPairsByKey.get(expandedGroup.key)!.length.toLocaleString()}):
+                Internal potentially isomorphic pairs ({intraSeaPairs.length.toLocaleString()}):
               </div>
               <div className="chips" style={{ marginTop: 0 }}>
-                {intraGroupPairsByKey.get(expandedGroup.key)!.slice(0, 20).map((p) => (
+                {intraSeaPairs.slice(0, 20).map((p) => (
                   <a
                     key={`${p.sourceComponentId}||${p.targetComponentId}`}
                     href={buildConnectHref(p.sourceRepId, p.targetRepId)}
@@ -1676,9 +1779,9 @@ export function ClassBubbleChart({
                     {p.sourceRepId} ?≅ {p.targetRepId}
                   </a>
                 ))}
-                {intraGroupPairsByKey.get(expandedGroup.key)!.length > 20 && (
+                {intraSeaPairs.length > 20 && (
                   <span className="muted" style={{ fontSize: '0.8rem', alignSelf: 'center' }}>
-                    +{intraGroupPairsByKey.get(expandedGroup.key)!.length - 20} more
+                    +{intraSeaPairs.length - 20} more
                   </span>
                 )}
               </div>

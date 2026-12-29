@@ -29,6 +29,27 @@ export const BUBBLE_BOOLEAN_INVARIANTS: readonly BubbleBooleanInvariantProperty[
 
 export type InvariantStatusValue = 'ProvenTrue' | 'ProvenFalse' | 'Unknown';
 
+export interface PropertyShareBounds {
+  property: BubbleBooleanInvariantProperty;
+  knownTrueClassCount: number;
+  knownFalseClassCount: number;
+  unknownClassCount: number;
+  /** Minimum distinct groups (up to ≅) provably satisfying the property. */
+  trueGroupCountMin: number;
+  /** Maximum distinct groups (up to ≅) that could satisfy the property (C_true + C_unknown). */
+  trueGroupCountMax: number;
+  /** Minimum distinct groups (up to ≅) provably failing the property. */
+  falseGroupCountMin: number;
+  /** Maximum distinct groups (up to ≅) that could fail the property (C_false + C_unknown). */
+  falseGroupCountMax: number;
+  /** Sound lower bound on G_true / (G_true + G_false) up to isomorphism. */
+  shareMin: number;
+  /** Sound upper bound on G_true / (G_true + G_false) up to isomorphism. */
+  shareMax: number;
+  countIsExact: boolean;
+  shareIsExact: boolean;
+}
+
 export interface SampledClassSummary {
   componentId: string;
   standardRepresentativeId: string;
@@ -106,6 +127,8 @@ export interface SampleEfficiencyStats {
   infiniteCountIsExact: boolean;
   /** True when the exact share of distinct groups (up to isomorphism) that are infinite is known. */
   infiniteShareIsExact: boolean;
+  /** Sound up-to-isomorphism share bounds for every boolean property in the Bubble View sidebar. */
+  propertyShareBounds: Record<BubbleBooleanInvariantProperty, PropertyShareBounds>;
   /** Frequency distribution of abelianizations G/[G,G]. */
   abelianizationDistribution: Array<{ label: string; count: number }>;
   /** Distribution of known isomorphism class sizes inside the sample. */
@@ -210,6 +233,26 @@ export async function computeSampleStatistics(
   const sampleSize = presentations.length;
 
   if (sampleSize === 0) {
+    const emptyPropertyShareBounds = {} as Record<
+      BubbleBooleanInvariantProperty,
+      PropertyShareBounds
+    >;
+    for (const prop of BUBBLE_BOOLEAN_INVARIANTS) {
+      emptyPropertyShareBounds[prop] = {
+        property: prop,
+        knownTrueClassCount: 0,
+        knownFalseClassCount: 0,
+        unknownClassCount: 0,
+        trueGroupCountMin: 0,
+        trueGroupCountMax: 0,
+        falseGroupCountMin: 0,
+        falseGroupCountMax: 0,
+        shareMin: 0,
+        shareMax: 0,
+        countIsExact: true,
+        shareIsExact: true,
+      };
+    }
     return {
       sampleSize: 0,
       knownClassCount: 0,
@@ -228,6 +271,7 @@ export async function computeSampleStatistics(
       infiniteShareMax: 0,
       infiniteCountIsExact: true,
       infiniteShareIsExact: true,
+      propertyShareBounds: emptyPropertyShareBounds,
       abelianizationDistribution: [],
       classSizeDistribution: [],
       classesInSample: [],
@@ -371,6 +415,80 @@ export async function computeSampleStatistics(
     shareMinDenom > 0 ? infiniteGroupCountMin / shareMinDenom : 0;
   const infiniteShareMax =
     shareMaxDenom > 0 ? infiniteGroupCountMax / shareMaxDenom : 0;
+
+  // Sound up-to-isomorphism share bounds for all sidebar boolean properties:
+  // For any boolean property P partitioning true groups into G_T and G_F,
+  // share(P) = G_T / (G_T + G_F) satisfies:
+  //   min = G_T_min / (G_T_min + C_F + C_U)
+  //   max = (C_T + C_U) / (C_T + C_U + G_F_min).
+  const propertyShareBounds = {} as Record<
+    BubbleBooleanInvariantProperty,
+    PropertyShareBounds
+  >;
+  for (const prop of BUBBLE_BOOLEAN_INVARIANTS) {
+    if (prop === 'finite') {
+      const trueGroupCountMin = finiteGroupCountMin;
+      const trueGroupCountMax = knownFiniteClassCount + unknownFinitenessClassCount;
+      const falseGroupCountMin = infiniteGroupCountMin;
+      const falseGroupCountMax = infiniteGroupCountMax;
+      const minDenom =
+        trueGroupCountMin + knownInfiniteClassCount + unknownFinitenessClassCount;
+      const maxDenom = trueGroupCountMax + falseGroupCountMin;
+      const shareMin = minDenom > 0 ? trueGroupCountMin / minDenom : 0;
+      const shareMax = maxDenom > 0 ? trueGroupCountMax / maxDenom : 0;
+      propertyShareBounds[prop] = {
+        property: prop,
+        knownTrueClassCount: knownFiniteClassCount,
+        knownFalseClassCount: knownInfiniteClassCount,
+        unknownClassCount: unknownFinitenessClassCount,
+        trueGroupCountMin,
+        trueGroupCountMax,
+        falseGroupCountMin,
+        falseGroupCountMax,
+        shareMin,
+        shareMax,
+        countIsExact: trueGroupCountMin === trueGroupCountMax,
+        shareIsExact: Math.abs(shareMax - shareMin) < 1e-12,
+      };
+      continue;
+    }
+
+    const trueIds: string[] = [];
+    const falseIds: string[] = [];
+    const unknownIds: string[] = [];
+    for (const cid of allClassIds) {
+      const invs = classInvariants.get(cid) ?? [];
+      const rec = invs.find((r) => r.property === prop);
+      const status = rec ? rec.status : 'Unknown';
+      if (status === 'ProvenTrue') trueIds.push(cid);
+      else if (status === 'ProvenFalse') falseIds.push(cid);
+      else unknownIds.push(cid);
+    }
+
+    const trueGroupCountMin = countProvablyDistinctClasses(trueIds);
+    const trueGroupCountMax = trueIds.length + unknownIds.length;
+    const falseGroupCountMin = countProvablyDistinctClasses(falseIds);
+    const falseGroupCountMax = falseIds.length + unknownIds.length;
+    const minDenom = trueGroupCountMin + falseIds.length + unknownIds.length;
+    const maxDenom = trueGroupCountMax + falseGroupCountMin;
+    const shareMin = minDenom > 0 ? trueGroupCountMin / minDenom : 0;
+    const shareMax = maxDenom > 0 ? trueGroupCountMax / maxDenom : 0;
+
+    propertyShareBounds[prop] = {
+      property: prop,
+      knownTrueClassCount: trueIds.length,
+      knownFalseClassCount: falseIds.length,
+      unknownClassCount: unknownIds.length,
+      trueGroupCountMin,
+      trueGroupCountMax,
+      falseGroupCountMin,
+      falseGroupCountMax,
+      shareMin,
+      shareMax,
+      countIsExact: trueGroupCountMin === trueGroupCountMax,
+      shareIsExact: Math.abs(shareMax - shareMin) < 1e-12,
+    };
+  }
 
   const efficiencyMin = provablyDistinctCount / sampleSize;
   const efficiencyMax = knownClassCount / sampleSize;
@@ -640,6 +758,7 @@ export async function computeSampleStatistics(
     infiniteShareMax,
     infiniteCountIsExact: infiniteGroupCountMin === infiniteGroupCountMax,
     infiniteShareIsExact: Math.abs(infiniteShareMax - infiniteShareMin) < 1e-12,
+    propertyShareBounds,
     abelianizationDistribution,
     classSizeDistribution,
     classesInSample,

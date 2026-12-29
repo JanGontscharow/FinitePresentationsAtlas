@@ -13,7 +13,6 @@ import {
   buildConnectHref,
   buildGroupHref,
   buildIsoHref,
-  buildStatsHref,
   navigateTo,
 } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
@@ -24,13 +23,11 @@ export function HomePage() {
   const {
     store,
     storeReady,
-    stats,
     graphVersion,
     wordStyle,
     lastStandardized,
     setLastStandardized,
     recordRecentId,
-    recentIds,
   } = useWorkbench();
 
   const [browseLength, setBrowseLength] = useState(4);
@@ -139,118 +136,65 @@ export function HomePage() {
         )}
       </section>
 
-      <div className="grid-2">
-        <section className="card">
-          <h2 className="card-title">Browse</h2>
-          <div className="selector-bar" style={{ marginBottom: '0.85rem' }}>
-            <label className="selector-field muted">
-              <span>Length</span>
-              <select
-                className="select"
-                style={{ width: 76 }}
-                value={browseLength}
-                onChange={(e) => handleLengthChange(Number(e.target.value))}
-              >
-                {TOTAL_LENGTHS.map((len) => (
-                  <option key={len} value={len}>
-                    {len}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <label className="selector-field muted">
-              <span>Rank</span>
-              <select
-                className="select"
-                style={{ width: 72 }}
-                value={effectiveRank}
-                onChange={(e) => handleRankChange(Number(e.target.value))}
-              >
-                {validRanks.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <div className="selector-field muted" style={{ flex: 1, minWidth: 130 }}>
-              <span>Partition</span>
-              <PartitionPicker
-                partitions={selectablePartitions}
-                selectedKey={activePart?.join('-') ?? ''}
-                onChange={setSelectedPartKey}
-              />
-            </div>
-          </div>
-
-          <div className="flex-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!activePart}
-              onClick={() =>
-                activePart &&
-                navigateTo(buildBrowseHref(effectiveRank, activePart))
-              }
+      <section className="card">
+        <h2 className="card-title">Browse</h2>
+        <div className="selector-bar" style={{ marginBottom: '0.85rem' }}>
+          <label className="selector-field muted">
+            <span>Length</span>
+            <select
+              className="select"
+              style={{ width: 76 }}
+              value={browseLength}
+              onChange={(e) => handleLengthChange(Number(e.target.value))}
             >
-              Browse →
-            </button>
-            <button
-              type="button"
-              className="btn"
-              disabled={!activePart}
-              onClick={() =>
-                activePart &&
-                navigateTo(
-                  buildStatsHref({
-                    maxgen: effectiveRank,
-                    totalLength: browseLength,
-                    partition: activePart,
-                  })
-                )
-              }
+              {TOTAL_LENGTHS.map((len) => (
+                <option key={len} value={len}>
+                  {len}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="selector-field muted">
+            <span>Rank</span>
+            <select
+              className="select"
+              style={{ width: 72 }}
+              value={effectiveRank}
+              onChange={(e) => handleRankChange(Number(e.target.value))}
             >
-              Statistics
-            </button>
-          </div>
-        </section>
+              {validRanks.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </label>
 
-        <section className="card">
-          <h2 className="card-title">Atlas Graph</h2>
-          <p className="muted" style={{ margin: '0 0 0.85rem', fontSize: '0.88rem' }}>
-            {stats.totalEdges} certificates · {stats.nonTrivialClasses} classes ·{' '}
-            {stats.knownPresentations} nodes
-          </p>
-          <div className="flex-row">
-            <a href="#/connect" className="btn btn-primary">
-              Verify Isomorphism
-            </a>
-            <a href="#/stats" className="btn">
-              Statistics
-            </a>
-            <a href="#/docs" className="btn">
-              Docs
-            </a>
+          <div className="selector-field muted" style={{ flex: 1, minWidth: 130 }}>
+            <span>Partition</span>
+            <PartitionPicker
+              partitions={selectablePartitions}
+              selectedKey={activePart?.join('-') ?? ''}
+              onChange={setSelectedPartKey}
+            />
           </div>
+        </div>
 
-          {recentIds.length > 0 && (
-            <div style={{ marginTop: '0.85rem' }}>
-              <div className="inline-links inline-links-mono">
-                <span className="muted" style={{ fontFamily: 'var(--sans)', fontSize: '0.8rem' }}>
-                  Recent:
-                </span>
-                {recentIds.map((id) => (
-                  <a key={id} href={buildGroupHref(id)}>
-                    {id}
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-      </div>
+        <div className="flex-row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!activePart}
+            onClick={() =>
+              activePart &&
+              navigateTo(buildBrowseHref(effectiveRank, activePart))
+            }
+          >
+            Browse →
+          </button>
+        </div>
+      </section>
 
       <section className="card">
         <div className="flex-between" style={{ marginBottom: '0.75rem' }}>

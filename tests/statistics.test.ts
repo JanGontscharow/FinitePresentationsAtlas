@@ -242,6 +242,27 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     expect(stats.infiniteCountIsExact).toBe(false);
     expect(stats.infiniteShareIsExact).toBe(false);
 
+    // Generalized propertyShareBounds: finite is exact complement of infinite, and every property satisfies 0 <= min <= max <= 1
+    const finBounds = stats.propertyShareBounds.finite;
+    expect(finBounds.trueGroupCountMin).toBe(2);
+    expect(finBounds.trueGroupCountMax).toBe(3); // 2 finite + 1 unknown
+    expect(finBounds.falseGroupCountMin).toBe(2);
+    expect(finBounds.falseGroupCountMax).toBe(4);
+    expect(finBounds.shareMin).toBeCloseTo(1 - stats.infiniteShareMax);
+    expect(finBounds.shareMax).toBeCloseTo(1 - stats.infiniteShareMin);
+    for (const prop of BUBBLE_BOOLEAN_INVARIANTS) {
+      const b = stats.propertyShareBounds[prop];
+      expect(b.property).toBe(prop);
+      expect(b.knownTrueClassCount + b.knownFalseClassCount + b.unknownClassCount).toBe(
+        stats.knownClassCount
+      );
+      expect(b.trueGroupCountMin).toBeLessThanOrEqual(b.trueGroupCountMax);
+      expect(b.falseGroupCountMin).toBeLessThanOrEqual(b.falseGroupCountMax);
+      expect(b.shareMin).toBeGreaterThanOrEqual(0);
+      expect(b.shareMin).toBeLessThanOrEqual(b.shareMax + 1e-12);
+      expect(b.shareMax).toBeLessThanOrEqual(1 + 1e-12);
+    }
+
     // Bubble metadata & efficiency evolution series
     expect(stats.classesInSample.length).toBe(6);
     expect(stats.classesInSample.every((c) => c.sampleCount === 1)).toBe(true);
