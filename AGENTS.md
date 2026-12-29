@@ -29,4 +29,11 @@ This repository deals with combinatorial enumeration, presentation standardizati
 - **Keep `src/math/` organized by domain.** Place mathematical modules in their domain subfolder (`representation/`, `enumeration/`, `isomorphism/`, `invariants/`, or `graph/`, with `engine.ts` as the root facade) and update `src/math/README.md` when modules are added, moved, or repurposed.
 - **Keep `public/data/connections.json` multi-line and verified.** Never write minified single-line JSON to `public/data/connections.json`; always serialize via `formatConnectionsJson` in `src/storage/staticJsonStore.ts` and confirm all edges pass deterministic verification with zero invariant conflicts via Vitest.
 
+## 5. UI Restraint & Scope Discipline
+
+- **Build only what was requested.** Never add unrequested UI chrome — no supplementary badges, status pills, counter tags, telemetry readouts, helper callouts, subtitles, or decorative cards unless the user explicitly asks for them.
+- **Suggest instead of injecting.** If an extra indicator or UI element seems helpful, leave it out of the implementation and mention it briefly as an optional idea in your reply.
+- **Follow the academic reference aesthetic.** Keep pages calm, typographic, and sparse in color (LMFDB / Wikipedia style). Reserve `.badge` strictly for core mathematical truth values and error/conflict states; render supplementary metadata as quiet plain text or omit it. For any task touching `src/pages/`, `src/components/`, or `src/styles.css`, read `.agents/skills/ui-style-guide/SKILL.md`.
+
+
 
