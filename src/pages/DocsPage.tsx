@@ -10,20 +10,80 @@ export function DocsPage() {
   return (
     <div>
       <section className="card">
-        <h1 style={{ margin: '0 0 0.5rem', fontSize: '1.5rem' }}>
-          Mathematical Design, Properties &amp; Algorithms
+        <h1 style={{ margin: '0 0 0.65rem', fontSize: '1.5rem' }}>
+          Motivation: Why an Atlas of Finitely Presented Groups?
         </h1>
-        <p className="muted" style={{ margin: 0 }}>
-          Because the isomorphism problem for finitely presented groups is formally
-          undecidable (Novikov–Boone Theorem), the Atlas separates{' '}
+        <p style={{ marginTop: 0 }}>
+          This project began with a simple question: <em>what are the first N finitely
+          presented groups?</em> For finite groups, this question has a familiar
+          answer—you increase the order <code>|G|</code> step by step and classify
+          every group of each order. Because finite presentations are countable, one
+          can in principle enumerate all finitely presented groups as well, yet no
+          straightforward atlas of this kind seemed to exist.
+        </p>
+        <p>
+          The central obstacle is redundancy. Enumerating presentations naively
+          produces huge numbers of different presentations for the same group, and
+          because the group isomorphism problem is undecidable (Novikov–Boone), no
+          computable enumeration can ever be completely duplicate-free. Among many
+          possible approaches, this atlas factors out the purely combinatorial
+          symmetries of a presentation—generator relabeling, relator ordering, cyclic
+          rotation, inversion, and trivial abbreviations—via{' '}
           <a href={buildAlgorithmHref('hyperoctahedral_standardization')}>
             procedural standard enumeration
-          </a>{' '}
-          from{' '}
+          </a>
+          , and pairs it with{' '}
           <a href={buildAlgorithmHref('conjugate_witness_verification')}>
             machine-verified isomorphism certificates
-          </a>
-          . Click any property or algorithm below for its dedicated reference page.
+          </a>{' '}
+          to collapse deeper equivalences over time.
+        </p>
+        <p style={{ marginBottom: '0.45rem' }}>
+          A structured enumeration of finitely presented groups opens up several
+          possibilities:
+        </p>
+        <ul style={{ marginTop: 0, marginBottom: 0 }}>
+          <li>
+            <strong>Empirical statistics:</strong> Measuring how often properties
+            such as finiteness, abelianness, or freeness appear across the first{' '}
+            <em>N</em> groups.
+          </li>
+          <li>
+            <strong>Searching for examples:</strong> Finding groups with specific
+            combinations of properties is notoriously difficult—and wasteful when
+            different presentations secretly define the same group. A reduced
+            enumeration enables systematic brute-force search for examples,
+            counterexamples, and unexpectedly interesting groups.
+          </li>
+          <li>
+            <strong>Data-driven conjectures:</strong> Inspired by{' '}
+            <a
+              href="https://doi.org/10.1038/s41586-021-04086-x"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Davies et al. (<em>Nature</em>, 2021)
+            </a>
+            , who applied machine learning to large tables of knots and their
+            invariants to uncover new mathematical hypotheses, this project aims to
+            build structured invariant data that can surface statistical evidence
+            for relationships between group properties.
+          </li>
+          <li>
+            <strong>Hands-on exploration:</strong> Above all, the atlas is meant to
+            make finitely presented group theory more tangible, interactive, and
+            genuinely fun to explore.
+          </li>
+        </ul>
+      </section>
+
+      <section className="card">
+        <h2 className="card-title" style={{ marginBottom: '0.5rem' }}>
+          Mathematical Design, Properties &amp; Algorithms
+        </h2>
+        <p className="muted" style={{ margin: 0 }}>
+          Below is the technical architecture behind the atlas. Click any property
+          or algorithm for its dedicated reference page.
         </p>
       </section>
 

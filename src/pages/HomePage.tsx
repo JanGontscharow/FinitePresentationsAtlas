@@ -97,6 +97,14 @@ export function HomePage() {
     <div>
       <section className="hero">
         <h1>Atlas of Finitely Presented Groups</h1>
+        <p>
+          What are the first <em>N</em> finitely presented groups? Because finite
+          presentations are countable yet full of redundancies, this atlas factors
+          out combinatorial presentation symmetries and pairs canonical enumeration
+          with verified isomorphism certificates—making it possible to study
+          group-theoretic statistics, search for examples, and explore finitely
+          presented groups hands-on. <a href="#/docs">Motivation &amp; Docs →</a>
+        </p>
 
         <PresentationInput
           label="Standardize a presentation"
