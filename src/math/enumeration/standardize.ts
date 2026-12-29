@@ -10,6 +10,7 @@ import type {
   RawPresentation,
   SignedWord,
   StandardComponent,
+  StandardPresentation,
   StandardizationResult,
 } from '../representation/contracts';
 import {
@@ -30,6 +31,7 @@ import { rep } from './representativeRelator';
 import { simplifyPresentation } from './simplify';
 import { RelatorUnionFind } from '../graph/unionFind';
 import {
+  buildIdentityIsomorphismWitness,
   composeIsomorphismWitnesses,
   findCyclicConjugateWitness,
 } from '../isomorphism/witnessAlgebra';
@@ -722,4 +724,49 @@ export function standardizePresentationWithWitnesses(
 ): StandardizationResult & { witnesses: IsomorphismWitnessBundle } {
   const res = standardizePresentation(input, { includeWitnesses: true });
   return res as StandardizationResult & { witnesses: IsomorphismWitnessBundle };
+}
+
+/**
+ * Builds an exact identity standardization result (with zero-search witnesses)
+ * for a presentation that is already in canonical standard form.
+ */
+export function buildIdentityStandardizationWithWitnesses(
+  standard: StandardPresentation
+): StandardizationResult & { witnesses: IsomorphismWitnessBundle } {
+  const flat = flattenStandardPresentation(standard);
+  const id = buildIdentityIsomorphismWitness(flat);
+  return {
+    standard,
+    toStandard: id.phi,
+    fromStandard: id.psi,
+    eliminatedAbbreviations: [],
+    witnesses: id.witnesses,
+  };
+}
+
+/**
+ * Checks whether a parsed raw presentation is already literally in canonical
+ * standard form (generators 1..rank in order and relators matching the
+ * flattened canonical standard presentation verbatim).
+ * Returns the StandardPresentation if already standard, or null otherwise.
+ */
+export function checkRawPresentationStandard(
+  raw: RawPresentation
+): StandardPresentation | null {
+  const n = raw.generators.length;
+  for (let i = 0; i < n; i++) {
+    if (raw.generators[i] !== i + 1) return null;
+  }
+  for (let i = 0; i < raw.relators.length; i++) {
+    if (raw.relators[i].length === 0) return null;
+  }
+
+  const std = standardizePresentation(raw, { includeWitnesses: false }).standard;
+  const flat = flattenStandardPresentation(std);
+  if (flat.generators.length !== n) return null;
+  if (flat.relators.length !== raw.relators.length) return null;
+  for (let i = 0; i < raw.relators.length; i++) {
+    if (!wordsEqual(raw.relators[i], flat.relators[i])) return null;
+  }
+  return std;
 }

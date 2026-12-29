@@ -8,12 +8,17 @@ import {
 } from '../src/math/representation/freeGroup';
 import { parseGeneratorMap, parsePresentation } from '../src/math/representation/parser';
 import { flattenStandardPresentation } from '../src/math/representation/standardId';
-import { standardizePresentationWithWitnesses } from '../src/math/enumeration/standardize';
+import {
+  buildIdentityStandardizationWithWitnesses,
+  checkRawPresentationStandard,
+  standardizePresentationWithWitnesses,
+} from '../src/math/enumeration/standardize';
 import {
   verifyIsomorphismCertificate,
   verifyRawIsomorphismCertificate,
 } from '../src/math/isomorphism/verifyCertificate';
 import {
+  buildIdentityIsomorphismWitness,
   liftCertificateRawToStandard,
   liftMapsRawToStandard,
   pullCertificateStandardToRaw,
@@ -306,5 +311,135 @@ describe('Deterministic Standardization Witnesses & Commutative Square Lifting',
       lifted.stdWitnesses
     );
     expect(stdCheck.valid, stdCheck.error).toBe(true);
+  });
+
+  it('accurately detects already-standard presentations and builds valid identity witnesses', () => {
+    const stdCases = ['|', 'a |', 'a | aa', 'a, b | abAB'];
+    for (const s of stdCases) {
+      const raw = parsePresentation(s);
+      const detected = checkRawPresentationStandard(raw);
+      expect(detected, `Expected '${s}' to be detected as standard`).not.toBeNull();
+
+      const idStd = buildIdentityStandardizationWithWitnesses(detected!);
+      const flat = flattenStandardPresentation(detected!);
+      const check = verifyRawIsomorphismCertificate(
+        raw,
+        flat,
+        idStd.toStandard,
+        idStd.fromStandard,
+        idStd.witnesses
+      );
+      expect(check.valid, check.error).toBe(true);
+    }
+
+    const nonStdCases = [
+      'r, s | r^3, s^2, srsr',
+      'x | xx',
+      'a, b | baBA',
+      'a, b | a, b',
+      'a, b, c | abc, b^2c^3',
+      'a | aA',
+    ];
+    for (const s of nonStdCases) {
+      const raw = parsePresentation(s);
+      expect(
+        checkRawPresentationStandard(raw),
+        `Expected '${s}' to be non-standard`
+      ).toBeNull();
+    }
+  });
+
+  it('lifts and pulls certificates across one-sided commuting triangles (left and right)', () => {
+    const rawP = parsePresentation('r, s | r^3, s^2, srsr');
+    const rawQ = parsePresentation('x, y | x^2, y^2, (xy)^3');
+    const stdP = standardizePresentationWithWitnesses(rawP);
+    const stdQ = standardizePresentationWithWitnesses(rawQ);
+    const flatStdP = flattenStandardPresentation(stdP.standard);
+    const flatStdQ = flattenStandardPresentation(stdQ.standard);
+
+    const phiRaw = parseGeneratorMap('r -> xy, s -> x');
+    const psiRaw = parseGeneratorMap('x -> s, y -> sr');
+    const rawProof = autoProveRawIsomorphism(rawP, rawQ, phiRaw, psiRaw, {
+      timeoutMs: 4000,
+      maxRules: 2000,
+    });
+    expect(rawProof.valid, rawProof.error).toBe(true);
+
+    // Left triangle: P standardized to P_std, Q stays raw (identity on target)
+    const idQ = buildIdentityIsomorphismWitness(rawQ);
+    const leftTri = liftCertificateRawToStandard({
+      rawSource: rawP,
+      stdSource: flatStdP,
+      toStdSource: stdP.toStandard,
+      fromStdSource: stdP.fromStandard,
+      sourceStdWitnesses: stdP.witnesses,
+      rawTarget: rawQ,
+      stdTarget: rawQ,
+      toStdTarget: idQ.phi,
+      fromStdTarget: idQ.psi,
+      targetStdWitnesses: idQ.witnesses,
+      phiRaw,
+      psiRaw,
+      rawWitnesses: rawProof.witnesses!,
+    });
+    const leftCheck = verifyRawIsomorphismCertificate(
+      flatStdP,
+      rawQ,
+      leftTri.phiStd,
+      leftTri.psiStd,
+      leftTri.stdWitnesses
+    );
+    expect(leftCheck.valid, leftCheck.error).toBe(true);
+
+    // Pull back from Left triangle diagonal -> top raw edge
+    const leftPulled = pullCertificateStandardToRaw({
+      rawSource: rawP,
+      stdSource: flatStdP,
+      toStdSource: stdP.toStandard,
+      fromStdSource: stdP.fromStandard,
+      sourceStdWitnesses: stdP.witnesses,
+      rawTarget: rawQ,
+      stdTarget: rawQ,
+      toStdTarget: idQ.phi,
+      fromStdTarget: idQ.psi,
+      targetStdWitnesses: idQ.witnesses,
+      phiStd: leftTri.phiStd,
+      psiStd: leftTri.psiStd,
+      stdWitnesses: leftTri.stdWitnesses,
+    });
+    const leftPullCheck = verifyRawIsomorphismCertificate(
+      rawP,
+      rawQ,
+      leftPulled.phiRaw,
+      leftPulled.psiRaw,
+      leftPulled.rawWitnesses
+    );
+    expect(leftPullCheck.valid, leftPullCheck.error).toBe(true);
+
+    // Right triangle: P stays raw (identity on source), Q standardized to Q_std
+    const idP = buildIdentityIsomorphismWitness(rawP);
+    const rightTri = liftCertificateRawToStandard({
+      rawSource: rawP,
+      stdSource: rawP,
+      toStdSource: idP.phi,
+      fromStdSource: idP.psi,
+      sourceStdWitnesses: idP.witnesses,
+      rawTarget: rawQ,
+      stdTarget: flatStdQ,
+      toStdTarget: stdQ.toStandard,
+      fromStdTarget: stdQ.fromStandard,
+      targetStdWitnesses: stdQ.witnesses,
+      phiRaw,
+      psiRaw,
+      rawWitnesses: rawProof.witnesses!,
+    });
+    const rightCheck = verifyRawIsomorphismCertificate(
+      rawP,
+      flatStdQ,
+      rightTri.phiStd,
+      rightTri.psiStd,
+      rightTri.stdWitnesses
+    );
+    expect(rightCheck.valid, rightCheck.error).toBe(true);
   });
 });

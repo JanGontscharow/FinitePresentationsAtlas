@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   intToSubscript,
   letterToString,
@@ -12,6 +20,7 @@ import type {
   IsomorphismWitnessBundle,
   RawPresentation,
   StandardizationResult,
+  StandardPresentation,
   VerificationResult,
 } from '../math/representation/contracts';
 import { getMathEngine } from '../math/engine';
@@ -27,15 +36,20 @@ import {
   flattenStandardPresentation,
   formatRawPresentation,
 } from '../math/representation/standardId';
-import { standardizePresentationWithWitnesses } from '../math/enumeration/standardize';
 import {
-  buildIsomorphismObligations,
+  buildIdentityStandardizationWithWitnesses,
+  checkRawPresentationStandard,
+  standardizePresentationWithWitnesses,
+} from '../math/enumeration/standardize';
+import {
   buildRawIsomorphismObligations,
   validateRawGeneratorMap,
   verifyIsomorphismCertificate,
   verifyRawIsomorphismCertificate,
 } from '../math/isomorphism/verifyCertificate';
 import {
+  buildIdentityIsomorphismWitness,
+  invertWitnessBundle,
   liftCertificateRawToStandard,
   liftMapsRawToStandard,
   pullCertificateStandardToRaw,
@@ -69,7 +83,23 @@ interface SideState {
   inputText: string;
   raw: RawPresentation | null;
   parseError: string | null;
+  /** True when the entered raw presentation is already literally in standard form. */
+  isAlreadyStandard: boolean;
+  /** True only when non-standard AND the user clicked Standardize for this side. */
+  isExpandedStd: boolean;
+  /**
+   * Populated with exact identity witnesses when `isAlreadyStandard`, or with
+   * full standardization witnesses once `isExpandedStd`.
+   */
   stdResult: StandardWithWitnesses | null;
+}
+
+interface LowerTransform {
+  pres: RawPresentation;
+  toLower: GeneratorMap;
+  fromLower: GeneratorMap;
+  witnesses: IsomorphismWitnessBundle;
+  standard: StandardPresentation | null;
 }
 
 interface ScopedVerification {
@@ -86,10 +116,27 @@ type ManualFactorDraft = {
   sign: 1 | -1;
 };
 
+type DiagramTopology =
+  | 'source-only'
+  | 'two-nodes'
+  | 'line'
+  | 'left-triangle'
+  | 'right-triangle'
+  | 'square';
+
+interface SwapRectSnapshot {
+  sourceTop: DOMRect | null;
+  targetTop: DOMRect | null;
+  sourceBottom: DOMRect | null;
+  targetBottom: DOMRect | null;
+}
+
 const EMPTY_SIDE: SideState = {
   inputText: '',
   raw: null,
   parseError: null,
+  isAlreadyStandard: false,
+  isExpandedStd: false,
   stdResult: null,
 };
 
@@ -103,11 +150,13 @@ function buildSideFromStandardId(id: string): SideState {
   try {
     const sp = decodeStandardId(id);
     const raw = flattenStandardPresentation(sp);
-    const stdResult = standardizePresentationWithWitnesses(raw);
+    const stdResult = buildIdentityStandardizationWithWitnesses(sp);
     return {
       inputText: rawPresentationToInputText(raw),
       raw,
       parseError: null,
+      isAlreadyStandard: true,
+      isExpandedStd: false,
       stdResult,
     };
   } catch {
@@ -115,32 +164,71 @@ function buildSideFromStandardId(id: string): SideState {
   }
 }
 
-function parseSideText(text: string): {
-  raw: RawPresentation | null;
-  parseError: string | null;
-} {
+function parseSideState(text: string): SideState {
   if (text.trim() === '') {
-    return { raw: null, parseError: null };
+    return { ...EMPTY_SIDE, inputText: text };
   }
   try {
     const raw = parsePresentation(text);
-    return { raw, parseError: null };
+    const alreadyStd = checkRawPresentationStandard(raw);
+    if (alreadyStd) {
+      return {
+        inputText: text,
+        raw,
+        parseError: null,
+        isAlreadyStandard: true,
+        isExpandedStd: false,
+        stdResult: buildIdentityStandardizationWithWitnesses(alreadyStd),
+      };
+    }
+    return {
+      inputText: text,
+      raw,
+      parseError: null,
+      isAlreadyStandard: false,
+      isExpandedStd: false,
+      stdResult: null,
+    };
   } catch (err) {
     return {
+      inputText: text,
       raw: null,
       parseError: err instanceof Error ? err.message : String(err),
+      isAlreadyStandard: false,
+      isExpandedStd: false,
+      stdResult: null,
     };
   }
 }
 
-function defaultMapStrings(
-  sourceGens: readonly number[],
-  targetGens: readonly number[]
+function getLowerTransform(side: SideState): LowerTransform | null {
+  if (!side.raw) return null;
+  if (side.isExpandedStd && side.stdResult) {
+    return {
+      pres: flattenStandardPresentation(side.stdResult.standard),
+      toLower: side.stdResult.toStandard,
+      fromLower: side.stdResult.fromStandard,
+      witnesses: side.stdResult.witnesses,
+      standard: side.stdResult.standard,
+    };
+  }
+  const id = buildIdentityIsomorphismWitness(side.raw);
+  return {
+    pres: side.raw,
+    toLower: id.phi,
+    fromLower: id.psi,
+    witnesses: id.witnesses,
+    standard:
+      side.isAlreadyStandard && side.stdResult ? side.stdResult.standard : null,
+  };
+}
+
+function emptyMapStrings(
+  sourceGens: readonly number[]
 ): Record<number, string> {
   const out: Record<number, string> = {};
   for (let i = 0; i < sourceGens.length; i++) {
-    out[sourceGens[i]] =
-      i < targetGens.length ? letterToString(targetGens[i], false) : '1';
+    out[sourceGens[i]] = '';
   }
   return out;
 }
@@ -156,7 +244,7 @@ function reconcileMapInputs(
     const g = sourceGens[i];
     const existing = prev[g];
     let keep = false;
-    if (existing !== undefined) {
+    if (existing !== undefined && existing.trim() !== '') {
       try {
         const w = parseWord(existing);
         keep = w.every((l) => targetSet.has(Math.abs(l)));
@@ -164,11 +252,7 @@ function reconcileMapInputs(
         keep = false;
       }
     }
-    out[g] = keep
-      ? existing
-      : i < targetGens.length
-        ? letterToString(targetGens[i], false)
-        : '1';
+    out[g] = keep ? existing : '';
   }
   return out;
 }
@@ -193,14 +277,54 @@ function parseAndValidateMapPair(
 ): { phi: GeneratorMap | null; psi: GeneratorMap | null; error: string | null } {
   if (!source || !target) return { phi: null, psi: null, error: null };
   try {
+    let incomplete = false;
+    const targetSet = new Set<number>(target.generators);
+    const sourceSet = new Set<number>(source.generators);
+
     const phi: GeneratorMap = {};
     for (const g of source.generators) {
-      phi[g] = parseWord(phiInputs[g] ?? '');
+      const rawStr = (phiInputs[g] ?? '').trim();
+      if (rawStr === '') {
+        incomplete = true;
+        continue;
+      }
+      const w = parseWord(rawStr);
+      for (const l of w) {
+        if (!Number.isInteger(l) || l === 0 || !targetSet.has(Math.abs(l))) {
+          return {
+            phi: null,
+            psi: null,
+            error: `Φ(${letterToString(g, true)}) contains invalid target letter ${letterToString(Math.abs(l), true)}`,
+          };
+        }
+      }
+      phi[g] = w;
     }
+
     const psi: GeneratorMap = {};
     for (const g of target.generators) {
-      psi[g] = parseWord(psiInputs[g] ?? '');
+      const rawStr = (psiInputs[g] ?? '').trim();
+      if (rawStr === '') {
+        incomplete = true;
+        continue;
+      }
+      const w = parseWord(rawStr);
+      for (const l of w) {
+        if (!Number.isInteger(l) || l === 0 || !sourceSet.has(Math.abs(l))) {
+          return {
+            phi: null,
+            psi: null,
+            error: `Ψ(${letterToString(g, true)}) contains invalid source letter ${letterToString(Math.abs(l), true)}`,
+          };
+        }
+      }
+      psi[g] = w;
     }
+
+    if (incomplete) {
+      return { phi: null, psi: null, error: null };
+    }
+
     const phiErr = validateRawGeneratorMap(
       phi,
       source.generators,
@@ -239,6 +363,26 @@ function formatMapSummary(
     .join(', ');
 }
 
+function formatInputStringsSummary(
+  inputs: Record<number, string>,
+  generators: readonly number[],
+  wordStyle: 'case' | 'inverse'
+): string {
+  if (generators.length === 0) return 'trivial';
+  return generators
+    .map((g) => {
+      const raw = (inputs[g] ?? '').trim();
+      if (raw === '') return `${letterToString(g, true)} ↦ —`;
+      try {
+        const w = parseWord(raw);
+        return `${letterToString(g, true)} ↦ ${wordToDisplay(w, wordStyle)}`;
+      } catch {
+        return `${letterToString(g, true)} ↦ ${raw}`;
+      }
+    })
+    .join(', ');
+}
+
 function swapManualDraftKeys(
   prev: Record<string, ManualFactorDraft[]>
 ): Record<string, ManualFactorDraft[]> {
@@ -255,6 +399,22 @@ function swapManualDraftKeys(
     }
   }
   return swapped;
+}
+
+function invertScopedVerification(
+  ver: ScopedVerification | null
+): ScopedVerification | null {
+  if (!ver || !ver.result.valid || !ver.result.witnesses) return null;
+  return {
+    result: {
+      ...ver.result,
+      witnesses: invertWitnessBundle(ver.result.witnesses),
+    },
+    phi: ver.psi,
+    psi: ver.phi,
+    origin: ver.origin,
+    verifiedBy: ver.verifiedBy,
+  };
 }
 
 function RightArrowSvg({ color }: { color: string }) {
@@ -368,6 +528,121 @@ function VerticalDoubleArrowSvg({ color }: { color: string }) {
   );
 }
 
+/**
+ * Pixel-exact double diagonal arrow for commuting triangles.
+ * - `direction="up-right"`: Left triangle (P_std bottom-left <-> Target Q top-right).
+ *   Forward Φ goes bottom-left -> top-right (↗), inverse Ψ goes top-right -> bottom-left (↙).
+ * - `direction="down-right"`: Right triangle (Source P top-left <-> Q_std bottom-right).
+ *   Forward Φ goes top-left -> bottom-right (↘), inverse Ψ goes bottom-right -> top-left (↖).
+ */
+function DiagonalDoubleArrowSvg({
+  direction,
+  color,
+  containerRef,
+}: {
+  direction: 'up-right' | 'down-right';
+  color: string;
+  containerRef: RefObject<HTMLDivElement | null>;
+}) {
+  const [size, setSize] = useState<{ w: number; h: number }>({ w: 420, h: 170 });
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 10 && rect.height > 10) {
+        setSize((prev) =>
+          Math.abs(prev.w - rect.width) > 1 || Math.abs(prev.h - rect.height) > 1
+            ? { w: rect.width, h: rect.height }
+            : prev
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [containerRef]);
+
+  const { w, h } = size;
+  const x1 = direction === 'up-right' ? 6 : w * 0.22;
+  const y1 = direction === 'up-right' ? h * 0.74 : 6;
+  const x2 = direction === 'up-right' ? w * 0.78 : w - 6;
+  const y2 = direction === 'up-right' ? 6 : h * 0.74;
+
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+
+  const sep = 5.5;
+  const headLen = 8.5;
+  const headHalf = 4.2;
+
+  // Forward shaft (Source -> Target): offset -sep
+  const fx1 = x1 - sep * nx;
+  const fy1 = y1 - sep * ny;
+  const fx2 = x2 - sep * nx;
+  const fy2 = y2 - sep * ny;
+  const fHead = `M ${fx2 - headLen * ux + headHalf * nx} ${fy2 - headLen * uy + headHalf * ny} L ${fx2} ${fy2} L ${fx2 - headLen * ux - headHalf * nx} ${fy2 - headLen * uy - headHalf * ny}`;
+
+  // Inverse shaft (Target -> Source): offset +sep
+  const bx1 = x2 + sep * nx;
+  const by1 = y2 + sep * ny;
+  const bx2 = x1 + sep * nx;
+  const by2 = y1 + sep * ny;
+  const bHead = `M ${bx2 + headLen * ux + headHalf * nx} ${by2 + headLen * uy + headHalf * ny} L ${bx2} ${by2} L ${bx2 + headLen * ux - headHalf * nx} ${by2 + headLen * uy - headHalf * ny}`;
+
+  return (
+    <svg
+      className="comm-diag-svg"
+      viewBox={`0 0 ${w} ${h}`}
+      style={{ color }}
+      aria-hidden="true"
+    >
+      <line
+        x1={fx1}
+        y1={fy1}
+        x2={fx2 - 1.5 * ux}
+        y2={fy2 - 1.5 * uy}
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d={fHead}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <line
+        x1={bx1}
+        y1={by1}
+        x2={bx2 + 1.5 * ux}
+        y2={by2 + 1.5 * uy}
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+      <path
+        d={bHead}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export function IsomorphismForm({
   initialSourceId,
   initialTargetId,
@@ -385,30 +660,23 @@ export function IsomorphismForm({
 
   const [rawPhiInputs, setRawPhiInputs] = useState<Record<number, string>>(() =>
     sourceSide.raw && targetSide.raw
-      ? defaultMapStrings(sourceSide.raw.generators, targetSide.raw.generators)
+      ? emptyMapStrings(sourceSide.raw.generators)
       : {}
   );
   const [rawPsiInputs, setRawPsiInputs] = useState<Record<number, string>>(() =>
     sourceSide.raw && targetSide.raw
-      ? defaultMapStrings(targetSide.raw.generators, sourceSide.raw.generators)
+      ? emptyMapStrings(targetSide.raw.generators)
       : {}
   );
 
-  const [stdPhiInputs, setStdPhiInputs] = useState<Record<number, string>>(() => {
-    if (!sourceSide.stdResult || !targetSide.stdResult) return {};
-    const fs = flattenStandardPresentation(sourceSide.stdResult.standard);
-    const ft = flattenStandardPresentation(targetSide.stdResult.standard);
-    return defaultMapStrings(fs.generators, ft.generators);
-  });
-  const [stdPsiInputs, setStdPsiInputs] = useState<Record<number, string>>(() => {
-    if (!sourceSide.stdResult || !targetSide.stdResult) return {};
-    const fs = flattenStandardPresentation(sourceSide.stdResult.standard);
-    const ft = flattenStandardPresentation(targetSide.stdResult.standard);
-    return defaultMapStrings(ft.generators, fs.generators);
-  });
+  const [lowerPhiInputs, setLowerPhiInputs] = useState<Record<number, string>>({});
+  const [lowerPsiInputs, setLowerPsiInputs] = useState<Record<number, string>>({});
 
-  const [lastEditedEdge, setLastEditedEdge] = useState<'raw' | 'std'>('raw');
-  const [certScope, setCertScope] = useState<'raw' | 'std'>('raw');
+  /** Which morphism currently has its inline generator inputs expanded (null = compact arrows). */
+  const [expandedEdge, setExpandedEdge] = useState<'raw' | 'lower' | null>(null);
+  const [hasOpenedMap, setHasOpenedMap] = useState(false);
+
+  const [certScope, setCertScope] = useState<'raw' | 'lower'>('raw');
   const [mode, setMode] = useState<'auto' | 'manual'>('auto');
   const [timeoutMs, setTimeoutMs] = useState(4000);
   const [maxRules, setMaxRules] = useState(2500);
@@ -416,13 +684,13 @@ export function IsomorphismForm({
 
   const [rawVerification, setRawVerification] =
     useState<ScopedVerification | null>(null);
-  const [stdVerification, setStdVerification] =
+  const [lowerVerification, setLowerVerification] =
     useState<ScopedVerification | null>(null);
 
   const [rawManualDrafts, setRawManualDrafts] = useState<
     Record<string, ManualFactorDraft[]>
   >({});
-  const [stdManualDrafts, setStdManualDrafts] = useState<
+  const [lowerManualDrafts, setLowerManualDrafts] = useState<
     Record<string, ManualFactorDraft[]>
   >({});
 
@@ -432,8 +700,85 @@ export function IsomorphismForm({
   const [conflicts, setConflicts] = useState<InvariantConflict[]>([]);
   const [copiedJson, setCopiedJson] = useState(false);
 
+  // Swap FLIP animation refs & pulse state
+  const [swapSeq, setSwapSeq] = useState(0);
+  const [swapPulse, setSwapPulse] = useState(false);
+  const pendingSwapRef = useRef<SwapRectSnapshot | null>(null);
+  const swapTimerRef = useRef<number | null>(null);
+  const sourceTopRef = useRef<HTMLDivElement | null>(null);
+  const targetTopRef = useRef<HTMLDivElement | null>(null);
+  const sourceBottomRef = useRef<HTMLDivElement | null>(null);
+  const targetBottomRef = useRef<HTMLDivElement | null>(null);
+  const diagCellRef = useRef<HTMLDivElement | null>(null);
+
   const prevInitialSourceRef = useRef(initialSourceId);
   const prevInitialTargetRef = useRef(initialTargetId);
+
+  // Cleanup swap pulse timer on unmount
+  useEffect(() => {
+    return () => {
+      if (swapTimerRef.current !== null) {
+        window.clearTimeout(swapTimerRef.current);
+      }
+    };
+  }, []);
+
+  // FLIP slide-swap animation right after React commits swapped DOM positions
+  useLayoutEffect(() => {
+    const snap = pendingSwapRef.current;
+    if (!snap) return;
+    pendingSwapRef.current = null;
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReduced) return;
+
+    const animateSlide = (
+      el: HTMLDivElement | null,
+      fromRect: DOMRect | null,
+      arcY: number
+    ) => {
+      if (!el || !fromRect || typeof el.animate !== 'function') return;
+      const toRect = el.getBoundingClientRect();
+      const dx = fromRect.left - toRect.left;
+      const dy = fromRect.top - toRect.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+
+      el.animate(
+        [
+          {
+            transform: `translate(${dx}px, ${dy}px)`,
+            boxShadow: '0 8px 24px rgba(24, 32, 44, 0.14)',
+            zIndex: 10,
+          },
+          {
+            transform: `translate(${dx * 0.5}px, ${dy * 0.5 + arcY}px) scale(1.015)`,
+            boxShadow: '0 10px 26px rgba(36, 87, 197, 0.16)',
+            offset: 0.5,
+            zIndex: 10,
+          },
+          {
+            transform: 'translate(0px, 0px)',
+            boxShadow: '0 0 0 rgba(24, 32, 44, 0)',
+            zIndex: 1,
+          },
+        ],
+        {
+          duration: 440,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        }
+      );
+    };
+
+    // After swap: new sourceTop came from old targetTop; new targetTop came from old sourceTop
+    animateSlide(sourceTopRef.current, snap.targetTop, -10);
+    animateSlide(targetTopRef.current, snap.sourceTop, 10);
+    animateSlide(sourceBottomRef.current, snap.targetBottom, -8);
+    animateSlide(targetBottomRef.current, snap.sourceBottom, 8);
+  }, [swapSeq]);
 
   // Sync URL prop changes when navigating directly to #/connect?source=...&target=...
   useEffect(() => {
@@ -461,20 +806,21 @@ export function IsomorphismForm({
 
     if ((srcChanged && initialSourceId) || (tgtChanged && initialTargetId)) {
       setRawVerification(null);
-      setStdVerification(null);
+      setLowerVerification(null);
       setRawManualDrafts({});
-      setStdManualDrafts({});
+      setLowerManualDrafts({});
+      setLowerPhiInputs({});
+      setLowerPsiInputs({});
       setSavedCert(null);
       setSaveError(null);
+      setExpandedEdge(null);
+      setHasOpenedMap(false);
+      setCertScope('raw');
 
       if (nextSource.raw && nextTarget.raw) {
         if (srcChanged && tgtChanged && initialSourceId && initialTargetId) {
-          setRawPhiInputs(
-            defaultMapStrings(nextSource.raw.generators, nextTarget.raw.generators)
-          );
-          setRawPsiInputs(
-            defaultMapStrings(nextTarget.raw.generators, nextSource.raw.generators)
-          );
+          setRawPhiInputs(emptyMapStrings(nextSource.raw.generators));
+          setRawPsiInputs(emptyMapStrings(nextTarget.raw.generators));
         } else {
           setRawPhiInputs((prev) =>
             reconcileMapInputs(
@@ -492,33 +838,40 @@ export function IsomorphismForm({
           );
         }
       }
-      if (nextSource.stdResult && nextTarget.stdResult) {
-        const fs = flattenStandardPresentation(nextSource.stdResult.standard);
-        const ft = flattenStandardPresentation(nextTarget.stdResult.standard);
-        setStdPhiInputs(defaultMapStrings(fs.generators, ft.generators));
-        setStdPsiInputs(defaultMapStrings(ft.generators, fs.generators));
-      }
     }
   }, [initialSourceId, initialTargetId]);
 
+  const showTarget = Boolean(
+    sourceSide.raw || targetSide.inputText.trim() !== '' || initialTargetId
+  );
+  const bothRawReady = Boolean(sourceSide.raw && targetSide.raw);
+  const hasLowerEdge = Boolean(
+    bothRawReady && (sourceSide.isExpandedStd || targetSide.isExpandedStd)
+  );
+
+  const topology: DiagramTopology = !showTarget
+    ? 'source-only'
+    : !bothRawReady
+      ? 'two-nodes'
+      : sourceSide.isExpandedStd && targetSide.isExpandedStd
+        ? 'square'
+        : sourceSide.isExpandedStd
+          ? 'left-triangle'
+          : targetSide.isExpandedStd
+            ? 'right-triangle'
+            : 'line';
+
+  const sourceLower = useMemo(() => getLowerTransform(sourceSide), [sourceSide]);
+  const targetLower = useMemo(() => getLowerTransform(targetSide), [targetSide]);
+
   const sourceStd = sourceSide.stdResult?.standard ?? null;
   const targetStd = targetSide.stdResult?.standard ?? null;
-  const bothRawReady = Boolean(sourceSide.raw && targetSide.raw);
-  const bothStdReady = Boolean(sourceSide.stdResult && targetSide.stdResult);
+  const bothStdReady = Boolean(sourceStd && targetStd);
 
-  const flatSourceStd = useMemo(
-    () => (sourceStd ? flattenStandardPresentation(sourceStd) : null),
-    [sourceStd]
-  );
-  const flatTargetStd = useMemo(
-    () => (targetStd ? flattenStandardPresentation(targetStd) : null),
-    [targetStd]
-  );
+  // Effective verification scope: if no lower/diagonal edge exists, always 'raw'
+  const effectiveCertScope: 'raw' | 'lower' = hasLowerEdge ? certScope : 'raw';
 
-  // If standardizations are not both ready, keep certScope on 'raw'
-  const effectiveCertScope: 'raw' | 'std' = bothStdReady ? certScope : 'raw';
-
-  // Run live invariant conflict guard whenever both standardized presentations exist
+  // Run live invariant conflict guard whenever both sides have a standard presentation
   useEffect(() => {
     if (!sourceStd || !targetStd) {
       setConflicts([]);
@@ -556,15 +909,17 @@ export function IsomorphismForm({
     [sourceSide.raw, targetSide.raw, rawPhiInputs, rawPsiInputs]
   );
 
-  const parsedStdMaps = useMemo(
+  const parsedLowerMaps = useMemo(
     () =>
-      parseAndValidateMapPair(
-        flatSourceStd,
-        flatTargetStd,
-        stdPhiInputs,
-        stdPsiInputs
-      ),
-    [flatSourceStd, flatTargetStd, stdPhiInputs, stdPsiInputs]
+      hasLowerEdge && sourceLower && targetLower
+        ? parseAndValidateMapPair(
+            sourceLower.pres,
+            targetLower.pres,
+            lowerPhiInputs,
+            lowerPsiInputs
+          )
+        : { phi: null, psi: null, error: null },
+    [hasLowerEdge, sourceLower, targetLower, lowerPhiInputs, lowerPsiInputs]
   );
 
   const rawObligations = useMemo(() => {
@@ -588,29 +943,36 @@ export function IsomorphismForm({
     }
   }, [sourceSide.raw, targetSide.raw, parsedRawMaps.phi, parsedRawMaps.psi]);
 
-  const stdObligations = useMemo(() => {
+  const lowerObligations = useMemo(() => {
     if (
-      !sourceStd ||
-      !targetStd ||
-      !parsedStdMaps.phi ||
-      !parsedStdMaps.psi
+      !hasLowerEdge ||
+      !sourceLower ||
+      !targetLower ||
+      !parsedLowerMaps.phi ||
+      !parsedLowerMaps.psi
     ) {
       return null;
     }
     try {
-      return buildIsomorphismObligations(
-        sourceStd,
-        targetStd,
-        parsedStdMaps.phi,
-        parsedStdMaps.psi
+      return buildRawIsomorphismObligations(
+        sourceLower.pres,
+        targetLower.pres,
+        parsedLowerMaps.phi,
+        parsedLowerMaps.psi
       );
     } catch {
       return null;
     }
-  }, [sourceStd, targetStd, parsedStdMaps.phi, parsedStdMaps.psi]);
+  }, [
+    hasLowerEdge,
+    sourceLower,
+    targetLower,
+    parsedLowerMaps.phi,
+    parsedLowerMaps.psi,
+  ]);
 
-  // Helper: lift a verified raw certificate into a deterministically verified standard certificate
-  const computeInducedStdVerification = (
+  // Helper: lift a verified raw certificate onto the lower/diagonal edge (works for both triangles and square)
+  const computeInducedLowerVerification = (
     srcSide: SideState,
     tgtSide: SideState,
     phiRaw: GeneratorMap,
@@ -618,48 +980,58 @@ export function IsomorphismForm({
     rawWit: IsomorphismWitnessBundle,
     sourceOrigin: 'auto' | 'manual'
   ): {
-    phiStd: GeneratorMap;
-    psiStd: GeneratorMap;
+    phiLower: GeneratorMap;
+    psiLower: GeneratorMap;
     verification: ScopedVerification;
   } | null => {
     if (
       !srcSide.raw ||
       !tgtSide.raw ||
-      !srcSide.stdResult ||
-      !tgtSide.stdResult
+      (!srcSide.isExpandedStd && !tgtSide.isExpandedStd)
     ) {
       return null;
     }
-    const flatSrc = flattenStandardPresentation(srcSide.stdResult.standard);
-    const flatTgt = flattenStandardPresentation(tgtSide.stdResult.standard);
+    const srcTr = getLowerTransform(srcSide);
+    const tgtTr = getLowerTransform(tgtSide);
+    if (!srcTr || !tgtTr) return null;
+
     try {
       const lifted = liftCertificateRawToStandard({
         rawSource: srcSide.raw,
-        stdSource: flatSrc,
-        toStdSource: srcSide.stdResult.toStandard,
-        fromStdSource: srcSide.stdResult.fromStandard,
-        sourceStdWitnesses: srcSide.stdResult.witnesses,
+        stdSource: srcTr.pres,
+        toStdSource: srcTr.toLower,
+        fromStdSource: srcTr.fromLower,
+        sourceStdWitnesses: srcTr.witnesses,
         rawTarget: tgtSide.raw,
-        stdTarget: flatTgt,
-        toStdTarget: tgtSide.stdResult.toStandard,
-        fromStdTarget: tgtSide.stdResult.fromStandard,
-        targetStdWitnesses: tgtSide.stdResult.witnesses,
+        stdTarget: tgtTr.pres,
+        toStdTarget: tgtTr.toLower,
+        fromStdTarget: tgtTr.fromLower,
+        targetStdWitnesses: tgtTr.witnesses,
         phiRaw,
         psiRaw,
         rawWitnesses: rawWit,
       });
 
-      const verified = verifyIsomorphismCertificate(
-        srcSide.stdResult.standard,
-        tgtSide.stdResult.standard,
-        lifted.phiStd,
-        lifted.psiStd,
-        lifted.stdWitnesses
-      );
+      const verified =
+        srcTr.standard && tgtTr.standard
+          ? verifyIsomorphismCertificate(
+              srcTr.standard,
+              tgtTr.standard,
+              lifted.phiStd,
+              lifted.psiStd,
+              lifted.stdWitnesses
+            )
+          : verifyRawIsomorphismCertificate(
+              srcTr.pres,
+              tgtTr.pres,
+              lifted.phiStd,
+              lifted.psiStd,
+              lifted.stdWitnesses
+            );
 
       return {
-        phiStd: lifted.phiStd,
-        psiStd: lifted.psiStd,
+        phiLower: lifted.phiStd,
+        psiLower: lifted.psiStd,
         verification: {
           result: verified,
           phi: lifted.phiStd,
@@ -673,8 +1045,8 @@ export function IsomorphismForm({
       };
     } catch (err) {
       return {
-        phiStd: {},
-        psiStd: {},
+        phiLower: {},
+        psiLower: {},
         verification: {
           result: {
             valid: false,
@@ -690,13 +1062,13 @@ export function IsomorphismForm({
     }
   };
 
-  // Helper: pull a verified standard certificate back into a deterministically verified raw certificate
+  // Helper: pull a verified lower/diagonal certificate back onto the top raw edge
   const computeInducedRawVerification = (
     srcSide: SideState,
     tgtSide: SideState,
-    phiStd: GeneratorMap,
-    psiStd: GeneratorMap,
-    stdWit: IsomorphismWitnessBundle,
+    phiLower: GeneratorMap,
+    psiLower: GeneratorMap,
+    lowerWit: IsomorphismWitnessBundle,
     sourceOrigin: 'auto' | 'manual'
   ): {
     phiRaw: GeneratorMap;
@@ -706,28 +1078,29 @@ export function IsomorphismForm({
     if (
       !srcSide.raw ||
       !tgtSide.raw ||
-      !srcSide.stdResult ||
-      !tgtSide.stdResult
+      (!srcSide.isExpandedStd && !tgtSide.isExpandedStd)
     ) {
       return null;
     }
-    const flatSrc = flattenStandardPresentation(srcSide.stdResult.standard);
-    const flatTgt = flattenStandardPresentation(tgtSide.stdResult.standard);
+    const srcTr = getLowerTransform(srcSide);
+    const tgtTr = getLowerTransform(tgtSide);
+    if (!srcTr || !tgtTr) return null;
+
     try {
       const pulled = pullCertificateStandardToRaw({
         rawSource: srcSide.raw,
-        stdSource: flatSrc,
-        toStdSource: srcSide.stdResult.toStandard,
-        fromStdSource: srcSide.stdResult.fromStandard,
-        sourceStdWitnesses: srcSide.stdResult.witnesses,
+        stdSource: srcTr.pres,
+        toStdSource: srcTr.toLower,
+        fromStdSource: srcTr.fromLower,
+        sourceStdWitnesses: srcTr.witnesses,
         rawTarget: tgtSide.raw,
-        stdTarget: flatTgt,
-        toStdTarget: tgtSide.stdResult.toStandard,
-        fromStdTarget: tgtSide.stdResult.fromStandard,
-        targetStdWitnesses: tgtSide.stdResult.witnesses,
-        phiStd,
-        psiStd,
-        stdWitnesses: stdWit,
+        stdTarget: tgtTr.pres,
+        toStdTarget: tgtTr.toLower,
+        fromStdTarget: tgtTr.fromLower,
+        targetStdWitnesses: tgtTr.witnesses,
+        phiStd: phiLower,
+        psiStd: psiLower,
+        stdWitnesses: lowerWit,
       });
 
       const verified = verifyRawIsomorphismCertificate(
@@ -757,22 +1130,59 @@ export function IsomorphismForm({
     }
   };
 
+  const syncLowerMapsFromRaw = (
+    srcSide: SideState,
+    tgtSide: SideState,
+    phiInputs: Record<number, string>,
+    psiInputs: Record<number, string>
+  ) => {
+    if (
+      !srcSide.raw ||
+      !tgtSide.raw ||
+      (!srcSide.isExpandedStd && !tgtSide.isExpandedStd)
+    ) {
+      setLowerPhiInputs({});
+      setLowerPsiInputs({});
+      return;
+    }
+    const srcTr = getLowerTransform(srcSide);
+    const tgtTr = getLowerTransform(tgtSide);
+    if (!srcTr || !tgtTr) return;
+
+    const rawParsed = parseAndValidateMapPair(
+      srcSide.raw,
+      tgtSide.raw,
+      phiInputs,
+      psiInputs
+    );
+    if (rawParsed.phi && rawParsed.psi) {
+      const lifted = liftMapsRawToStandard({
+        sourceStdGenerators: srcTr.pres.generators,
+        targetStdGenerators: tgtTr.pres.generators,
+        fromStandardSource: srcTr.fromLower,
+        toStandardSource: srcTr.toLower,
+        fromStandardTarget: tgtTr.fromLower,
+        toStandardTarget: tgtTr.toLower,
+        phiRaw: rawParsed.phi,
+        psiRaw: rawParsed.psi,
+      });
+      setLowerPhiInputs(mapToInputStrings(lifted.phiStd, srcTr.pres.generators));
+      setLowerPsiInputs(mapToInputStrings(lifted.psiStd, tgtTr.pres.generators));
+    } else {
+      setLowerPhiInputs(emptyMapStrings(srcTr.pres.generators));
+      setLowerPsiInputs(emptyMapStrings(tgtTr.pres.generators));
+    }
+  };
+
   const clearVerifications = () => {
     setRawVerification(null);
-    setStdVerification(null);
+    setLowerVerification(null);
     setSavedCert(null);
     setSaveError(null);
   };
 
   const handleSideTextChange = (which: 'source' | 'target', text: string) => {
-    const parsed = parseSideText(text);
-    const nextSide: SideState = {
-      inputText: text,
-      raw: parsed.raw,
-      parseError: parsed.parseError,
-      stdResult: null,
-    };
-
+    const nextSide = parseSideState(text);
     const nextSource = which === 'source' ? nextSide : sourceSide;
     const nextTarget = which === 'target' ? nextSide : targetSide;
 
@@ -784,34 +1194,58 @@ export function IsomorphismForm({
 
     clearVerifications();
     setRawManualDrafts({});
-    setStdManualDrafts({});
-    setStdPhiInputs({});
-    setStdPsiInputs({});
+    setLowerManualDrafts({});
+
+    const nextHasLower = Boolean(
+      nextSource.raw &&
+        nextTarget.raw &&
+        (nextSource.isExpandedStd || nextTarget.isExpandedStd)
+    );
+    if (!nextHasLower && expandedEdge === 'lower') {
+      setExpandedEdge(null);
+      setCertScope('raw');
+    }
+    if (!nextSource.raw || !nextTarget.raw) {
+      setExpandedEdge(null);
+      setHasOpenedMap(false);
+    }
 
     if (nextSource.raw && nextTarget.raw) {
-      setRawPhiInputs((prev) =>
-        reconcileMapInputs(
-          prev,
-          nextSource.raw!.generators,
-          nextTarget.raw!.generators
-        )
+      const nextRawPhi = reconcileMapInputs(
+        rawPhiInputs,
+        nextSource.raw.generators,
+        nextTarget.raw.generators
       );
-      setRawPsiInputs((prev) =>
-        reconcileMapInputs(
-          prev,
-          nextTarget.raw!.generators,
-          nextSource.raw!.generators
-        )
+      const nextRawPsi = reconcileMapInputs(
+        rawPsiInputs,
+        nextTarget.raw.generators,
+        nextSource.raw.generators
       );
+      setRawPhiInputs(nextRawPhi);
+      setRawPsiInputs(nextRawPsi);
+
+      if (nextHasLower) {
+        syncLowerMapsFromRaw(nextSource, nextTarget, nextRawPhi, nextRawPsi);
+      } else {
+        setLowerPhiInputs({});
+        setLowerPsiInputs({});
+      }
+    } else {
+      setLowerPhiInputs({});
+      setLowerPsiInputs({});
     }
   };
 
   const handleStandardizeSide = (which: 'source' | 'target') => {
     const side = which === 'source' ? sourceSide : targetSide;
-    if (!side.raw) return;
+    if (!side.raw || side.isAlreadyStandard || side.isExpandedStd) return;
 
     const stdResult = standardizePresentationWithWitnesses(side.raw);
-    const updatedSide: SideState = { ...side, stdResult };
+    const updatedSide: SideState = {
+      ...side,
+      isExpandedStd: true,
+      stdResult,
+    };
     const nextSource = which === 'source' ? updatedSide : sourceSide;
     const nextTarget = which === 'target' ? updatedSide : targetSide;
 
@@ -823,16 +1257,10 @@ export function IsomorphismForm({
 
     setSavedCert(null);
     setSaveError(null);
+    setLowerManualDrafts({});
 
-    // If BOTH standardizations now exist, automatically induce standard maps (and standard certificate if raw is already verified!)
-    if (
-      nextSource.raw &&
-      nextTarget.raw &&
-      nextSource.stdResult &&
-      nextTarget.stdResult
-    ) {
-      const flatSrc = flattenStandardPresentation(nextSource.stdResult.standard);
-      const flatTgt = flattenStandardPresentation(nextTarget.stdResult.standard);
+    if (nextSource.raw && nextTarget.raw) {
+      syncLowerMapsFromRaw(nextSource, nextTarget, rawPhiInputs, rawPsiInputs);
 
       const rawParsed = parseAndValidateMapPair(
         nextSource.raw,
@@ -840,38 +1268,25 @@ export function IsomorphismForm({
         rawPhiInputs,
         rawPsiInputs
       );
-
-      if (rawParsed.phi && rawParsed.psi) {
-        const liftedMaps = liftMapsRawToStandard({
-          sourceStdGenerators: flatSrc.generators,
-          targetStdGenerators: flatTgt.generators,
-          fromStandardSource: nextSource.stdResult.fromStandard,
-          toStandardSource: nextSource.stdResult.toStandard,
-          fromStandardTarget: nextTarget.stdResult.fromStandard,
-          toStandardTarget: nextTarget.stdResult.toStandard,
-          phiRaw: rawParsed.phi,
-          psiRaw: rawParsed.psi,
-        });
-        setStdPhiInputs(mapToInputStrings(liftedMaps.phiStd, flatSrc.generators));
-        setStdPsiInputs(mapToInputStrings(liftedMaps.psiStd, flatTgt.generators));
-        setLastEditedEdge('raw');
-
-        if (rawVerification?.result.valid && rawVerification.result.witnesses) {
-          const induced = computeInducedStdVerification(
-            nextSource,
-            nextTarget,
-            rawParsed.phi,
-            rawParsed.psi,
-            rawVerification.result.witnesses,
-            rawVerification.origin === 'manual' ? 'manual' : 'auto'
-          );
-          if (induced) {
-            setStdVerification(induced.verification);
-          }
+      if (
+        rawParsed.phi &&
+        rawParsed.psi &&
+        rawVerification?.result.valid &&
+        rawVerification.result.witnesses
+      ) {
+        const induced = computeInducedLowerVerification(
+          nextSource,
+          nextTarget,
+          rawParsed.phi,
+          rawParsed.psi,
+          rawVerification.result.witnesses,
+          rawVerification.origin === 'manual' ? 'manual' : 'auto'
+        );
+        if (induced) {
+          setLowerVerification(induced.verification);
         }
       } else {
-        setStdPhiInputs(defaultMapStrings(flatSrc.generators, flatTgt.generators));
-        setStdPsiInputs(defaultMapStrings(flatTgt.generators, flatSrc.generators));
+        setLowerVerification(null);
       }
     }
   };
@@ -889,69 +1304,32 @@ export function IsomorphismForm({
     if (dir === 'phi') setRawPhiInputs(nextPhiInputs);
     else setRawPsiInputs(nextPsiInputs);
 
-    setLastEditedEdge('raw');
     clearVerifications();
 
-    // Live-sync induced standard maps when both standardizations exist
-    if (
-      sourceSide.raw &&
-      targetSide.raw &&
-      sourceSide.stdResult &&
-      targetSide.stdResult &&
-      flatSourceStd &&
-      flatTargetStd
-    ) {
-      const parsed = parseAndValidateMapPair(
-        sourceSide.raw,
-        targetSide.raw,
-        nextPhiInputs,
-        nextPsiInputs
-      );
-      if (parsed.phi && parsed.psi) {
-        const lifted = liftMapsRawToStandard({
-          sourceStdGenerators: flatSourceStd.generators,
-          targetStdGenerators: flatTargetStd.generators,
-          fromStandardSource: sourceSide.stdResult.fromStandard,
-          toStandardSource: sourceSide.stdResult.toStandard,
-          fromStandardTarget: targetSide.stdResult.fromStandard,
-          toStandardTarget: targetSide.stdResult.toStandard,
-          phiRaw: parsed.phi,
-          psiRaw: parsed.psi,
-        });
-        setStdPhiInputs(mapToInputStrings(lifted.phiStd, flatSourceStd.generators));
-        setStdPsiInputs(mapToInputStrings(lifted.psiStd, flatTargetStd.generators));
-      }
+    if (hasLowerEdge) {
+      syncLowerMapsFromRaw(sourceSide, targetSide, nextPhiInputs, nextPsiInputs);
     }
   };
 
-  const handleStdMapInputChange = (
+  const handleLowerMapInputChange = (
     dir: 'phi' | 'psi',
     gen: number,
     value: string
   ) => {
     const nextPhiInputs =
-      dir === 'phi' ? { ...stdPhiInputs, [gen]: value } : stdPhiInputs;
+      dir === 'phi' ? { ...lowerPhiInputs, [gen]: value } : lowerPhiInputs;
     const nextPsiInputs =
-      dir === 'psi' ? { ...stdPsiInputs, [gen]: value } : stdPsiInputs;
+      dir === 'psi' ? { ...lowerPsiInputs, [gen]: value } : lowerPsiInputs;
 
-    if (dir === 'phi') setStdPhiInputs(nextPhiInputs);
-    else setStdPsiInputs(nextPsiInputs);
+    if (dir === 'phi') setLowerPhiInputs(nextPhiInputs);
+    else setLowerPsiInputs(nextPsiInputs);
 
-    setLastEditedEdge('std');
     clearVerifications();
 
-    // Live-sync pulled raw maps when both standardizations exist
-    if (
-      sourceSide.raw &&
-      targetSide.raw &&
-      sourceSide.stdResult &&
-      targetSide.stdResult &&
-      flatSourceStd &&
-      flatTargetStd
-    ) {
+    if (sourceSide.raw && targetSide.raw && sourceLower && targetLower) {
       const parsed = parseAndValidateMapPair(
-        flatSourceStd,
-        flatTargetStd,
+        sourceLower.pres,
+        targetLower.pres,
         nextPhiInputs,
         nextPsiInputs
       );
@@ -959,10 +1337,10 @@ export function IsomorphismForm({
         const pulled = pullMapsStandardToRaw({
           sourceRawGenerators: sourceSide.raw.generators,
           targetRawGenerators: targetSide.raw.generators,
-          fromStandardSource: sourceSide.stdResult.fromStandard,
-          toStandardSource: sourceSide.stdResult.toStandard,
-          fromStandardTarget: targetSide.stdResult.fromStandard,
-          toStandardTarget: targetSide.stdResult.toStandard,
+          fromStandardSource: sourceLower.fromLower,
+          toStandardSource: sourceLower.toLower,
+          fromStandardTarget: targetLower.fromLower,
+          toStandardTarget: targetLower.toLower,
           phiStd: parsed.phi,
           psiStd: parsed.psi,
         });
@@ -976,17 +1354,49 @@ export function IsomorphismForm({
     }
   };
 
+  const handleOpenEdge = (edge: 'raw' | 'lower') => {
+    if (edge === 'lower' && !hasLowerEdge) return;
+    setExpandedEdge(edge);
+    setCertScope(edge);
+    setHasOpenedMap(true);
+  };
+
   const handleSwapSourceTarget = () => {
     if (!sourceSide.inputText && !targetSide.inputText) return;
+
+    // Capture current bounding rects for FLIP physical slide-swap animation
+    pendingSwapRef.current = {
+      sourceTop: sourceTopRef.current?.getBoundingClientRect() ?? null,
+      targetTop: targetTopRef.current?.getBoundingClientRect() ?? null,
+      sourceBottom: sourceBottomRef.current?.getBoundingClientRect() ?? null,
+      targetBottom: targetBottomRef.current?.getBoundingClientRect() ?? null,
+    };
+
     setSourceSide(targetSide);
     setTargetSide(sourceSide);
+
+    // Φ always remains the forward (Source -> Target) arrow and Ψ the inverse (Target -> Source),
+    // so the map definitions move into the new forward/inverse slots.
     setRawPhiInputs(rawPsiInputs);
     setRawPsiInputs(rawPhiInputs);
-    setStdPhiInputs(stdPsiInputs);
-    setStdPsiInputs(stdPhiInputs);
+    setLowerPhiInputs(lowerPsiInputs);
+    setLowerPsiInputs(lowerPhiInputs);
     setRawManualDrafts((prev) => swapManualDraftKeys(prev));
-    setStdManualDrafts((prev) => swapManualDraftKeys(prev));
-    clearVerifications();
+    setLowerManualDrafts((prev) => swapManualDraftKeys(prev));
+    setRawVerification((prev) => invertScopedVerification(prev));
+    setLowerVerification((prev) => invertScopedVerification(prev));
+    setSavedCert(null);
+    setSaveError(null);
+
+    setSwapSeq((s) => s + 1);
+    setSwapPulse(true);
+    if (swapTimerRef.current !== null) {
+      window.clearTimeout(swapTimerRef.current);
+    }
+    swapTimerRef.current = window.setTimeout(() => {
+      setSwapPulse(false);
+      swapTimerRef.current = null;
+    }, 520);
   };
 
   const handleAutoVerify = async () => {
@@ -1005,16 +1415,27 @@ export function IsomorphismForm({
         return;
       }
       setRawVerification(null);
-      setStdVerification(null);
+      setLowerVerification(null);
       try {
-        const res = await verifyRawIsomorphismWithWorker(
-          sourceSide.raw,
-          targetSide.raw,
-          parsedRawMaps.phi,
-          parsedRawMaps.psi,
-          undefined,
-          { timeoutMs, maxRules }
-        );
+        const res =
+          !hasLowerEdge && sourceStd && targetStd
+            ? await getMathEngine().verifyIsomorphism(
+                sourceStd,
+                targetStd,
+                parsedRawMaps.phi,
+                parsedRawMaps.psi,
+                undefined,
+                { timeoutMs, maxRules }
+              )
+            : await verifyRawIsomorphismWithWorker(
+                sourceSide.raw,
+                targetSide.raw,
+                parsedRawMaps.phi,
+                parsedRawMaps.psi,
+                undefined,
+                { timeoutMs, maxRules }
+              );
+
         setRawVerification({
           result: res,
           phi: parsedRawMaps.phi,
@@ -1023,8 +1444,8 @@ export function IsomorphismForm({
           verifiedBy: 'proof-kb-v1',
         });
 
-        if (res.valid && res.witnesses && bothStdReady) {
-          const induced = computeInducedStdVerification(
+        if (res.valid && res.witnesses && hasLowerEdge && sourceLower && targetLower) {
+          const induced = computeInducedLowerVerification(
             sourceSide,
             targetSide,
             parsedRawMaps.phi,
@@ -1033,15 +1454,13 @@ export function IsomorphismForm({
             'auto'
           );
           if (induced) {
-            setStdVerification(induced.verification);
-            if (flatSourceStd && flatTargetStd) {
-              setStdPhiInputs(
-                mapToInputStrings(induced.phiStd, flatSourceStd.generators)
-              );
-              setStdPsiInputs(
-                mapToInputStrings(induced.psiStd, flatTargetStd.generators)
-              );
-            }
+            setLowerVerification(induced.verification);
+            setLowerPhiInputs(
+              mapToInputStrings(induced.phiLower, sourceLower.pres.generators)
+            );
+            setLowerPsiInputs(
+              mapToInputStrings(induced.psiLower, targetLower.pres.generators)
+            );
           }
         }
       } catch (err) {
@@ -1061,29 +1480,40 @@ export function IsomorphismForm({
       }
     } else {
       if (
-        !sourceStd ||
-        !targetStd ||
-        !parsedStdMaps.phi ||
-        !parsedStdMaps.psi
+        !sourceLower ||
+        !targetLower ||
+        !parsedLowerMaps.phi ||
+        !parsedLowerMaps.psi
       ) {
         setBusy(false);
         return;
       }
-      setStdVerification(null);
+      setLowerVerification(null);
       setRawVerification(null);
       try {
-        const res = await getMathEngine().verifyIsomorphism(
-          sourceStd,
-          targetStd,
-          parsedStdMaps.phi,
-          parsedStdMaps.psi,
-          undefined,
-          { timeoutMs, maxRules }
-        );
-        setStdVerification({
+        const res =
+          sourceLower.standard && targetLower.standard
+            ? await getMathEngine().verifyIsomorphism(
+                sourceLower.standard,
+                targetLower.standard,
+                parsedLowerMaps.phi,
+                parsedLowerMaps.psi,
+                undefined,
+                { timeoutMs, maxRules }
+              )
+            : await verifyRawIsomorphismWithWorker(
+                sourceLower.pres,
+                targetLower.pres,
+                parsedLowerMaps.phi,
+                parsedLowerMaps.psi,
+                undefined,
+                { timeoutMs, maxRules }
+              );
+
+        setLowerVerification({
           result: res,
-          phi: parsedStdMaps.phi,
-          psi: parsedStdMaps.psi,
+          phi: parsedLowerMaps.phi,
+          psi: parsedLowerMaps.psi,
           origin: 'auto',
           verifiedBy: 'proof-kb-v1',
         });
@@ -1092,8 +1522,8 @@ export function IsomorphismForm({
           const induced = computeInducedRawVerification(
             sourceSide,
             targetSide,
-            parsedStdMaps.phi,
-            parsedStdMaps.psi,
+            parsedLowerMaps.phi,
+            parsedLowerMaps.psi,
             res.witnesses,
             'auto'
           );
@@ -1108,14 +1538,14 @@ export function IsomorphismForm({
           }
         }
       } catch (err) {
-        setStdVerification({
+        setLowerVerification({
           result: {
             valid: false,
             status: 'timeout',
             error: err instanceof Error ? err.message : String(err),
           },
-          phi: parsedStdMaps.phi,
-          psi: parsedStdMaps.psi,
+          phi: parsedLowerMaps.phi,
+          psi: parsedLowerMaps.psi,
           origin: 'auto',
           verifiedBy: 'proof-kb-v1',
         });
@@ -1130,7 +1560,7 @@ export function IsomorphismForm({
     setSaveError(null);
 
     const activeDrafts =
-      effectiveCertScope === 'raw' ? rawManualDrafts : stdManualDrafts;
+      effectiveCertScope === 'raw' ? rawManualDrafts : lowerManualDrafts;
 
     const buildList = (
       kind: string,
@@ -1161,7 +1591,7 @@ export function IsomorphismForm({
         return;
       }
       setRawVerification(null);
-      setStdVerification(null);
+      setLowerVerification(null);
       try {
         const bundle: IsomorphismWitnessBundle = {
           phiRelatorWitnesses: buildList(
@@ -1181,13 +1611,22 @@ export function IsomorphismForm({
             rawObligations.phiPsiIds.length
           ),
         };
-        const res = verifyRawIsomorphismCertificate(
-          sourceSide.raw,
-          targetSide.raw,
-          parsedRawMaps.phi,
-          parsedRawMaps.psi,
-          bundle
-        );
+        const res =
+          !hasLowerEdge && sourceStd && targetStd
+            ? verifyIsomorphismCertificate(
+                sourceStd,
+                targetStd,
+                parsedRawMaps.phi,
+                parsedRawMaps.psi,
+                bundle
+              )
+            : verifyRawIsomorphismCertificate(
+                sourceSide.raw,
+                targetSide.raw,
+                parsedRawMaps.phi,
+                parsedRawMaps.psi,
+                bundle
+              );
         setRawVerification({
           result: res,
           phi: parsedRawMaps.phi,
@@ -1195,8 +1634,8 @@ export function IsomorphismForm({
           origin: 'manual',
           verifiedBy: 'manual-conjugate-v1',
         });
-        if (res.valid && res.witnesses && bothStdReady) {
-          const induced = computeInducedStdVerification(
+        if (res.valid && res.witnesses && hasLowerEdge && sourceLower && targetLower) {
+          const induced = computeInducedLowerVerification(
             sourceSide,
             targetSide,
             parsedRawMaps.phi,
@@ -1205,15 +1644,13 @@ export function IsomorphismForm({
             'manual'
           );
           if (induced) {
-            setStdVerification(induced.verification);
-            if (flatSourceStd && flatTargetStd) {
-              setStdPhiInputs(
-                mapToInputStrings(induced.phiStd, flatSourceStd.generators)
-              );
-              setStdPsiInputs(
-                mapToInputStrings(induced.psiStd, flatTargetStd.generators)
-              );
-            }
+            setLowerVerification(induced.verification);
+            setLowerPhiInputs(
+              mapToInputStrings(induced.phiLower, sourceLower.pres.generators)
+            );
+            setLowerPsiInputs(
+              mapToInputStrings(induced.psiLower, targetLower.pres.generators)
+            );
           }
         }
       } catch (err) {
@@ -1231,46 +1668,55 @@ export function IsomorphismForm({
       }
     } else {
       if (
-        !sourceStd ||
-        !targetStd ||
-        !parsedStdMaps.phi ||
-        !parsedStdMaps.psi ||
-        !stdObligations
+        !sourceLower ||
+        !targetLower ||
+        !parsedLowerMaps.phi ||
+        !parsedLowerMaps.psi ||
+        !lowerObligations
       ) {
         return;
       }
-      setStdVerification(null);
+      setLowerVerification(null);
       setRawVerification(null);
       try {
         const bundle: IsomorphismWitnessBundle = {
           phiRelatorWitnesses: buildList(
             'phi_relator',
-            stdObligations.phiRelators.length
+            lowerObligations.phiRelators.length
           ),
           psiRelatorWitnesses: buildList(
             'psi_relator',
-            stdObligations.psiRelators.length
+            lowerObligations.psiRelators.length
           ),
           psiPhiIdentityWitnesses: buildList(
             'psi_phi_id',
-            stdObligations.psiPhiIds.length
+            lowerObligations.psiPhiIds.length
           ),
           phiPsiIdentityWitnesses: buildList(
             'phi_psi_id',
-            stdObligations.phiPsiIds.length
+            lowerObligations.phiPsiIds.length
           ),
         };
-        const res = verifyIsomorphismCertificate(
-          sourceStd,
-          targetStd,
-          parsedStdMaps.phi,
-          parsedStdMaps.psi,
-          bundle
-        );
-        setStdVerification({
+        const res =
+          sourceLower.standard && targetLower.standard
+            ? verifyIsomorphismCertificate(
+                sourceLower.standard,
+                targetLower.standard,
+                parsedLowerMaps.phi,
+                parsedLowerMaps.psi,
+                bundle
+              )
+            : verifyRawIsomorphismCertificate(
+                sourceLower.pres,
+                targetLower.pres,
+                parsedLowerMaps.phi,
+                parsedLowerMaps.psi,
+                bundle
+              );
+        setLowerVerification({
           result: res,
-          phi: parsedStdMaps.phi,
-          psi: parsedStdMaps.psi,
+          phi: parsedLowerMaps.phi,
+          psi: parsedLowerMaps.psi,
           origin: 'manual',
           verifiedBy: 'manual-conjugate-v1',
         });
@@ -1278,8 +1724,8 @@ export function IsomorphismForm({
           const induced = computeInducedRawVerification(
             sourceSide,
             targetSide,
-            parsedStdMaps.phi,
-            parsedStdMaps.psi,
+            parsedLowerMaps.phi,
+            parsedLowerMaps.psi,
             res.witnesses,
             'manual'
           );
@@ -1294,14 +1740,14 @@ export function IsomorphismForm({
           }
         }
       } catch (err) {
-        setStdVerification({
+        setLowerVerification({
           result: {
             valid: false,
             status: 'invalid',
             error: err instanceof Error ? err.message : String(err),
           },
-          phi: parsedStdMaps.phi,
-          psi: parsedStdMaps.psi,
+          phi: parsedLowerMaps.phi,
+          psi: parsedLowerMaps.psi,
           origin: 'manual',
           verifiedBy: 'manual-conjugate-v1',
         });
@@ -1309,12 +1755,28 @@ export function IsomorphismForm({
     }
   };
 
+  // Which verified certificate directly certifies P_std ⇄ Q_std for Atlas linking
+  const atlasReadyVerification: ScopedVerification | null =
+    bothStdReady
+      ? hasLowerEdge
+        ? lowerVerification?.result.valid
+          ? lowerVerification
+          : null
+        : rawVerification?.result.valid
+          ? rawVerification
+          : null
+      : null;
+
+  const anyVerificationValid = Boolean(
+    rawVerification?.result.valid || lowerVerification?.result.valid
+  );
+
   const handleSave = async () => {
     if (
       !sourceStd ||
       !targetStd ||
-      !stdVerification?.result.valid ||
-      !stdVerification.result.witnesses
+      !atlasReadyVerification?.result.valid ||
+      !atlasReadyVerification.result.witnesses
     ) {
       return;
     }
@@ -1323,10 +1785,10 @@ export function IsomorphismForm({
       id: `local_${Date.now().toString(36)}`,
       sourceId: sourceStd.id,
       targetId: targetStd.id,
-      phi: stdVerification.phi,
-      psi: stdVerification.psi,
-      witnesses: stdVerification.result.witnesses,
-      verifiedBy: stdVerification.verifiedBy,
+      phi: atlasReadyVerification.phi,
+      psi: atlasReadyVerification.psi,
+      witnesses: atlasReadyVerification.result.witnesses,
+      verifiedBy: atlasReadyVerification.verifiedBy,
       createdAt: new Date().toISOString(),
       note: note.trim() || undefined,
     };
@@ -1341,20 +1803,35 @@ export function IsomorphismForm({
     onSaved?.(cert);
   };
 
+  const lowerIsBothStandard = Boolean(
+    hasLowerEdge && sourceLower?.standard && targetLower?.standard
+  );
+
+  const lowerSourceLabel = sourceSide.isExpandedStd ? 'P_std' : 'P';
+  const lowerTargetLabel = targetSide.isExpandedStd ? 'Q_std' : 'Q';
+  const lowerEdgeTitle = `${lowerSourceLabel} ⇄ ${lowerTargetLabel}`;
+  const lowerPhiSymbol = lowerIsBothStandard ? 'Φ_std' : 'Φ′';
+  const lowerPsiSymbol = lowerIsBothStandard ? 'Ψ_std' : 'Ψ′';
+
   const activeObligations =
-    effectiveCertScope === 'raw' ? rawObligations : stdObligations;
+    effectiveCertScope === 'raw' ? rawObligations : lowerObligations;
   const activeSourcePres =
-    effectiveCertScope === 'raw' ? sourceSide.raw : flatSourceStd;
+    effectiveCertScope === 'raw' ? sourceSide.raw : sourceLower?.pres ?? null;
   const activeTargetPres =
-    effectiveCertScope === 'raw' ? targetSide.raw : flatTargetStd;
+    effectiveCertScope === 'raw' ? targetSide.raw : targetLower?.pres ?? null;
   const activeVerification =
-    effectiveCertScope === 'raw' ? rawVerification : stdVerification;
+    effectiveCertScope === 'raw' ? rawVerification : lowerVerification;
   const activeDrafts =
-    effectiveCertScope === 'raw' ? rawManualDrafts : stdManualDrafts;
+    effectiveCertScope === 'raw' ? rawManualDrafts : lowerManualDrafts;
   const setActiveDrafts =
-    effectiveCertScope === 'raw' ? setRawManualDrafts : setStdManualDrafts;
+    effectiveCertScope === 'raw' ? setRawManualDrafts : setLowerManualDrafts;
   const activeParsedMaps =
-    effectiveCertScope === 'raw' ? parsedRawMaps : parsedStdMaps;
+    effectiveCertScope === 'raw' ? parsedRawMaps : parsedLowerMaps;
+
+  const activePhiSym = effectiveCertScope === 'raw' ? 'Φ' : lowerPhiSymbol;
+  const activePsiSym = effectiveCertScope === 'raw' ? 'Ψ' : lowerPsiSymbol;
+  const activeSrcName = effectiveCertScope === 'raw' ? 'P' : lowerSourceLabel;
+  const activeTgtName = effectiveCertScope === 'raw' ? 'Q' : lowerTargetLabel;
 
   const addFactor = (key: string) => {
     setActiveDrafts((prev) => ({
@@ -1386,7 +1863,7 @@ export function IsomorphismForm({
     ? [
         ...activeObligations.phiRelators.map((o) => ({
           key: `phi_relator:${o.index}`,
-          label: `${effectiveCertScope === 'raw' ? 'Φ' : 'Φ_std'}(r${intToSubscript(o.index + 1)}) = 1 in ${effectiveCertScope === 'raw' ? 'Q' : 'Q_std'}`,
+          label: `${activePhiSym}(r${intToSubscript(o.index + 1)}) = 1 in ${activeTgtName}`,
           word: o.word,
           relatorCount: activeTargetPres?.relators.length ?? 0,
           relators: activeTargetPres?.relators ?? [],
@@ -1396,7 +1873,7 @@ export function IsomorphismForm({
         })),
         ...activeObligations.psiRelators.map((o) => ({
           key: `psi_relator:${o.index}`,
-          label: `${effectiveCertScope === 'raw' ? 'Ψ' : 'Ψ_std'}(s${intToSubscript(o.index + 1)}) = 1 in ${effectiveCertScope === 'raw' ? 'P' : 'P_std'}`,
+          label: `${activePsiSym}(s${intToSubscript(o.index + 1)}) = 1 in ${activeSrcName}`,
           word: o.word,
           relatorCount: activeSourcePres?.relators.length ?? 0,
           relators: activeSourcePres?.relators ?? [],
@@ -1408,7 +1885,7 @@ export function IsomorphismForm({
           const genSym = letterToString(o.generator ?? o.index + 1, true);
           return {
             key: `psi_phi_id:${o.index}`,
-            label: `${effectiveCertScope === 'raw' ? 'Ψ(Φ(' : 'Ψ_std(Φ_std('}${genSym}))·${genSym}⁻¹ = 1 in ${effectiveCertScope === 'raw' ? 'P' : 'P_std'}`,
+            label: `${activePsiSym}(${activePhiSym}(${genSym}))·${genSym}⁻¹ = 1 in ${activeSrcName}`,
             word: o.word,
             relatorCount: activeSourcePres?.relators.length ?? 0,
             relators: activeSourcePres?.relators ?? [],
@@ -1423,7 +1900,7 @@ export function IsomorphismForm({
           const genSym = letterToString(o.generator ?? o.index + 1, true);
           return {
             key: `phi_psi_id:${o.index}`,
-            label: `${effectiveCertScope === 'raw' ? 'Φ(Ψ(' : 'Φ_std(Ψ_std('}${genSym}))·${genSym}⁻¹ = 1 in ${effectiveCertScope === 'raw' ? 'Q' : 'Q_std'}`,
+            label: `${activePhiSym}(${activePsiSym}(${genSym}))·${genSym}⁻¹ = 1 in ${activeTgtName}`,
             word: o.word,
             relatorCount: activeTargetPres?.relators.length ?? 0,
             relators: activeTargetPres?.relators ?? [],
@@ -1439,13 +1916,13 @@ export function IsomorphismForm({
 
   const rawArrowColor = rawVerification?.result.valid
     ? 'var(--success)'
-    : effectiveCertScope === 'raw' && bothRawReady
+    : expandedEdge === 'raw' || (hasOpenedMap && effectiveCertScope === 'raw')
       ? 'var(--accent)'
       : 'var(--text-muted)';
 
-  const stdArrowColor = stdVerification?.result.valid
+  const lowerArrowColor = lowerVerification?.result.valid
     ? 'var(--success)'
-    : effectiveCertScope === 'std' && bothStdReady
+    : expandedEdge === 'lower' || (hasOpenedMap && effectiveCertScope === 'lower')
       ? 'var(--accent)'
       : 'var(--text-muted)';
 
@@ -1457,17 +1934,27 @@ export function IsomorphismForm({
     const placeholder = isSource
       ? 'r, s | r^3, s^2, srsr'
       : 'x, y | x^2, y^2, (xy)^3';
+    const ref = isSource ? sourceTopRef : targetTopRef;
+
+    const showStandardizeBtn = Boolean(
+      !locked && side.raw && !side.isAlreadyStandard && !side.isExpandedStd
+    );
 
     return (
-      <div className="comm-corner">
-        <div className="flex-between" style={{ marginBottom: '0.35rem' }}>
+      <div
+        ref={ref}
+        className={`comm-corner ${
+          side.isAlreadyStandard ? 'comm-corner-std-ready' : ''
+        } ${!isSource ? 'comm-reveal' : ''}`}
+      >
+        <div className="flex-between" style={{ marginBottom: '0.35rem', gap: '0.4rem' }}>
           <span className="comm-corner-label">{label}</span>
-          {side.raw && (
-            <span
-              className={`badge ${side.stdResult ? 'badge-true' : 'badge-info'}`}
-              style={{ fontSize: '0.7rem' }}
-            >
-              {locked ? 'Standard' : side.stdResult ? 'Standardized' : 'Raw'}
+          {side.raw && side.isAlreadyStandard && side.stdResult && (
+            <span className="muted" style={{ fontSize: '0.75rem' }}>
+              Standard ·{' '}
+              <a href={buildGroupHref(side.stdResult.standard.id)}>
+                {side.stdResult.standard.id} ↗
+              </a>
             </span>
           )}
         </div>
@@ -1501,7 +1988,7 @@ export function IsomorphismForm({
                 {side.parseError}
               </div>
             )}
-            <div style={{ marginTop: '0.45rem', minHeight: '1.4rem' }}>
+            <div style={{ marginTop: '0.45rem', minHeight: '1.35rem' }}>
               {side.raw ? (
                 <span className="math-expr" style={{ fontSize: '0.92rem' }}>
                   {formatRawPresentation(side.raw, wordStyle)}
@@ -1512,6 +1999,17 @@ export function IsomorphismForm({
                 </span>
               ) : null}
             </div>
+            {showStandardizeBtn && (
+              <div style={{ marginTop: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => handleStandardizeSide(which)}
+                >
+                  Standardize {isSource ? 'P' : 'Q'}
+                </button>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -1521,78 +2019,65 @@ export function IsomorphismForm({
   const renderVerticalEdge = (which: 'source' | 'target') => {
     const isSource = which === 'source';
     const side = isSource ? sourceSide : targetSide;
-    const locked = isSource && lockSource;
-    const flatStd = side.stdResult
-      ? flattenStandardPresentation(side.stdResult.standard)
-      : null;
-    const arrowColor = side.stdResult ? 'var(--accent)' : 'var(--text-muted)';
+    if (!side.isExpandedStd || !side.stdResult || !side.raw) return null;
+
+    const flatStd = flattenStandardPresentation(side.stdResult.standard);
 
     return (
-      <div className="comm-edge-v">
-        <VerticalDoubleArrowSvg color={arrowColor} />
+      <div
+        className={`comm-edge-v comm-reveal ${
+          isSource ? 'comm-grid-v-left' : 'comm-grid-v-right'
+        }`}
+      >
+        <VerticalDoubleArrowSvg color="var(--accent)" />
         <div className="comm-edge-v-info">
           <div className="flex-row" style={{ gap: '0.35rem' }}>
             <span className="comm-map-symbol">
               α<sub>{isSource ? 'P' : 'Q'}</sub>
             </span>
-            {side.stdResult && (
-              <span style={{ color: 'var(--success)', fontWeight: 700 }} title="Witnessed standardization">
-                ✓
-              </span>
+          </div>
+          <div
+            style={{
+              fontFamily: 'var(--mono)',
+              fontSize: '0.78rem',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <div>
+              {formatMapSummary(
+                side.stdResult.toStandard,
+                side.raw.generators,
+                wordStyle
+              )}
+            </div>
+            <div>
+              {formatMapSummary(
+                side.stdResult.fromStandard,
+                flatStd.generators,
+                wordStyle
+              )}
+            </div>
+            {side.stdResult.eliminatedAbbreviations.length > 0 && (
+              <div
+                style={{
+                  fontFamily: 'var(--sans)',
+                  fontSize: '0.74rem',
+                  marginTop: '0.15rem',
+                }}
+              >
+                Eliminated:{' '}
+                {side.stdResult.eliminatedAbbreviations
+                  .map(
+                    (ab) =>
+                      `${letterToString(ab.generator, true)}=${wordToDisplay(
+                        ab.replacement,
+                        wordStyle
+                      )}`
+                  )
+                  .join(', ')}
+              </div>
             )}
           </div>
-
-          {locked ? (
-            <span className="muted" style={{ fontSize: '0.78rem' }}>
-              identity (already standard)
-            </span>
-          ) : !side.raw ? (
-            <span className="muted" style={{ fontSize: '0.78rem' }}>
-              Enter {isSource ? 'P' : 'Q'} first
-            </span>
-          ) : !side.stdResult ? (
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              style={{ alignSelf: 'flex-start', marginTop: '0.15rem' }}
-              onClick={() => handleStandardizeSide(which)}
-            >
-              Standardize {isSource ? 'P' : 'Q'}
-            </button>
-          ) : (
-            flatStd && (
-              <div style={{ fontFamily: 'var(--mono)', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                <div>
-                  {formatMapSummary(
-                    side.stdResult.toStandard,
-                    side.raw.generators,
-                    wordStyle
-                  )}
-                </div>
-                <div>
-                  {formatMapSummary(
-                    side.stdResult.fromStandard,
-                    flatStd.generators,
-                    wordStyle
-                  )}
-                </div>
-                {side.stdResult.eliminatedAbbreviations.length > 0 && (
-                  <div style={{ fontFamily: 'var(--sans)', fontSize: '0.74rem', marginTop: '0.15rem' }}>
-                    Eliminated:{' '}
-                    {side.stdResult.eliminatedAbbreviations
-                      .map(
-                        (ab) =>
-                          `${letterToString(ab.generator, true)}=${wordToDisplay(
-                            ab.replacement,
-                            wordStyle
-                          )}`
-                      )
-                      .join(', ')}
-                  </div>
-                )}
-              </div>
-            )
-          )}
         </div>
       </div>
     );
@@ -1601,330 +2086,458 @@ export function IsomorphismForm({
   const renderStdCorner = (which: 'source' | 'target') => {
     const isSource = which === 'source';
     const side = isSource ? sourceSide : targetSide;
+    if (!side.isExpandedStd || !side.stdResult) return null;
+
+    const ref = isSource ? sourceBottomRef : targetBottomRef;
 
     return (
       <div
-        className={`comm-corner ${side.stdResult ? 'comm-corner-std-ready' : ''}`}
+        ref={ref}
+        className={`comm-corner comm-corner-std-ready comm-reveal ${
+          isSource ? 'comm-grid-bot-left' : 'comm-grid-bot-right'
+        }`}
       >
         <div className="flex-between" style={{ marginBottom: '0.35rem' }}>
           <span className="comm-corner-label">
             Standard {isSource ? 'P' : 'Q'}
             <sub>std</sub>
           </span>
-          {side.stdResult && (
-            <a
-              href={buildGroupHref(side.stdResult.standard.id)}
-              style={{ fontSize: '0.76rem' }}
-            >
-              Entry ↗
-            </a>
+          <a
+            href={buildGroupHref(side.stdResult.standard.id)}
+            style={{ fontSize: '0.76rem' }}
+          >
+            Entry ↗
+          </a>
+        </div>
+        <PresentationDisplay
+          presentation={side.stdResult.standard}
+          showFactors={false}
+        />
+      </div>
+    );
+  };
+
+  const renderMorphismBody = (opts: {
+    edge: 'raw' | 'lower';
+    phiSym: ReactNode;
+    psiSym: ReactNode;
+    sourcePres: RawPresentation;
+    targetPres: RawPresentation;
+    phiInputs: Record<number, string>;
+    psiInputs: Record<number, string>;
+    onChange: (dir: 'phi' | 'psi', gen: number, val: string) => void;
+    parsedError: string | null;
+    verification: ScopedVerification | null;
+    arrowColor: string;
+    isDiagonal?: boolean;
+    diagDir?: 'up-right' | 'down-right';
+  }) => {
+    const isExpanded = expandedEdge === opts.edge;
+    const isSelected = hasOpenedMap && effectiveCertScope === opts.edge;
+
+    const forwardArrowHint =
+      opts.isDiagonal && opts.diagDir === 'up-right'
+        ? '↗'
+        : opts.isDiagonal && opts.diagDir === 'down-right'
+          ? '↘'
+          : null;
+    const inverseArrowHint =
+      opts.isDiagonal && opts.diagDir === 'up-right'
+        ? '↙'
+        : opts.isDiagonal && opts.diagDir === 'down-right'
+          ? '↖'
+          : null;
+
+    const hasPhiEntered =
+      opts.sourcePres.generators.length === 0 ||
+      opts.sourcePres.generators.some(
+        (g) => (opts.phiInputs[g] ?? '').trim() !== ''
+      );
+    const hasPsiEntered =
+      opts.targetPres.generators.length === 0 ||
+      opts.targetPres.generators.some(
+        (g) => (opts.psiInputs[g] ?? '').trim() !== ''
+      );
+
+    if (!isExpanded) {
+      return (
+        <div
+          role="button"
+          tabIndex={0}
+          className={`comm-edge-h comm-edge-compact ${
+            isSelected ? 'is-selected' : ''
+          } ${opts.isDiagonal ? 'comm-diag-card' : ''}`}
+          onClick={() => handleOpenEdge(opts.edge)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleOpenEdge(opts.edge);
+            }
+          }}
+        >
+          <div
+            className={`comm-map-line comm-map-phi ${
+              swapPulse ? 'is-swap-pulse' : ''
+            }`}
+          >
+            <div className="comm-map-entries">
+              <span className="comm-map-symbol">
+                {opts.phiSym}
+                {forwardArrowHint ? ` ${forwardArrowHint}` : ''}
+              </span>
+              {hasPhiEntered ? (
+                <span className="comm-map-summary">
+                  {formatInputStringsSummary(
+                    opts.phiInputs,
+                    opts.sourcePres.generators,
+                    wordStyle
+                  )}
+                </span>
+              ) : (
+                <span className="muted" style={{ fontSize: '0.78rem' }}>
+                  Click to define mapping
+                </span>
+              )}
+            </div>
+            {opts.verification?.result.valid && (
+              <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
+                ✓ Verified
+              </span>
+            )}
+          </div>
+
+          {!opts.isDiagonal && (
+            <>
+              <RightArrowSvg color={opts.arrowColor} />
+              <LeftArrowSvg color={opts.arrowColor} />
+            </>
+          )}
+
+          <div
+            className={`comm-map-line comm-map-psi ${
+              swapPulse ? 'is-swap-pulse' : ''
+            }`}
+          >
+            <div className="comm-map-entries">
+              <span className="comm-map-symbol">
+                {opts.psiSym}
+                {inverseArrowHint ? ` ${inverseArrowHint}` : ''}
+              </span>
+              {hasPsiEntered ? (
+                <span className="comm-map-summary">
+                  {formatInputStringsSummary(
+                    opts.psiInputs,
+                    opts.targetPres.generators,
+                    wordStyle
+                  )}
+                </span>
+              ) : (
+                <span className="muted" style={{ fontSize: '0.78rem' }}>
+                  inverse map
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        className={`comm-edge-h is-selected ${
+          opts.isDiagonal ? 'comm-diag-card' : ''
+        }`}
+        onClick={() => {
+          setCertScope(opts.edge);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            setCertScope(opts.edge);
+          }
+        }}
+      >
+        <div
+          className={`comm-map-line comm-map-phi ${
+            swapPulse ? 'is-swap-pulse' : ''
+          }`}
+        >
+          <div className="comm-map-entries">
+            <span className="comm-map-symbol">
+              {opts.phiSym}
+              {forwardArrowHint ? ` ${forwardArrowHint}` : ''}:
+            </span>
+            {opts.sourcePres.generators.length === 0 ? (
+              <span className="muted" style={{ fontSize: '0.78rem' }}>
+                trivial
+              </span>
+            ) : (
+              opts.sourcePres.generators.map((g, idx) => (
+                <label
+                  key={`${opts.edge}-phi-${g}`}
+                  className="comm-gen-pair"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span className="comm-gen-label">
+                    {letterToString(g, true)}↦
+                  </span>
+                  <input
+                    className="comm-gen-input"
+                    autoFocus={idx === 0}
+                    value={opts.phiInputs[g] ?? ''}
+                    onChange={(e) => opts.onChange('phi', g, e.target.value)}
+                    spellCheck={false}
+                  />
+                </label>
+              ))
+            )}
+          </div>
+          {opts.verification?.result.valid && (
+            <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
+              ✓ Verified
+            </span>
           )}
         </div>
-        {side.stdResult ? (
-          <PresentationDisplay
-            presentation={side.stdResult.standard}
-            showFactors={false}
-          />
-        ) : (
-          <div className="muted" style={{ fontSize: '0.82rem', fontStyle: 'italic' }}>
-            Not standardized yet
+
+        {!opts.isDiagonal && (
+          <>
+            <RightArrowSvg color={opts.arrowColor} />
+            <LeftArrowSvg color={opts.arrowColor} />
+          </>
+        )}
+
+        <div
+          className={`comm-map-line comm-map-psi ${
+            swapPulse ? 'is-swap-pulse' : ''
+          }`}
+        >
+          <div className="comm-map-entries">
+            <span className="comm-map-symbol">
+              {opts.psiSym}
+              {inverseArrowHint ? ` ${inverseArrowHint}` : ''}:
+            </span>
+            {opts.targetPres.generators.length === 0 ? (
+              <span className="muted" style={{ fontSize: '0.78rem' }}>
+                trivial
+              </span>
+            ) : (
+              opts.targetPres.generators.map((g) => (
+                <label
+                  key={`${opts.edge}-psi-${g}`}
+                  className="comm-gen-pair"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <span className="comm-gen-label">
+                    {letterToString(g, true)}↦
+                  </span>
+                  <input
+                    className="comm-gen-input"
+                    value={opts.psiInputs[g] ?? ''}
+                    onChange={(e) => opts.onChange('psi', g, e.target.value)}
+                    spellCheck={false}
+                  />
+                </label>
+              ))
+            )}
+          </div>
+        </div>
+
+        {opts.parsedError && (
+          <div
+            style={{
+              marginTop: '0.3rem',
+              fontSize: '0.76rem',
+              color: 'var(--danger)',
+            }}
+          >
+            {opts.parsedError}
           </div>
         )}
       </div>
     );
   };
 
-  const centerHub = (() => {
-    if (!bothRawReady) {
-      return {
-        symbol: '↺',
-        color: 'var(--text-muted)',
-        title: 'Commutative Square',
-        sub: 'Enter Source P and Target Q to begin',
-      };
-    }
-    if (!bothStdReady && !rawVerification?.result.valid) {
-      return {
-        symbol: '↓',
-        color: 'var(--accent)',
-        title: 'Raw isomorphism ready',
-        sub: 'Verify top arrows now, or standardize P & Q to lift',
-      };
-    }
-    if (!bothStdReady && rawVerification?.result.valid) {
-      return {
-        symbol: '↓',
-        color: 'var(--success)',
-        title: 'Raw P ≅ Q verified',
-        sub: 'Standardize both sides to auto-lift the certificate',
-      };
-    }
-    if (bothStdReady && !stdVerification?.result.valid) {
-      return {
-        symbol: '↺',
-        color: 'var(--accent)',
-        title: 'Square commutes',
-        sub:
-          lastEditedEdge === 'raw'
-            ? 'Maps lifted top → bottom · verify either edge'
-            : 'Maps pulled bottom → top · verify either edge',
-      };
-    }
-    return {
-      symbol: '✓',
-      color: 'var(--success)',
-      title: 'Square commutes · Certified',
-      sub: 'Ready to link P_std ≅ Q_std in the Atlas',
-    };
-  })();
+  const showToolbar = showTarget && !lockSource;
+  const showVerifyStrip = bothRawReady && hasOpenedMap;
+
+  const lowerPhiElement = lowerIsBothStandard ? (
+    <>
+      Φ<sub>std</sub>
+    </>
+  ) : (
+    <>Φ′</>
+  );
+  const lowerPsiElement = lowerIsBothStandard ? (
+    <>
+      Ψ<sub>std</sub>
+    </>
+  ) : (
+    <>Ψ′</>
+  );
 
   return (
     <div className="comm-square-shell">
-      <div className="comm-square-toolbar">
-        <span className="muted" style={{ fontSize: '0.82rem' }}>
-          Click either horizontal morphism to select it for verification below
-        </span>
-        {!lockSource && (
+      {showToolbar && (
+        <div className="comm-square-toolbar">
+          <span className="muted" style={{ fontSize: '0.82rem' }}>
+            {!bothRawReady
+              ? 'Enter Target Q to define the isomorphism'
+              : !hasOpenedMap
+                ? 'Click the arrows to enter Φ and Ψ'
+                : hasLowerEdge
+                  ? 'Click either morphism to edit or verify it'
+                  : 'Φ maps Source → Target · Ψ maps Target → Source'}
+          </span>
           <button
             type="button"
             className="btn btn-sm"
             disabled={!sourceSide.inputText && !targetSide.inputText}
             onClick={handleSwapSourceTarget}
-            title="Swap Source and Target presentations along with Φ and Ψ"
+            title="Swap Source and Target presentations"
           >
-            ⇄ Swap Source ↔ Target
+            <span
+              className={`comm-swap-icon ${swapPulse ? 'is-swap-pulse' : ''}`}
+              aria-hidden="true"
+            >
+              ⇄
+            </span>{' '}
+            Swap Source ↔ Target
           </button>
-        )}
-      </div>
-
-      {/* OPEN 3x3 COMMUTATIVE SQUARE */}
-      <div className="comm-square-canvas">
-        <div className="comm-square-grid">
-          {/* ROW 1: Source P (left) | Raw Morphism Φ/Ψ (middle) | Target Q (right) */}
-          {renderRawCorner('source')}
-
-          <div
-            role="button"
-            tabIndex={0}
-            className={`comm-edge-h ${effectiveCertScope === 'raw' && bothRawReady ? 'is-selected' : ''}`}
-            onClick={() => setCertScope('raw')}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') setCertScope('raw');
-            }}
-          >
-            <div className="comm-map-line">
-              <div className="comm-map-entries">
-                <span className="comm-map-symbol">Φ:</span>
-                {!bothRawReady || !sourceSide.raw ? (
-                  <span className="muted" style={{ fontSize: '0.78rem', fontStyle: 'italic' }}>
-                    Enter P &amp; Q
-                  </span>
-                ) : sourceSide.raw.generators.length === 0 ? (
-                  <span className="muted" style={{ fontSize: '0.78rem' }}>trivial</span>
-                ) : (
-                  sourceSide.raw.generators.map((g) => (
-                    <label
-                      key={`raw-phi-${g}`}
-                      className="comm-gen-pair"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span className="comm-gen-label">
-                        {letterToString(g, true)}↦
-                      </span>
-                      <input
-                        className="comm-gen-input"
-                        value={rawPhiInputs[g] ?? ''}
-                        onChange={(e) =>
-                          handleRawMapInputChange('phi', g, e.target.value)
-                        }
-                        placeholder="1"
-                        spellCheck={false}
-                      />
-                    </label>
-                  ))
-                )}
-              </div>
-              {rawVerification?.result.valid && (
-                <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
-                  {rawVerification.origin === 'induced' ? '✓ Induced' : '✓ Verified'}
-                </span>
-              )}
-            </div>
-
-            <RightArrowSvg color={rawArrowColor} />
-            <LeftArrowSvg color={rawArrowColor} />
-
-            <div className="comm-map-line">
-              <div className="comm-map-entries">
-                <span className="comm-map-symbol">Ψ:</span>
-                {!bothRawReady || !targetSide.raw ? (
-                  <span className="muted" style={{ fontSize: '0.78rem', fontStyle: 'italic' }}>
-                    inverse map
-                  </span>
-                ) : targetSide.raw.generators.length === 0 ? (
-                  <span className="muted" style={{ fontSize: '0.78rem' }}>trivial</span>
-                ) : (
-                  targetSide.raw.generators.map((g) => (
-                    <label
-                      key={`raw-psi-${g}`}
-                      className="comm-gen-pair"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span className="comm-gen-label">
-                        {letterToString(g, true)}↦
-                      </span>
-                      <input
-                        className="comm-gen-input"
-                        value={rawPsiInputs[g] ?? ''}
-                        onChange={(e) =>
-                          handleRawMapInputChange('psi', g, e.target.value)
-                        }
-                        placeholder="1"
-                        spellCheck={false}
-                      />
-                    </label>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {bothRawReady && parsedRawMaps.error && (
-              <div style={{ marginTop: '0.3rem', fontSize: '0.76rem', color: 'var(--danger)' }}>
-                {parsedRawMaps.error}
-              </div>
-            )}
-          </div>
-
-          {renderRawCorner('target')}
-
-          {/* ROW 2: Vertical α_P (left) | Center Hub (middle) | Vertical α_Q (right) */}
-          {renderVerticalEdge('source')}
-
-          <div className="comm-center-hub">
-            <div className="comm-center-symbol" style={{ color: centerHub.color }}>
-              {centerHub.symbol}
-            </div>
-            <div style={{ fontSize: '0.82rem', fontWeight: 650 }}>
-              {centerHub.title}
-            </div>
-            <div className="muted" style={{ fontSize: '0.76rem', marginTop: '0.15rem' }}>
-              {centerHub.sub}
-            </div>
-          </div>
-
-          {renderVerticalEdge('target')}
-
-          {/* ROW 3: Standard P_std (left) | Standard Morphism Φ_std/Ψ_std (middle) | Standard Q_std (right) */}
-          {renderStdCorner('source')}
-
-          <div
-            role="button"
-            tabIndex={bothStdReady ? 0 : -1}
-            className={`comm-edge-h ${
-              !bothStdReady
-                ? 'is-disabled'
-                : effectiveCertScope === 'std'
-                  ? 'is-selected'
-                  : ''
-            }`}
-            onClick={() => {
-              if (bothStdReady) setCertScope('std');
-            }}
-            onKeyDown={(e) => {
-              if (bothStdReady && (e.key === 'Enter' || e.key === ' ')) {
-                setCertScope('std');
-              }
-            }}
-          >
-            <div className="comm-map-line">
-              <div className="comm-map-entries">
-                <span className="comm-map-symbol">
-                  Φ<sub>std</sub>:
-                </span>
-                {!bothStdReady || !flatSourceStd ? (
-                  <span className="muted" style={{ fontSize: '0.78rem', fontStyle: 'italic' }}>
-                    Standardize P &amp; Q to lift
-                  </span>
-                ) : flatSourceStd.generators.length === 0 ? (
-                  <span className="muted" style={{ fontSize: '0.78rem' }}>trivial</span>
-                ) : (
-                  flatSourceStd.generators.map((g) => (
-                    <label
-                      key={`std-phi-${g}`}
-                      className="comm-gen-pair"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span className="comm-gen-label">
-                        {letterToString(g, true)}↦
-                      </span>
-                      <input
-                        className="comm-gen-input"
-                        value={stdPhiInputs[g] ?? ''}
-                        onChange={(e) =>
-                          handleStdMapInputChange('phi', g, e.target.value)
-                        }
-                        placeholder="1"
-                        spellCheck={false}
-                      />
-                    </label>
-                  ))
-                )}
-              </div>
-              {stdVerification?.result.valid && (
-                <span className="badge badge-true" style={{ fontSize: '0.7rem' }}>
-                  {stdVerification.origin === 'induced' ? '✓ Auto-Lifted' : '✓ Verified'}
-                </span>
-              )}
-            </div>
-
-            <RightArrowSvg color={stdArrowColor} />
-            <LeftArrowSvg color={stdArrowColor} />
-
-            <div className="comm-map-line">
-              <div className="comm-map-entries">
-                <span className="comm-map-symbol">
-                  Ψ<sub>std</sub>:
-                </span>
-                {!bothStdReady || !flatTargetStd ? (
-                  <span className="muted" style={{ fontSize: '0.78rem', fontStyle: 'italic' }}>
-                    induced inverse
-                  </span>
-                ) : flatTargetStd.generators.length === 0 ? (
-                  <span className="muted" style={{ fontSize: '0.78rem' }}>trivial</span>
-                ) : (
-                  flatTargetStd.generators.map((g) => (
-                    <label
-                      key={`std-psi-${g}`}
-                      className="comm-gen-pair"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span className="comm-gen-label">
-                        {letterToString(g, true)}↦
-                      </span>
-                      <input
-                        className="comm-gen-input"
-                        value={stdPsiInputs[g] ?? ''}
-                        onChange={(e) =>
-                          handleStdMapInputChange('psi', g, e.target.value)
-                        }
-                        placeholder="1"
-                        spellCheck={false}
-                      />
-                    </label>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {bothStdReady && parsedStdMaps.error && (
-              <div style={{ marginTop: '0.3rem', fontSize: '0.76rem', color: 'var(--danger)' }}>
-                {parsedStdMaps.error}
-              </div>
-            )}
-          </div>
-
-          {renderStdCorner('target')}
         </div>
+      )}
+
+      <div className="comm-square-canvas">
+        {topology === 'source-only' ? (
+          <div className="comm-single-stage">{renderRawCorner('source')}</div>
+        ) : (
+          <div
+            className={`comm-square-grid ${
+              topology === 'left-triangle'
+                ? 'is-left-triangle'
+                : topology === 'right-triangle'
+                  ? 'is-right-triangle'
+                  : topology === 'square'
+                    ? 'is-square'
+                    : 'is-single-row'
+            }`}
+          >
+            {/* ROW 1: Source P (col 1) | Horizontal morphism or subtle connector (col 2) | Target Q (col 3) */}
+            <div className="comm-grid-top-left">{renderRawCorner('source')}</div>
+
+            <div className="comm-grid-top-mid">
+              {bothRawReady && sourceSide.raw && targetSide.raw ? (
+                <div className="comm-reveal">
+                  {renderMorphismBody({
+                    edge: 'raw',
+                    phiSym: <>Φ</>,
+                    psiSym: <>Ψ</>,
+                    sourcePres: sourceSide.raw,
+                    targetPres: targetSide.raw,
+                    phiInputs: rawPhiInputs,
+                    psiInputs: rawPsiInputs,
+                    onChange: handleRawMapInputChange,
+                    parsedError: parsedRawMaps.error,
+                    verification: rawVerification,
+                    arrowColor: rawArrowColor,
+                  })}
+                </div>
+              ) : (
+                <div className="comm-pending-connector" aria-hidden="true">
+                  <span className="comm-pending-line" />
+                </div>
+              )}
+            </div>
+
+            <div className="comm-grid-top-right">{renderRawCorner('target')}</div>
+
+            {/* ROW 2 & 3: Vertical standardization edges, bottom standard corners, and diagonal/bottom morphism */}
+            {sourceSide.isExpandedStd && renderVerticalEdge('source')}
+            {targetSide.isExpandedStd && renderVerticalEdge('target')}
+
+            {topology === 'square' && (
+              <div className="comm-center-hub comm-grid-center comm-reveal">
+                <div
+                  className="comm-center-symbol"
+                  style={{
+                    color: atlasReadyVerification
+                      ? 'var(--success)'
+                      : 'var(--text-muted)',
+                  }}
+                >
+                  {atlasReadyVerification ? '✓' : '↺'}
+                </div>
+                <div className="muted" style={{ fontSize: '0.76rem' }}>
+                  {atlasReadyVerification
+                    ? 'Certified'
+                    : 'Commutative square'}
+                </div>
+              </div>
+            )}
+
+            {sourceSide.isExpandedStd && renderStdCorner('source')}
+            {targetSide.isExpandedStd && renderStdCorner('target')}
+
+            {/* Commuting Triangle Diagonal (Left Triangle: P_std ⇄ Q, Right Triangle: P ⇄ Q_std) */}
+            {(topology === 'left-triangle' || topology === 'right-triangle') &&
+              sourceLower &&
+              targetLower && (
+                <div
+                  ref={diagCellRef}
+                  className={`comm-diag-cell comm-reveal ${
+                    topology === 'left-triangle'
+                      ? 'comm-grid-diag-left'
+                      : 'comm-grid-diag-right'
+                  }`}
+                >
+                  <DiagonalDoubleArrowSvg
+                    direction={
+                      topology === 'left-triangle' ? 'up-right' : 'down-right'
+                    }
+                    color={lowerArrowColor}
+                    containerRef={diagCellRef}
+                  />
+                  <div className="comm-diag-overlay">
+                    {renderMorphismBody({
+                      edge: 'lower',
+                      phiSym: lowerPhiElement,
+                      psiSym: lowerPsiElement,
+                      sourcePres: sourceLower.pres,
+                      targetPres: targetLower.pres,
+                      phiInputs: lowerPhiInputs,
+                      psiInputs: lowerPsiInputs,
+                      onChange: handleLowerMapInputChange,
+                      parsedError: parsedLowerMaps.error,
+                      verification: lowerVerification,
+                      arrowColor: lowerArrowColor,
+                      isDiagonal: true,
+                      diagDir:
+                        topology === 'left-triangle' ? 'up-right' : 'down-right',
+                    })}
+                  </div>
+                </div>
+              )}
+
+            {/* Full Square Bottom Edge (P_std ⇄ Q_std) */}
+            {topology === 'square' && sourceLower && targetLower && (
+              <div className="comm-grid-bot-mid comm-reveal">
+                {renderMorphismBody({
+                  edge: 'lower',
+                  phiSym: lowerPhiElement,
+                  psiSym: lowerPsiElement,
+                  sourcePres: sourceLower.pres,
+                  targetPres: targetLower.pres,
+                  phiInputs: lowerPhiInputs,
+                  psiInputs: lowerPsiInputs,
+                  onChange: handleLowerMapInputChange,
+                  parsedError: parsedLowerMaps.error,
+                  verification: lowerVerification,
+                  arrowColor: lowerArrowColor,
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {conflicts.length > 0 && (
@@ -1933,47 +2546,62 @@ export function IsomorphismForm({
         </div>
       )}
 
-      {/* ATTACHED VERIFICATION & LINKING STRIP */}
-      <div className="comm-verify-strip">
-        <div className="flex-between" style={{ marginBottom: bothRawReady ? '0.75rem' : 0 }}>
-          <div className="flex-row" style={{ gap: '0.5rem' }}>
-            <span style={{ fontWeight: 650, fontSize: '0.86rem' }}>Certify:</span>
-            <div className="scope-pills" role="tablist" aria-label="Certificate edge">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveCertScope === 'raw'}
-                className={`scope-pill ${effectiveCertScope === 'raw' ? 'active' : ''}`}
-                onClick={() => setCertScope('raw')}
-              >
-                Top: Raw (P ⇄ Q)
-                {rawVerification?.result.valid && (
-                  <span style={{ color: 'var(--success)' }}>✓</span>
-                )}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={effectiveCertScope === 'std'}
-                disabled={!bothStdReady}
-                className={`scope-pill ${effectiveCertScope === 'std' ? 'active' : ''}`}
-                onClick={() => setCertScope('std')}
-                title={
-                  bothStdReady
-                    ? 'Verify directly on the standard presentations'
-                    : 'Standardize both Source and Target to unlock'
-                }
-              >
-                Bottom: Standard (P_std ⇄ Q_std)
-                {stdVerification?.result.valid && (
-                  <span style={{ color: 'var(--success)' }}>✓</span>
-                )}
-              </button>
+      {/* VERIFICATION & LINKING STRIP (only revealed after opening a mapping) */}
+      {showVerifyStrip && (
+        <div className="comm-verify-strip comm-reveal">
+          <div className="flex-between" style={{ marginBottom: '0.75rem', gap: '0.5rem' }}>
+            <div className="flex-row" style={{ gap: '0.5rem' }}>
+              <span style={{ fontWeight: 650, fontSize: '0.86rem' }}>
+                Verify:
+              </span>
+              {hasLowerEdge ? (
+                <div
+                  className="scope-pills"
+                  role="tablist"
+                  aria-label="Certificate edge"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveCertScope === 'raw'}
+                    className={`scope-pill ${
+                      effectiveCertScope === 'raw' ? 'active' : ''
+                    }`}
+                    onClick={() => handleOpenEdge('raw')}
+                  >
+                    Top (P ⇄ Q)
+                    {rawVerification?.result.valid && (
+                      <span style={{ color: 'var(--success)' }}>✓</span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveCertScope === 'lower'}
+                    className={`scope-pill ${
+                      effectiveCertScope === 'lower' ? 'active' : ''
+                    }`}
+                    onClick={() => handleOpenEdge('lower')}
+                  >
+                    {topology === 'square' ? 'Bottom' : 'Diagonal'} (
+                    {lowerEdgeTitle})
+                    {lowerVerification?.result.valid && (
+                      <span style={{ color: 'var(--success)' }}>✓</span>
+                    )}
+                  </button>
+                </div>
+              ) : (
+                <span className="muted" style={{ fontSize: '0.84rem' }}>
+                  P ⇄ Q
+                </span>
+              )}
             </div>
-          </div>
 
-          {bothRawReady && (
-            <div className="scope-pills" role="tablist" aria-label="Verification method">
+            <div
+              className="scope-pills"
+              role="tablist"
+              aria-label="Verification method"
+            >
               <button
                 type="button"
                 role="tab"
@@ -1993,271 +2621,264 @@ export function IsomorphismForm({
                 Manual Witnesses ({activeObligationRows.length})
               </button>
             </div>
-          )}
-        </div>
+          </div>
 
-        {!bothRawReady ? (
-          <p className="muted" style={{ margin: '0.5rem 0 0', fontSize: '0.84rem' }}>
-            Enter both Source P and Target Q at the top corners to edit the isomorphism along
-            the arrows and verify certificates.
-          </p>
-        ) : (
-          <>
-            {mode === 'auto' ? (
-              <div className="flex-row" style={{ gap: '0.65rem' }}>
-                <label className="muted" style={{ fontSize: '0.82rem' }}>
-                  Timeout (ms):{' '}
-                  <input
-                    type="number"
-                    className="input"
-                    style={{
-                      width: 88,
-                      display: 'inline-block',
-                      padding: '0.3rem 0.45rem',
-                      fontSize: '0.84rem',
-                    }}
-                    value={timeoutMs}
-                    min={500}
-                    max={30000}
-                    step={500}
-                    onChange={(e) => setTimeoutMs(Number(e.target.value) || 4000)}
-                  />
-                </label>
-                <label className="muted" style={{ fontSize: '0.82rem' }}>
-                  Max rules:{' '}
-                  <input
-                    type="number"
-                    className="input"
-                    style={{
-                      width: 88,
-                      display: 'inline-block',
-                      padding: '0.3rem 0.45rem',
-                      fontSize: '0.84rem',
-                    }}
-                    value={maxRules}
-                    min={100}
-                    max={20000}
-                    step={500}
-                    onChange={(e) => setMaxRules(Number(e.target.value) || 2500)}
-                  />
-                </label>
+          {mode === 'auto' ? (
+            <div className="flex-row" style={{ gap: '0.65rem' }}>
+              <label className="muted" style={{ fontSize: '0.82rem' }}>
+                Timeout (ms):{' '}
+                <input
+                  type="number"
+                  className="input"
+                  style={{
+                    width: 88,
+                    display: 'inline-block',
+                    padding: '0.3rem 0.45rem',
+                    fontSize: '0.84rem',
+                  }}
+                  value={timeoutMs}
+                  min={500}
+                  max={30000}
+                  step={500}
+                  onChange={(e) => setTimeoutMs(Number(e.target.value) || 4000)}
+                />
+              </label>
+              <label className="muted" style={{ fontSize: '0.82rem' }}>
+                Max rules:{' '}
+                <input
+                  type="number"
+                  className="input"
+                  style={{
+                    width: 88,
+                    display: 'inline-block',
+                    padding: '0.3rem 0.45rem',
+                    fontSize: '0.84rem',
+                  }}
+                  value={maxRules}
+                  min={100}
+                  max={20000}
+                  step={500}
+                  onChange={(e) => setMaxRules(Number(e.target.value) || 2500)}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={busy || !activeParsedMaps.phi || !activeParsedMaps.psi}
+                onClick={handleAutoVerify}
+              >
+                {busy
+                  ? 'Searching for witness...'
+                  : `Auto-Verify (${activeSrcName} ⇄ ${activeTgtName})`}
+              </button>
+              {busy && (
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={busy || !activeParsedMaps.phi || !activeParsedMaps.psi}
-                  onClick={handleAutoVerify}
+                  className="btn btn-danger btn-sm"
+                  onClick={() => {
+                    cancelActiveMathWorker();
+                    setBusy(false);
+                  }}
                 >
-                  {busy
-                    ? 'Searching for witness...'
-                    : effectiveCertScope === 'raw'
-                      ? 'Auto-Verify Raw (P ⇄ Q)'
-                      : 'Auto-Verify Standard (P_std ⇄ Q_std)'}
+                  Cancel
                 </button>
-                {busy && (
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    onClick={() => {
-                      cancelActiveMathWorker();
-                      setBusy(false);
+              )}
+            </div>
+          ) : (
+            <div>
+              <p className="muted" style={{ marginTop: 0, fontSize: '0.82rem' }}>
+                For each obligation word <code>w</code> on{' '}
+                <strong>
+                  {activeSrcName} ⇄ {activeTgtName}
+                </strong>
+                , specify conjugate factors <code>uᵢ · rⱼ^εᵢ · uᵢ⁻¹</code> whose
+                free-group product equals <code>w</code>. Empty words (<code>ε</code>)
+                require 0 factors.
+              </p>
+              {activeObligationRows.map((row) => {
+                const factors = activeDrafts[row.key] ?? [];
+                return (
+                  <div
+                    key={row.key}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      padding: '0.65rem',
+                      marginBottom: '0.5rem',
+                      background: 'var(--surface)',
                     }}
                   >
-                    Cancel
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div>
-                <p className="muted" style={{ marginTop: 0, fontSize: '0.82rem' }}>
-                  For each obligation word <code>w</code> on{' '}
-                  <strong>
-                    {effectiveCertScope === 'raw' ? 'P ⇄ Q' : 'P_std ⇄ Q_std'}
-                  </strong>
-                  , specify conjugate factors <code>uᵢ · rⱼ^εᵢ · uᵢ⁻¹</code> whose
-                  free-group product equals <code>w</code>. Empty words (<code>ε</code>)
-                  require 0 factors.
-                </p>
-                {activeObligationRows.map((row) => {
-                  const factors = activeDrafts[row.key] ?? [];
-                  return (
                     <div
-                      key={row.key}
-                      style={{
-                        border: '1px solid var(--border)',
-                        borderRadius: 8,
-                        padding: '0.65rem',
-                        marginBottom: '0.5rem',
-                        background: 'var(--surface)',
-                      }}
+                      className="flex-between"
+                      style={{ marginBottom: '0.35rem' }}
                     >
-                      <div className="flex-between" style={{ marginBottom: '0.35rem' }}>
-                        <div style={{ fontSize: '0.86rem' }}>
-                          <strong>{row.label}</strong>:{' '}
-                          <span className="math-expr" style={{ fontSize: '0.86rem' }}>
-                            {wordToDisplay(row.word, wordStyle)}
-                          </span>
-                        </div>
-                        {row.relatorCount > 0 && (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => addFactor(row.key)}
-                          >
-                            + Add Factor
-                          </button>
-                        )}
+                      <div style={{ fontSize: '0.86rem' }}>
+                        <strong>{row.label}</strong>:{' '}
+                        <span className="math-expr" style={{ fontSize: '0.86rem' }}>
+                          {wordToDisplay(row.word, wordStyle)}
+                        </span>
                       </div>
-
-                      {factors.length === 0 ? (
-                        <div className="muted" style={{ fontSize: '0.8rem' }}>
-                          {row.word.length === 0
-                            ? 'Already trivial in the free group (0 factors needed).'
-                            : 'No factors yet.'}
-                        </div>
-                      ) : (
-                        factors.map((f, fIdx) => (
-                          <div
-                            key={fIdx}
-                            className="flex-row"
-                            style={{ marginTop: '0.35rem' }}
-                          >
-                            <input
-                              className="input"
-                              style={{ width: 150 }}
-                              value={f.conjugator}
-                              onChange={(e) =>
-                                updateFactor(row.key, fIdx, {
-                                  conjugator: e.target.value,
-                                })
-                              }
-                              placeholder="conjugator u (or empty)"
-                            />
-                            <select
-                              className="select"
-                              style={{ width: 200 }}
-                              value={f.relatorIndex}
-                              onChange={(e) =>
-                                updateFactor(row.key, fIdx, {
-                                  relatorIndex: Number(e.target.value),
-                                })
-                              }
-                            >
-                              {row.relators.map((rel, rIdx) => (
-                                <option key={rIdx} value={rIdx}>
-                                  {row.relSym}
-                                  {rIdx + 1}: {wordToDisplay(rel, wordStyle)}
-                                </option>
-                              ))}
-                            </select>
-                            <select
-                              className="select"
-                              style={{ width: 80 }}
-                              value={f.sign}
-                              onChange={(e) =>
-                                updateFactor(row.key, fIdx, {
-                                  sign: Number(e.target.value) === -1 ? -1 : 1,
-                                })
-                              }
-                            >
-                              <option value={1}>+1</option>
-                              <option value={-1}>-1</option>
-                            </select>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-danger"
-                              onClick={() => removeFactor(row.key, fIdx)}
-                            >
-                              ×
-                            </button>
-                          </div>
-                        ))
+                      {row.relatorCount > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => addFactor(row.key)}
+                        >
+                          + Add Factor
+                        </button>
                       )}
                     </div>
-                  );
-                })}
 
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={!activeParsedMaps.phi || !activeParsedMaps.psi}
-                  onClick={handleManualVerify}
-                >
-                  Verify {effectiveCertScope === 'raw' ? 'Raw' : 'Standard'} Witnesses
-                  Deterministically
-                </button>
-              </div>
-            )}
-
-            {activeVerification && (
-              <div
-                className={`alert ${
-                  activeVerification.result.valid
-                    ? 'alert-success'
-                    : activeVerification.result.status === 'timeout'
-                      ? 'alert-warning'
-                      : 'alert-error'
-                }`}
-                style={{ marginTop: '0.8rem', marginBottom: 0, padding: '0.7rem 0.9rem' }}
-              >
-                {activeVerification.result.valid ? (
-                  <div>
-                    <strong>
-                      {effectiveCertScope === 'raw'
-                        ? activeVerification.origin === 'induced'
-                          ? 'Non-Standard Certificate Induced & Verified!'
-                          : 'Non-Standard Certificate Verified!'
-                        : activeVerification.origin === 'induced'
-                          ? 'Standard Certificate Auto-Lifted & Verified!'
-                          : 'Standard Certificate Verified!'}
-                    </strong>{' '}
-                    All {activeObligationRows.length} conjugate-product identities passed
-                    deterministic free-group verification.
-                    {activeObligationRows.length > 0 && (
-                      <details style={{ marginTop: '0.45rem' }}>
-                        <summary>
-                          Inspect {activeObligationRows.length} verified witnesses
-                        </summary>
-                        <div className="witness-list">
-                          {activeObligationRows.map((row) => (
-                            <div key={row.key} className="witness-row">
-                              <div className="witness-meta">{row.label}</div>
-                              <div>
-                                {wordToDisplay(row.word, wordStyle)} ={' '}
-                                {formatWitnessExpression(
-                                  row.verifiedWitness ?? [],
-                                  row.relators,
-                                  row.relSym,
-                                  wordStyle,
-                                  false
-                                )}
-                              </div>
-                            </div>
-                          ))}
+                    {factors.length === 0 ? (
+                      <div className="muted" style={{ fontSize: '0.8rem' }}>
+                        {row.word.length === 0
+                          ? 'Already trivial in the free group (0 factors needed).'
+                          : 'No factors yet.'}
+                      </div>
+                    ) : (
+                      factors.map((f, fIdx) => (
+                        <div
+                          key={fIdx}
+                          className="flex-row"
+                          style={{ marginTop: '0.35rem' }}
+                        >
+                          <input
+                            className="input"
+                            style={{ width: 150 }}
+                            value={f.conjugator}
+                            onChange={(e) =>
+                              updateFactor(row.key, fIdx, {
+                                conjugator: e.target.value,
+                              })
+                            }
+                            placeholder="conjugator u (or empty)"
+                          />
+                          <select
+                            className="select"
+                            style={{ width: 200 }}
+                            value={f.relatorIndex}
+                            onChange={(e) =>
+                              updateFactor(row.key, fIdx, {
+                                relatorIndex: Number(e.target.value),
+                              })
+                            }
+                          >
+                            {row.relators.map((rel, rIdx) => (
+                              <option key={rIdx} value={rIdx}>
+                                {row.relSym}
+                                {rIdx + 1}: {wordToDisplay(rel, wordStyle)}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            className="select"
+                            style={{ width: 80 }}
+                            value={f.sign}
+                            onChange={(e) =>
+                              updateFactor(row.key, fIdx, {
+                                sign: Number(e.target.value) === -1 ? -1 : 1,
+                              })
+                            }
+                          >
+                            <option value={1}>+1</option>
+                            <option value={-1}>-1</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger"
+                            onClick={() => removeFactor(row.key, fIdx)}
+                          >
+                            ×
+                          </button>
                         </div>
-                      </details>
+                      ))
                     )}
                   </div>
-                ) : (
-                  <div>
-                    <strong>
-                      {activeVerification.result.status === 'timeout'
-                        ? 'Could not verify automatically within budget'
-                        : 'Verification Failed'}
-                    </strong>
-                    <div>{activeVerification.result.error}</div>
-                    {activeVerification.result.failedObligation && (
-                      <div style={{ marginTop: '0.3rem', fontFamily: 'var(--mono)' }}>
-                        Expected:{' '}
-                        {wordToAscii(
-                          activeVerification.result.failedObligation.expectedWord
-                        ) || 'ε'}{' '}
-                        | Got:{' '}
-                        {wordToAscii(
-                          activeVerification.result.failedObligation.actualWord
-                        ) || 'ε'}
+                );
+              })}
+
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!activeParsedMaps.phi || !activeParsedMaps.psi}
+                onClick={handleManualVerify}
+              >
+                Verify Witnesses Deterministically
+              </button>
+            </div>
+          )}
+
+          {activeVerification && (
+            <div
+              className={`alert ${
+                activeVerification.result.valid
+                  ? 'alert-success'
+                  : activeVerification.result.status === 'timeout'
+                    ? 'alert-warning'
+                    : 'alert-error'
+              }`}
+              style={{
+                marginTop: '0.8rem',
+                marginBottom: 0,
+                padding: '0.7rem 0.9rem',
+              }}
+            >
+              {activeVerification.result.valid ? (
+                <div>
+                  <strong>
+                    {activeVerification.origin === 'induced'
+                      ? `Certificate Lifted & Verified (${activeSrcName} ⇄ ${activeTgtName})`
+                      : `Certificate Verified (${activeSrcName} ⇄ ${activeTgtName})`}
+                  </strong>{' '}
+                  — all {activeObligationRows.length} conjugate-product identities
+                  passed deterministic free-group verification.
+                  {activeObligationRows.length > 0 && (
+                    <details style={{ marginTop: '0.45rem' }}>
+                      <summary>
+                        Inspect {activeObligationRows.length} verified witnesses
+                      </summary>
+                      <div className="witness-list">
+                        {activeObligationRows.map((row) => (
+                          <div key={row.key} className="witness-row">
+                            <div className="witness-meta">{row.label}</div>
+                            <div>
+                              {wordToDisplay(row.word, wordStyle)} ={' '}
+                              {formatWitnessExpression(
+                                row.verifiedWitness ?? [],
+                                row.relators,
+                                row.relSym,
+                                wordStyle,
+                                false
+                              )}
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    )}
-                    {activeVerification.result.status === 'timeout' && mode === 'auto' && (
+                    </details>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <strong>
+                    {activeVerification.result.status === 'timeout'
+                      ? 'Could not verify automatically within budget'
+                      : 'Verification Failed'}
+                  </strong>
+                  <div>{activeVerification.result.error}</div>
+                  {activeVerification.result.failedObligation && (
+                    <div style={{ marginTop: '0.3rem', fontFamily: 'var(--mono)' }}>
+                      Expected:{' '}
+                      {wordToAscii(
+                        activeVerification.result.failedObligation.expectedWord
+                      ) || 'ε'}{' '}
+                      | Got:{' '}
+                      {wordToAscii(
+                        activeVerification.result.failedObligation.actualWord
+                      ) || 'ε'}
+                    </div>
+                  )}
+                  {activeVerification.result.status === 'timeout' &&
+                    mode === 'auto' && (
                       <button
                         type="button"
                         className="btn btn-sm"
@@ -2267,133 +2888,141 @@ export function IsomorphismForm({
                         Switch to Manual Witness Editor →
                       </button>
                     )}
-                  </div>
-                )}
-              </div>
-            )}
+                </div>
+              )}
+            </div>
+          )}
 
-            {/* Inline Link Bar (once Standard P_std ⇄ Q_std is verified) */}
-            {stdVerification?.result.valid && sourceStd && targetStd ? (
-              <div className="comm-link-bar">
-                <div className="flex-between" style={{ gap: '0.65rem' }}>
-                  <div className="flex-row" style={{ gap: '0.5rem', fontSize: '0.88rem' }}>
-                    <strong style={{ color: 'var(--success)' }}>
-                      Ready to link:
-                    </strong>
-                    <span className="math-id">{sourceStd.id}</span>
-                    <span>≅</span>
-                    <span className="math-id">{targetStd.id}</span>
-                    {stdVerification.origin === 'induced' && (
-                      <span className="badge badge-true" style={{ fontSize: '0.72rem' }}>
-                        Lifted from raw proof
+          {/* Inline Link Bar (once Standard P_std ⇄ Q_std is verified) */}
+          {atlasReadyVerification && sourceStd && targetStd ? (
+            <div className="comm-link-bar">
+              <div className="flex-between" style={{ gap: '0.65rem' }}>
+                <div
+                  className="flex-row"
+                  style={{ gap: '0.5rem', fontSize: '0.88rem' }}
+                >
+                  <strong style={{ color: 'var(--success)' }}>
+                    Ready to link:
+                  </strong>
+                  <span className="math-id">{sourceStd.id}</span>
+                  <span>≅</span>
+                  <span className="math-id">{targetStd.id}</span>
+                  {atlasReadyVerification.origin === 'induced' && (
+                    <span className="muted" style={{ fontSize: '0.78rem' }}>
+                      (lifted automatically)
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex-row" style={{ gap: '0.5rem' }}>
+                  {!savedCert ? (
+                    <>
+                      <input
+                        className="input"
+                        style={{
+                          width: 220,
+                          fontFamily: 'var(--sans)',
+                          fontSize: '0.84rem',
+                          padding: '0.36rem 0.6rem',
+                        }}
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                        placeholder="Optional note (e.g. S₃)"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={conflicts.length > 0}
+                        onClick={handleSave}
+                      >
+                        Link &amp; Save to Local Atlas
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="muted" style={{ fontSize: '0.82rem' }}>
+                        Saved ({savedCert.id})
                       </span>
-                    )}
-                  </div>
-
-                  <div className="flex-row" style={{ gap: '0.5rem' }}>
-                    {!savedCert ? (
-                      <>
-                        <input
-                          className="input"
-                          style={{
-                            width: 220,
-                            fontFamily: 'var(--sans)',
-                            fontSize: '0.84rem',
-                            padding: '0.36rem 0.6rem',
-                          }}
-                          value={note}
-                          onChange={(e) => setNote(e.target.value)}
-                          placeholder="Optional note (e.g. S₃)"
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={conflicts.length > 0}
-                          onClick={handleSave}
-                        >
-                          Link &amp; Save to Local Atlas
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <span className="badge badge-true">
-                          Saved ({savedCert.id})
-                        </span>
-                        <a
-                          href={buildIsoHref(savedCert.sourceId, savedCert.targetId)}
-                          className="btn btn-sm btn-primary"
-                        >
-                          Open Isomorphism Page →
-                        </a>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={async () => {
-                            await navigator.clipboard.writeText(
-                              JSON.stringify(serializeCertificate(savedCert), null, 2)
-                            );
-                            setCopiedJson(true);
-                            setTimeout(() => setCopiedJson(false), 1500);
-                          }}
-                        >
-                          {copiedJson ? 'Copied JSON!' : 'Copy JSON'}
-                        </button>
-                        <a
-                          href={buildGitHubSubmissionUrl(savedCert)}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn btn-sm"
-                        >
-                          Submit to GitHub ↗
-                        </a>
-                      </>
-                    )}
-                  </div>
-                </div>
-                {saveError && (
-                  <div className="alert alert-error" style={{ marginTop: '0.5rem', marginBottom: 0 }}>
-                    {saveError}
-                  </div>
-                )}
-              </div>
-            ) : rawVerification?.result.valid && !bothStdReady ? (
-              <div className="comm-link-bar">
-                <div className="flex-between" style={{ gap: '0.65rem', fontSize: '0.85rem' }}>
-                  <span>
-                    <strong>Raw isomorphism verified!</strong> Standardize{' '}
-                    {!sourceSide.stdResult && !targetSide.stdResult
-                      ? 'both presentations'
-                      : !sourceSide.stdResult
-                        ? 'Source P'
-                        : 'Target Q'}{' '}
-                    above to automatically lift the certificate and link in the Atlas.
-                  </span>
-                  <div className="flex-row">
-                    {!sourceSide.stdResult && (
+                      <a
+                        href={buildIsoHref(savedCert.sourceId, savedCert.targetId)}
+                        className="btn btn-sm btn-primary"
+                      >
+                        Open Isomorphism Page →
+                      </a>
                       <button
                         type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => handleStandardizeSide('source')}
+                        className="btn btn-sm"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(
+                            JSON.stringify(serializeCertificate(savedCert), null, 2)
+                          );
+                          setCopiedJson(true);
+                          setTimeout(() => setCopiedJson(false), 1500);
+                        }}
                       >
-                        Standardize P
+                        {copiedJson ? 'Copied JSON!' : 'Copy JSON'}
                       </button>
-                    )}
-                    {!targetSide.stdResult && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => handleStandardizeSide('target')}
+                      <a
+                        href={buildGitHubSubmissionUrl(savedCert)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-sm"
                       >
-                        Standardize Q
-                      </button>
-                    )}
-                  </div>
+                        Submit to GitHub ↗
+                      </a>
+                    </>
+                  )}
                 </div>
               </div>
-            ) : null}
-          </>
-        )}
-      </div>
+              {saveError && (
+                <div
+                  className="alert alert-error"
+                  style={{ marginTop: '0.5rem', marginBottom: 0 }}
+                >
+                  {saveError}
+                </div>
+              )}
+            </div>
+          ) : anyVerificationValid && !bothStdReady ? (
+            <div className="comm-link-bar">
+              <div
+                className="flex-between"
+                style={{ gap: '0.65rem', fontSize: '0.85rem' }}
+              >
+                <span>
+                  <strong>Isomorphism verified.</strong> Standardize{' '}
+                  {!sourceStd && !targetStd
+                    ? 'Source P and Target Q'
+                    : !sourceStd
+                      ? 'Source P'
+                      : 'Target Q'}{' '}
+                  to lift the certificate and link in the Atlas.
+                </span>
+                <div className="flex-row">
+                  {!sourceStd && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleStandardizeSide('source')}
+                    >
+                      Standardize P
+                    </button>
+                  )}
+                  {!targetStd && (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleStandardizeSide('target')}
+                    >
+                      Standardize Q
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

@@ -168,9 +168,9 @@ export function ConnectPage({ sourceId, targetId }: ConnectPageProps) {
           Verify &amp; Link Isomorphic Presentations
         </h1>
         <p className="muted" style={{ margin: 0 }}>
-          Enter presentations at the top corners, define generator maps directly along the
-          arrows, and standardize either side to automatically lift both maps and certificates
-          across the commutative square.
+          Enter a source and target presentation, click the arrows to define generator
+          maps, and standardize any non-standard presentation to lift maps and
+          certificates automatically.
         </p>
       </div>
 

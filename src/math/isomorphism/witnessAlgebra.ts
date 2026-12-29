@@ -464,6 +464,36 @@ export function pullMapsStandardToRaw(params: {
 }
 
 /**
+ * Builds the exact identity isomorphism (id, id) and zero-search witness bundle
+ * for any presentation `pres` (raw or flattened standard). Useful for one-sided
+ * (commuting triangle) lifting/pulling and already-standard presentations.
+ */
+export function buildIdentityIsomorphismWitness(pres: RawPresentation): {
+  phi: GeneratorMap;
+  psi: GeneratorMap;
+  witnesses: IsomorphismWitnessBundle;
+} {
+  const idMap: GeneratorMap = {};
+  for (const g of pres.generators) {
+    idMap[g] = [g];
+  }
+  const relWits: ConjugateProductWitness[] = pres.relators.map((r, j) =>
+    r.length === 0 ? [] : [{ conjugator: [], relatorIndex: j, sign: 1 }]
+  );
+  const genWits: ConjugateProductWitness[] = pres.generators.map(() => []);
+  return {
+    phi: { ...idMap },
+    psi: { ...idMap },
+    witnesses: {
+      phiRelatorWitnesses: relWits,
+      psiRelatorWitnesses: relWits,
+      psiPhiIdentityWitnesses: genWits,
+      phiPsiIdentityWitnesses: genWits,
+    },
+  };
+}
+
+/**
  * Deterministically lifts a witnessed raw isomorphism (P <-> Q) to a witnessed
  * standard isomorphism (P_std <-> Q_std) around the commutative square.
  */
