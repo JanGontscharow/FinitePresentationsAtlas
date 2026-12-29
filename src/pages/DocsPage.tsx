@@ -78,6 +78,80 @@ export function DocsPage() {
       </section>
 
       <section className="card">
+        <h2 className="card-title" style={{ marginBottom: '0.6rem' }}>
+          Design Choices &amp; Caveats
+        </h2>
+        <ul style={{ marginTop: 0, marginBottom: 0 }}>
+          <li>
+            <strong>Caveat — there is no single "first <em>N</em> groups":</strong>{' '}
+            Unlike finite groups ordered naturally by their order <code>|G|</code>,
+            finitely presented groups have no single canonical ordering. Which groups
+            appear in the "first <em>N</em>"—and therefore any empirical proportions
+            such as the share of finite or abelian groups—depend directly on the
+            chosen enumeration and complexity measure.
+          </li>
+          <li>
+            <strong>Ordering by total relator length <code>L</code> first (and the bound <code>r ≤ ⌊L/2⌋</code>):</strong>{' '}
+            Fixing the generator rank <code>r</code> first leaves infinitely many
+            relator lengths, so you cannot exhaust one rank before moving to the next.
+            Ordering by total relator length <code>L = ∑ |rᵢ|</code> first solves
+            this: because every generator must appear at least twice (no
+            abbreviations and no isolated generators), the rank is automatically
+            bounded by <code>r ≤ ⌊L/2⌋</code> (equivalently <code>2r ≤ L</code>),
+            guaranteeing that every total length <code>L</code> contains only finitely
+            many presentations. Relator-free groups (<code>L = 0</code>: the trivial
+            group <code>0</code> and free groups <code>Fᵣ</code>) sit outside the{' '}
+            <code>L ≥ 2</code> connected stream and appear via their canonical IDs
+            when simplifying or linking.
+          </li>
+          <li>
+            <strong>Eliminating trivial abbreviations:</strong> If a generator occurs
+            only once in a relator, it can be solved in terms of the remaining letters
+            and eliminated immediately along with that relator (length-1 relators like{' '}
+            <code>a = 1</code> are a special case, so every surviving relator has
+            length <code>≥ 2</code>). Allowing abbreviations would flood the
+            enumeration with easily removable duplicates—for example, in one-relator
+            presentations, every abbreviation relator simply drops a generator and
+            collapses to a free group, generating vast numbers of redundant free-group
+            presentations.
+          </li>
+          <li>
+            <strong>Connected presentations only (free-product splitting):</strong>{' '}
+            If the generators and relators split into disconnected components{' '}
+            <code>⟨X₁ ⊔ X₂ | R₁ ⊔ R₂⟩</code>, the group is the free product{' '}
+            <code>G₁ * G₂</code> of strictly smaller presentations. Requiring
+            connected presentations breaks the enumeration into independent
+            building blocks (mirroring free-product decomposition / Grushko's theorem)
+            and eliminates trivial free-factor padding (such as <code>G * ℤ</code>)
+            and duplicate combinations of smaller groups.{' '}
+            <span className="muted">
+              (Caveat: connectivity is purely syntactic—a connected presentation can
+              still happen to define a free product, free group, or trivial group in
+              disguise.)
+            </span>
+          </li>
+          <li>
+            <strong>Syntactic symmetries rather than Tietze/Nielsen moves or substring matching:</strong>{' '}
+            The enumeration removes only purely syntactic redundancies—free and cyclic
+            reduction, duplicate relators, relator rotation/inversion/reordering, and
+            signed generator permutations (<code>Bᵣ</code>). Deeper equivalence
+            operations such as Tietze or Nielsen moves—or substring-matching relator
+            simplification (used separately in the optional{' '}
+            <a href={buildAlgorithmHref('tietze_simplification')}>
+              Tietze/Havas simplifier
+            </a>
+            )—could collapse additional duplicates, but baking them into the
+            enumeration itself would make the normal form slower, harder to
+            characterize, and much less transparent. Keeping the enumeration rule
+            simple and fast, while handling deeper equivalences separately via
+            verified isomorphism certificates and three-valued invariants (yielding
+            provable bounds on statistics), keeps the boundary between enumerated
+            presentations and proven group isomorphisms completely clear.
+          </li>
+        </ul>
+      </section>
+
+      <section className="card">
         <h2 className="card-title" style={{ marginBottom: '0.5rem' }}>
           Mathematical Design, Properties &amp; Algorithms
         </h2>
