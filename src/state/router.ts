@@ -4,8 +4,8 @@ export type AtlasRoute =
   | { page: 'home' }
   | {
       page: 'browse';
-      maxgen: number;
-      partition: number[];
+      maxgen?: number;
+      partition?: number[];
       locateId?: string;
     }
   | { page: 'stats'; maxgen?: number; partition?: number[]; totalLength?: number }
@@ -28,7 +28,11 @@ export function parseHashRoute(hash: string): AtlasRoute {
   }
 
   if (segments[0] === 'browse') {
-    const maxgen = Math.max(1, Number.parseInt(segments[1] ?? '2', 10) || 2);
+    const locateId = params.get('locate') ?? undefined;
+    if (segments.length === 1) {
+      return { page: 'browse', locateId };
+    }
+    const maxgen = Math.max(0, Number.parseInt(segments[1] ?? '2', 10) || 2);
     const partStr = segments[2] ?? '4';
     const partition =
       partStr === '0'
@@ -37,7 +41,6 @@ export function parseHashRoute(hash: string): AtlasRoute {
             .split('-')
             .map((x) => Number.parseInt(x, 10))
             .filter((x) => Number.isFinite(x) && x > 0);
-    const locateId = params.get('locate') ?? undefined;
     return { page: 'browse', maxgen, partition, locateId };
   }
 

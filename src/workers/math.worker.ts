@@ -22,32 +22,34 @@ import {
   generatePresentationsOrderlyByPartition,
   parseMultiplicities,
 } from '../math/enumeration/enumerate';
-import { computeAbelianization } from '../math/invariants/invariants';
+import {
+  compileBrowseFilter,
+  matchesBrowseFilter,
+  type BrowseFilterMode,
+  type BrowseFilterSpec,
+  type PropertyFilterClause,
+  type PropertyVerdict,
+} from './browseFilter';
 
-export type BrowseFilterMode =
-  | 'all'
-  | 'perfect'
-  | 'non_perfect'
-  | 'provably_infinite'
-  | 'finite_abelianization'
-  | 'abelianization_match'
-  | 'exclude_known_trivial'
-  | 'known_abelian'
-  | 'known_finite'
-  | 'known_trivial';
-
-export interface BrowseFilterSpec {
-  mode: BrowseFilterMode;
-  /** Used when mode === 'abelianization_match' (case-insensitive substring or exact match). */
-  abelianizationQuery?: string;
-  /** Set of standard IDs matching known-graph filters (passed from GraphStore). */
-  knownMatchIds?: string[];
-}
+export type {
+  BrowseFilterMode,
+  BrowseFilterSpec,
+  PropertyFilterClause,
+  PropertyVerdict,
+};
 
 export interface FilteredChunkResult {
-  items: Array<{ presentation: StandardPresentation; index: number; abelianization: string }>;
+  items: Array<{
+    presentation: StandardPresentation;
+    index: number;
+    /** 0-based count of non-skipped items in this chunk preceding this item. */
+    nonSkippedOffset: number;
+    abelianization: string;
+  }>;
   nextCursorIndex: number;
   scannedCount: number;
+  /** Number of items scanned in this chunk that were not excluded by skipIds. */
+  nonSkippedCount: number;
   hasMore: boolean;
   elapsedMs: number;
   blockedByGuardrail: boolean;
@@ -185,40 +187,6 @@ function advanceCursor(cursor: CursorState, targetCount: number): void {
   }
 }
 
-function matchesFilter(
-  cp: StandardPresentation,
-  filter: BrowseFilterSpec,
-  knownSet: Set<string> | null
-): { pass: boolean; abelianization: string } {
-  const ab = computeAbelianization(cp);
-  switch (filter.mode) {
-    case 'all':
-      return { pass: true, abelianization: ab.formatted };
-    case 'perfect':
-      return { pass: ab.isTrivial, abelianization: ab.formatted };
-    case 'non_perfect':
-      return { pass: !ab.isTrivial, abelianization: ab.formatted };
-    case 'provably_infinite':
-      return { pass: ab.freeRank > 0, abelianization: ab.formatted };
-    case 'finite_abelianization':
-      return { pass: ab.freeRank === 0, abelianization: ab.formatted };
-    case 'abelianization_match': {
-      const q = (filter.abelianizationQuery ?? '').trim().toLowerCase();
-      if (!q) return { pass: true, abelianization: ab.formatted };
-      return {
-        pass: ab.formatted.toLowerCase().includes(q),
-        abelianization: ab.formatted,
-      };
-    }
-    case 'exclude_known_trivial':
-      return { pass: !(knownSet?.has(cp.id) ?? false), abelianization: ab.formatted };
-    case 'known_abelian':
-    case 'known_finite':
-    case 'known_trivial':
-      return { pass: knownSet?.has(cp.id) ?? false, abelianization: ab.formatted };
-  }
-}
-
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
@@ -271,6 +239,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
             items: [],
             nextCursorIndex: req.startIndex,
             scannedCount: 0,
+            nonSkippedCount: 0,
             hasMore: false,
             elapsedMs: performance.now() - t0,
             blockedByGuardrail: true,
@@ -281,23 +250,31 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
       }
 
       const cursor = getPartitionCursor(req.spec);
-      const knownSet = req.filter.knownMatchIds
-        ? new Set(req.filter.knownMatchIds)
-        : null;
+      const compiled = compileBrowseFilter(req.filter);
       const maxScan = req.maxScanPerChunk ?? 4000;
 
       const items: FilteredChunkResult['items'] = [];
       let idx = req.startIndex;
       let scanned = 0;
+      let nonSkipped = 0;
       let lastProgressMs = t0;
 
       while (items.length < req.limit && scanned < maxScan) {
         advanceCursor(cursor, idx + 1);
         if (idx >= cursor.buffer.length) break;
         const cp = cursor.buffer[idx];
-        const m = matchesFilter(cp, req.filter, knownSet);
-        if (m.pass) {
-          items.push({ presentation: cp, index: idx, abelianization: m.abelianization });
+        const isSkipped = compiled.skipSet?.has(cp.id) ?? false;
+        if (!isSkipped) {
+          const offset = nonSkipped++;
+          const m = matchesBrowseFilter(cp, compiled);
+          if (m.pass) {
+            items.push({
+              presentation: cp,
+              index: idx,
+              nonSkippedOffset: offset,
+              abelianization: m.abelianization,
+            });
+          }
         }
         idx++;
         scanned++;
@@ -330,6 +307,7 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
           items,
           nextCursorIndex: idx,
           scannedCount: scanned,
+          nonSkippedCount: nonSkipped,
           hasMore,
           elapsedMs: performance.now() - t0,
           blockedByGuardrail: false,

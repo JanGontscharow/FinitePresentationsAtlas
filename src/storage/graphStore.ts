@@ -24,6 +24,33 @@ export interface GraphStats {
   nonTrivialClasses: number;
 }
 
+export type PropertyVerdict = 'ProvenTrue' | 'ProvenFalse' | 'Unknown';
+
+export interface BrowseClassIndex {
+  /** Maps any member ID in a known merged class to its canonical representative ID. */
+  repByMemberId: ReadonlyMap<string, string>;
+  /**
+   * Maps any connected member ID in a known merged class to its connected representative ID
+   * (canonical rep if connected, otherwise earliest connected member in global enumeration order).
+   */
+  connectedRepByMemberId: ReadonlyMap<string, string>;
+  /** Maps canonical representative ID to all known member IDs (sorted by simplicity). */
+  membersByRepId: ReadonlyMap<string, readonly string[]>;
+  /** All known non-enumerated free-product standard IDs (`~`), sorted in global enumeration order. */
+  knownFreeProductIds: readonly string[];
+  /** Known free-product standard IDs that are canonical representatives of their class. */
+  knownFreeProductRepIds: readonly string[];
+  /** Synchronous lookup of merged-class invariants (or decidable invariants for singletons). */
+  getInvariantsSync(standardId: string): InvariantRecord[];
+  /**
+   * Returns a plain object mapping `property -> { memberId -> verdict }` for every presentation
+   * participating in a known merged class or stored invariant entry (for Web Worker filtering).
+   */
+  getKnownVerdictsForProperties(
+    properties: readonly string[]
+  ): Record<string, Record<string, PropertyVerdict>>;
+}
+
 export interface AddEdgeResult {
   added: boolean;
   error?: string;
@@ -52,4 +79,6 @@ export interface GraphStore {
     property: string,
     status: 'ProvenTrue' | 'ProvenFalse'
   ): string[];
+  /** Synchronous snapshot of merged isomorphism classes and known free-product IDs for Browse streaming. */
+  getBrowseClassIndex(): BrowseClassIndex;
 }

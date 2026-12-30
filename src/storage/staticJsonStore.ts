@@ -23,9 +23,11 @@ import {
 } from '../math/isomorphism/verifyCertificate';
 import type {
   AddEdgeResult,
+  BrowseClassIndex,
   ComponentView,
   GraphStats,
   GraphStore,
+  PropertyVerdict,
 } from './graphStore';
 
 export interface SerializedConjugateFactor {
@@ -220,6 +222,39 @@ function compareStandardIdSimplicity(a: string, b: string): number {
   return comparePresentationSimplicity(decodeStandardId(a), decodeStandardId(b));
 }
 
+export function getFlatPartition(id: string): number[] {
+  const sp = decodeStandardId(id);
+  const lengths: number[] = [];
+  for (const comp of sp.components) {
+    for (const rel of comp.relators) {
+      lengths.push(rel.length);
+    }
+  }
+  lengths.sort((a, b) => b - a);
+  return lengths;
+}
+
+export function comparePartitionsGlobal(
+  pa: readonly number[],
+  pb: readonly number[]
+): number {
+  if (pa.length !== pb.length) return pa.length - pb.length;
+  for (let i = 0; i < pa.length; i++) {
+    if (pa[i] !== pb[i]) return pb[i] - pa[i];
+  }
+  return 0;
+}
+
+export function compareStandardIdGlobalOrder(a: string, b: string): number {
+  const pa = decodeStandardId(a);
+  const pb = decodeStandardId(b);
+  if (pa.totalLength !== pb.totalLength) return pa.totalLength - pb.totalLength;
+  if (pa.rank !== pb.rank) return pa.rank - pb.rank;
+  const partCmp = comparePartitionsGlobal(getFlatPartition(a), getFlatPartition(b));
+  if (partCmp !== 0) return partCmp;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function getBaseUrl(): string {
   try {
     const metaEnv = (import.meta as unknown as { env?: { BASE_URL?: string } }).env;
@@ -234,6 +269,7 @@ export class StaticJsonGraphStore implements GraphStore {
   private localEdges: IsomorphismCertificate[] = [];
   private storedInvariants = new Map<string, InvariantRecord[]>();
   private componentInvariantCache = new Map<string, InvariantRecord[]>();
+  private browseClassIndexCache: BrowseClassIndex | null = null;
   private componentsByRoot = new Map<string, string[]>();
   private edgesByRoot = new Map<string, IsomorphismCertificate[]>();
   private uf = new StringUnionFind();
@@ -317,6 +353,7 @@ export class StaticJsonGraphStore implements GraphStore {
 
   private rebuildUnionFind(): void {
     this.componentInvariantCache.clear();
+    this.browseClassIndexCache = null;
     this.componentsByRoot.clear();
     this.edgesByRoot.clear();
     this.uf = new StringUnionFind();
@@ -572,6 +609,115 @@ export class StaticJsonGraphStore implements GraphStore {
     }
 
     return Array.from(matching);
+  }
+
+  getBrowseClassIndex(): BrowseClassIndex {
+    if (this.browseClassIndexCache) {
+      return this.browseClassIndexCache;
+    }
+
+    const repByMemberId = new Map<string, string>();
+    const connectedRepByMemberId = new Map<string, string>();
+    const membersByRepId = new Map<string, readonly string[]>();
+    const fpIdSet = new Set<string>();
+    const fpRepIdSet = new Set<string>();
+
+    for (const members of this.componentsByRoot.values()) {
+      if (members.length === 0) continue;
+      const repId = members[0];
+      membersByRepId.set(repId, members);
+      if (repId.includes('~')) {
+        fpRepIdSet.add(repId);
+      }
+
+      const connectedMembers = members.filter((m) => !m.includes('~'));
+      let connectedRepId: string | null = null;
+      if (!repId.includes('~')) {
+        connectedRepId = repId;
+      } else if (connectedMembers.length > 0) {
+        connectedMembers.sort(compareStandardIdGlobalOrder);
+        connectedRepId = connectedMembers[0];
+      }
+
+      for (const m of members) {
+        repByMemberId.set(m, repId);
+        if (m.includes('~')) {
+          fpIdSet.add(m);
+        } else if (connectedRepId) {
+          connectedRepByMemberId.set(m, connectedRepId);
+        }
+      }
+    }
+
+    // Also include any free-product IDs referenced only in storedInvariants
+    for (const id of this.storedInvariants.keys()) {
+      if (id.includes('~')) {
+        fpIdSet.add(id);
+        if (!repByMemberId.has(id)) {
+          fpRepIdSet.add(id);
+        }
+      }
+    }
+
+    const knownFreeProductIds = Array.from(fpIdSet).sort(compareStandardIdGlobalOrder);
+    const knownFreeProductRepIds = Array.from(fpRepIdSet).sort(
+      compareStandardIdGlobalOrder
+    );
+
+    const getInvariantsSync = (standardId: string): InvariantRecord[] => {
+      const root = this.uf.find(standardId);
+      const cachedMembers = this.componentsByRoot.get(root);
+      const memberIds = cachedMembers ?? [standardId];
+      return this.collectComponentInvariants(memberIds);
+    };
+
+    const getKnownVerdictsForProperties = (
+      properties: readonly string[]
+    ): Record<string, Record<string, PropertyVerdict>> => {
+      const out: Record<string, Record<string, PropertyVerdict>> = {};
+      for (const prop of properties) {
+        out[prop] = {};
+      }
+      if (properties.length === 0) return out;
+
+      const checkedRoots = new Set<string>();
+      const knownIds = new Set<string>(this.storedInvariants.keys());
+      for (const e of this.listAllEdges()) {
+        knownIds.add(e.sourceId);
+        knownIds.add(e.targetId);
+      }
+
+      for (const id of knownIds) {
+        const root = this.uf.find(id);
+        if (checkedRoots.has(root)) continue;
+        checkedRoots.add(root);
+
+        const members = this.componentsByRoot.get(root) ?? [id];
+        const invs = this.collectComponentInvariants(members);
+        const byProp = new Map<string, PropertyVerdict>();
+        for (const rec of invs) {
+          byProp.set(rec.property, rec.status);
+        }
+        for (const prop of properties) {
+          const verdict: PropertyVerdict = byProp.get(prop) ?? 'Unknown';
+          for (const m of members) {
+            out[prop][m] = verdict;
+          }
+        }
+      }
+      return out;
+    };
+
+    this.browseClassIndexCache = {
+      repByMemberId,
+      connectedRepByMemberId,
+      membersByRepId,
+      knownFreeProductIds,
+      knownFreeProductRepIds,
+      getInvariantsSync,
+      getKnownVerdictsForProperties,
+    };
+    return this.browseClassIndexCache;
   }
 }
 

@@ -33,9 +33,12 @@ import {
   parseMultiplicities,
 } from '../math/enumeration/enumerate';
 import {
-  computeAbelianization,
   computeDecidableInvariants,
 } from '../math/invariants/invariants';
+import {
+  compileBrowseFilter,
+  matchesBrowseFilter,
+} from './browseFilter';
 import { standardizePresentation } from '../math/enumeration/standardize';
 import {
   verifyIsomorphismCertificate,
@@ -54,6 +57,8 @@ export type {
   BrowseFilterMode,
   BrowseFilterSpec,
   FilteredChunkResult,
+  PropertyFilterClause,
+  PropertyVerdict,
   RangeSampleResult,
   SampleRangeScope,
 } from './math.worker';
@@ -206,40 +211,6 @@ export function cancelActiveMathWorker(): void {
   workerClient.terminateAndReset();
 }
 
-function matchesFilterSync(
-  cp: StandardPresentation,
-  filter: BrowseFilterSpec,
-  knownSet: Set<string> | null
-): { pass: boolean; abelianization: string } {
-  const ab = computeAbelianization(cp);
-  switch (filter.mode) {
-    case 'all':
-      return { pass: true, abelianization: ab.formatted };
-    case 'perfect':
-      return { pass: ab.isTrivial, abelianization: ab.formatted };
-    case 'non_perfect':
-      return { pass: !ab.isTrivial, abelianization: ab.formatted };
-    case 'provably_infinite':
-      return { pass: ab.freeRank > 0, abelianization: ab.formatted };
-    case 'finite_abelianization':
-      return { pass: ab.freeRank === 0, abelianization: ab.formatted };
-    case 'abelianization_match': {
-      const q = (filter.abelianizationQuery ?? '').trim().toLowerCase();
-      if (!q) return { pass: true, abelianization: ab.formatted };
-      return {
-        pass: ab.formatted.toLowerCase().includes(q),
-        abelianization: ab.formatted,
-      };
-    }
-    case 'exclude_known_trivial':
-      return { pass: !(knownSet?.has(cp.id) ?? false), abelianization: ab.formatted };
-    case 'known_abelian':
-    case 'known_finite':
-    case 'known_trivial':
-      return { pass: knownSet?.has(cp.id) ?? false, abelianization: ab.formatted };
-  }
-}
-
 /**
  * Computes the exact 0-based global enumeration offset of a starting bucket
  * `(totalLength, rank, partition)` by summing precomputed manifest counts
@@ -358,28 +329,57 @@ export async function enumerateFilteredChunk(
   limit: number,
   filter: BrowseFilterSpec,
   maxScanPerChunk = 4000,
-  onProgress?: (ev: WorkerProgressEvent) => void
+  onProgress?: (ev: WorkerProgressEvent) => void,
+  signal?: { cancelled: boolean }
 ): Promise<FilteredChunkResult> {
   const t0 = performance.now();
   const precomputed = await tryLoadPrecomputedBucket(spec);
   if (precomputed) {
-    const knownSet = filter.knownMatchIds ? new Set(filter.knownMatchIds) : null;
+    const compiled = compileBrowseFilter(filter);
     const items: FilteredChunkResult['items'] = [];
     let idx = startIndex;
     let scanned = 0;
+    let nonSkipped = 0;
+    let lastYieldMs = t0;
     while (idx < precomputed.length && items.length < limit && scanned < maxScanPerChunk) {
+      if (signal?.cancelled) {
+        throw new Error('Cancelled by user');
+      }
       const cp = decodeStandardId(precomputed[idx]);
-      const m = matchesFilterSync(cp, filter, knownSet);
-      if (m.pass) {
-        items.push({ presentation: cp, index: idx, abelianization: m.abelianization });
+      const isSkipped = compiled.skipSet?.has(cp.id) ?? false;
+      if (!isSkipped) {
+        const offset = nonSkipped++;
+        const m = matchesBrowseFilter(cp, compiled);
+        if (m.pass) {
+          items.push({
+            presentation: cp,
+            index: idx,
+            nonSkippedOffset: offset,
+            abelianization: m.abelianization,
+          });
+        }
       }
       idx++;
       scanned++;
+      // Yield cooperatively during heavy invariant scans so the UI stays responsive
+      if (scanned % 16 === 0) {
+        const now = performance.now();
+        if (now - lastYieldMs >= 35) {
+          lastYieldMs = now;
+          onProgress?.({
+            scannedCount: scanned,
+            matchedCount: items.length,
+            elapsedMs: now - t0,
+          });
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
+      }
     }
     return {
       items,
       nextCursorIndex: idx,
       scannedCount: scanned,
+      nonSkippedCount: nonSkipped,
       hasMore: idx < precomputed.length,
       elapsedMs: performance.now() - t0,
       blockedByGuardrail: false,
@@ -414,6 +414,7 @@ export async function enumerateFilteredChunk(
       items: [],
       nextCursorIndex: startIndex,
       scannedCount: 0,
+      nonSkippedCount: 0,
       hasMore: false,
       elapsedMs: performance.now() - t0,
       blockedByGuardrail: true,
@@ -421,10 +422,11 @@ export async function enumerateFilteredChunk(
     };
   }
 
-  const knownSet = filter.knownMatchIds ? new Set(filter.knownMatchIds) : null;
+  const compiled = compileBrowseFilter(filter);
   const items: FilteredChunkResult['items'] = [];
   let idx = 0;
   let scanned = 0;
+  let nonSkipped = 0;
   let hasMore = false;
   for (const comp of generatePresentationsOrderlyByPartition(spec.partition, spec.maxgen)) {
     if (idx < startIndex) {
@@ -436,9 +438,18 @@ export async function enumerateFilteredChunk(
       break;
     }
     const cp = buildStandardPresentation([comp]);
-    const m = matchesFilterSync(cp, filter, knownSet);
-    if (m.pass) {
-      items.push({ presentation: cp, index: idx, abelianization: m.abelianization });
+    const isSkipped = compiled.skipSet?.has(cp.id) ?? false;
+    if (!isSkipped) {
+      const offset = nonSkipped++;
+      const m = matchesBrowseFilter(cp, compiled);
+      if (m.pass) {
+        items.push({
+          presentation: cp,
+          index: idx,
+          nonSkippedOffset: offset,
+          abelianization: m.abelianization,
+        });
+      }
     }
     idx++;
     scanned++;
@@ -448,6 +459,7 @@ export async function enumerateFilteredChunk(
     items,
     nextCursorIndex: idx,
     scannedCount: scanned,
+    nonSkippedCount: nonSkipped,
     hasMore,
     elapsedMs: performance.now() - t0,
     blockedByGuardrail: false,
