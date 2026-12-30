@@ -442,4 +442,113 @@ describe('Deterministic Standardization Witnesses & Commutative Square Lifting',
     );
     expect(rightCheck.valid, rightCheck.error).toBe(true);
   });
+
+  it('propagates a certificate authored on a square diagonal to raw, the opposite diagonal, and bottom standard edge', () => {
+    const rawP = parsePresentation('r, s | r^3, s^2, srsr');
+    const rawQ = parsePresentation('x, y | x^2, y^2, (xy)^3');
+    const stdP = standardizePresentationWithWitnesses(rawP);
+    const stdQ = standardizePresentationWithWitnesses(rawQ);
+    const flatStdP = flattenStandardPresentation(stdP.standard);
+    const flatStdQ = flattenStandardPresentation(stdQ.standard);
+    const idP = buildIdentityIsomorphismWitness(rawP);
+    const idQ = buildIdentityIsomorphismWitness(rawQ);
+
+    // Derive maps for diagUp (P_std <-> Q) and prove directly on diagUp
+    const basePhiRaw = parseGeneratorMap('r -> xy, s -> x');
+    const basePsiRaw = parseGeneratorMap('x -> s, y -> sr');
+    const diagUpMaps = liftMapsRawToStandard({
+      sourceStdGenerators: flatStdP.generators,
+      targetStdGenerators: rawQ.generators,
+      fromStandardSource: stdP.fromStandard,
+      toStandardSource: stdP.toStandard,
+      fromStandardTarget: idQ.psi,
+      toStandardTarget: idQ.phi,
+      phiRaw: basePhiRaw,
+      psiRaw: basePsiRaw,
+    });
+
+    const diagUpProof = autoProveRawIsomorphism(
+      flatStdP,
+      rawQ,
+      diagUpMaps.phiStd,
+      diagUpMaps.psiStd,
+      { timeoutMs: 4000, maxRules: 2500 }
+    );
+    expect(diagUpProof.valid, diagUpProof.error).toBe(true);
+
+    // Step 1: Pull diagUp -> raw
+    const pulledRaw = pullCertificateStandardToRaw({
+      rawSource: rawP,
+      stdSource: flatStdP,
+      toStdSource: stdP.toStandard,
+      fromStdSource: stdP.fromStandard,
+      sourceStdWitnesses: stdP.witnesses,
+      rawTarget: rawQ,
+      stdTarget: rawQ,
+      toStdTarget: idQ.phi,
+      fromStdTarget: idQ.psi,
+      targetStdWitnesses: idQ.witnesses,
+      phiStd: diagUpMaps.phiStd,
+      psiStd: diagUpMaps.psiStd,
+      stdWitnesses: diagUpProof.witnesses!,
+    });
+    const rawCheck = verifyRawIsomorphismCertificate(
+      rawP,
+      rawQ,
+      pulledRaw.phiRaw,
+      pulledRaw.psiRaw,
+      pulledRaw.rawWitnesses
+    );
+    expect(rawCheck.valid, rawCheck.error).toBe(true);
+
+    // Step 2: Lift raw -> diagDown (P <-> Q_std)
+    const liftedDiagDown = liftCertificateRawToStandard({
+      rawSource: rawP,
+      stdSource: rawP,
+      toStdSource: idP.phi,
+      fromStdSource: idP.psi,
+      sourceStdWitnesses: idP.witnesses,
+      rawTarget: rawQ,
+      stdTarget: flatStdQ,
+      toStdTarget: stdQ.toStandard,
+      fromStdTarget: stdQ.fromStandard,
+      targetStdWitnesses: stdQ.witnesses,
+      phiRaw: pulledRaw.phiRaw,
+      psiRaw: pulledRaw.psiRaw,
+      rawWitnesses: pulledRaw.rawWitnesses,
+    });
+    const diagDownCheck = verifyRawIsomorphismCertificate(
+      rawP,
+      flatStdQ,
+      liftedDiagDown.phiStd,
+      liftedDiagDown.psiStd,
+      liftedDiagDown.stdWitnesses
+    );
+    expect(diagDownCheck.valid, diagDownCheck.error).toBe(true);
+
+    // Step 3: Lift raw -> std (P_std <-> Q_std) for Atlas linking
+    const liftedStd = liftCertificateRawToStandard({
+      rawSource: rawP,
+      stdSource: flatStdP,
+      toStdSource: stdP.toStandard,
+      fromStdSource: stdP.fromStandard,
+      sourceStdWitnesses: stdP.witnesses,
+      rawTarget: rawQ,
+      stdTarget: flatStdQ,
+      toStdTarget: stdQ.toStandard,
+      fromStdTarget: stdQ.fromStandard,
+      targetStdWitnesses: stdQ.witnesses,
+      phiRaw: pulledRaw.phiRaw,
+      psiRaw: pulledRaw.psiRaw,
+      rawWitnesses: pulledRaw.rawWitnesses,
+    });
+    const stdCheck = verifyIsomorphismCertificate(
+      stdP.standard,
+      stdQ.standard,
+      liftedStd.phiStd,
+      liftedStd.psiStd,
+      liftedStd.stdWitnesses
+    );
+    expect(stdCheck.valid, stdCheck.error).toBe(true);
+  });
 });
