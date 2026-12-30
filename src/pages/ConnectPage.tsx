@@ -165,12 +165,12 @@ export function ConnectPage({ sourceId, targetId }: ConnectPageProps) {
     <div>
       <div style={{ marginBottom: '1rem' }}>
         <h1 style={{ margin: '0 0 0.3rem', fontSize: '1.45rem' }}>
-          Verify &amp; Link Isomorphic Presentations
+          Contribute
         </h1>
         <p className="muted" style={{ margin: 0 }}>
-          Enter a source and target presentation, click the arrows to define generator
-          maps, and standardize any non-standard presentation to lift maps and
-          certificates automatically.
+          Pick up an open isomorphism task or enter two presentations to define
+          generator maps, verify a certificate, and export local drafts to
+          contribute back to the atlas.
         </p>
       </div>
 

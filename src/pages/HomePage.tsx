@@ -1,23 +1,24 @@
-import { useMemo, useState } from 'react';
-import { PartitionPicker } from '../components/PartitionPictogram';
+import { useEffect, useMemo, useState } from 'react';
 import { PresentationDisplay } from '../components/PresentationDisplay';
-import { PresentationInput } from '../components/PresentationInput';
-import { decodeStandardId, formatStandardPresentation } from '../math/representation/standardId';
+import { lookupGroupCatalog } from '../data/groupCatalog';
+import { getMathEngine } from '../math/engine';
+import { letterToString, wordToDisplay } from '../math/representation/alphabet';
 import type { StandardizationResult } from '../math/representation/contracts';
-import {
-  getSelectablePartitionsForLengthRank,
-  getValidRanksForLength,
-} from '../math/enumeration/enumerate';
-import {
-  buildBrowseHref,
-  buildConnectHref,
-  buildGroupHref,
-  buildIsoHref,
-  navigateTo,
-} from '../state/router';
+import { parsePresentation } from '../math/representation/parser';
+import { buildClassHref, buildGroupHref } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
 
-const TOTAL_LENGTHS = Array.from({ length: 19 }, (_, i) => i + 2); // 2..20
+const EXAMPLES = [
+  { label: 'ℤ²', value: 'a, b | [a, b]' },
+  { label: 'S₃', value: 'r, s | r^3, s^2, srsr' },
+  { label: 'B₃', value: 'a, b | aba = bab' },
+  { label: 'Q₈', value: 'i, j | i^4, i^2J^2, jiJi' },
+  { label: 'D∞', value: 'r, s | s^2, srsr' },
+  { label: 'ℤ ∗ C₂ ∗ C₃', value: 'a, b, c | a^2, b^3' },
+  { label: 'Abbreviation', value: 'a, b, c | abc, b^2c^3' },
+];
+
+type KnowlId = 'connected' | 'comb' | 'abbrev' | 'certs';
 
 export function HomePage() {
   const {
@@ -30,216 +31,437 @@ export function HomePage() {
     recordRecentId,
   } = useWorkbench();
 
-  const [browseLength, setBrowseLength] = useState(4);
-  const validRanks = useMemo(
-    () => getValidRanksForLength(browseLength),
-    [browseLength]
+  const [rawInput, setRawInput] = useState(lastStandardized?.rawInput ?? '');
+  const [liveResult, setLiveResult] = useState<StandardizationResult | null>(
+    lastStandardized?.result ?? null
   );
-  const [browseRank, setBrowseRank] = useState(2);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [openKnowls, setOpenKnowls] = useState<Record<KnowlId, boolean>>({
+    connected: false,
+    comb: false,
+    abbrev: false,
+    certs: false,
+  });
 
-  const effectiveRank = validRanks.includes(browseRank)
-    ? browseRank
-    : validRanks[validRanks.length - 1] ?? 1;
-
-  const selectablePartitions = useMemo(
-    () => getSelectablePartitionsForLengthRank(browseLength, effectiveRank),
-    [browseLength, effectiveRank]
-  );
-  const [selectedPartKey, setSelectedPartKey] = useState('4');
-
-  const activePart =
-    selectablePartitions.find((p) => p.join('-') === selectedPartKey) ??
-    selectablePartitions[0];
-
-  const handleLengthChange = (nextLen: number) => {
-    setBrowseLength(nextLen);
-    const nextRanks = getValidRanksForLength(nextLen);
-    const nextRank = nextRanks.includes(effectiveRank)
-      ? effectiveRank
-      : nextRanks[nextRanks.length - 1] ?? 1;
-    setBrowseRank(nextRank);
-    const nextParts = getSelectablePartitionsForLengthRank(nextLen, nextRank);
-    if (nextParts.length > 0) setSelectedPartKey(nextParts[0].join('-'));
-  };
-
-  const handleRankChange = (nextRank: number) => {
-    setBrowseRank(nextRank);
-    const nextParts = getSelectablePartitionsForLengthRank(browseLength, nextRank);
-    if (nextParts.length > 0) setSelectedPartKey(nextParts[0].join('-'));
-  };
-
-  const handleStandardized = (result: StandardizationResult, rawInput: string) => {
-    setLastStandardized({ rawInput, result });
-    recordRecentId(result.standard.id);
-  };
-
-  const featuredPairs = useMemo(() => {
-    const seen = new Set<string>();
-    const out: typeof store extends { listAllEdges: () => infer R } ? R : never = [];
-    for (const edge of store.listAllEdges()) {
-      const pairKey =
-        edge.sourceId <= edge.targetId
-          ? `${edge.sourceId}||${edge.targetId}`
-          : `${edge.targetId}||${edge.sourceId}`;
-      if (seen.has(pairKey)) continue;
-      seen.add(pairKey);
-      out.push(edge);
-      if (out.length >= 8) break;
+  const evaluatePresentation = (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setLiveResult(null);
+      setLiveError(null);
+      setLastStandardized(null);
+      return;
     }
-    return out;
-  }, [store, storeReady, graphVersion]);
-  const activeResult = lastStandardized?.result ?? null;
+
+    try {
+      const parsed = parsePresentation(trimmed);
+      const res = getMathEngine().standardize(parsed);
+      setLiveResult(res);
+      setLiveError(null);
+      setLastStandardized({ rawInput: text, result: res });
+      recordRecentId(res.standard.id);
+    } catch (err) {
+      setLiveResult(null);
+      setLiveError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  // Live standardization as the user types (light debounce for smooth typing)
+  useEffect(() => {
+    const trimmed = rawInput.trim();
+    if (!trimmed) {
+      setLiveResult(null);
+      setLiveError(null);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      evaluatePresentation(rawInput);
+    }, 60);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawInput]);
+
+  const classInfo = useMemo(() => {
+    if (!liveResult) return null;
+    const stdId = liveResult.standard.id;
+    const classIndex = store.getBrowseClassIndex();
+    const repId = classIndex.repByMemberId.get(stdId) ?? stdId;
+    const members = classIndex.membersByRepId.get(repId);
+    const classSize = members ? members.length : 1;
+    const catalog = lookupGroupCatalog(repId);
+    return { stdId, repId, classSize, catalog };
+  }, [liveResult, store, storeReady, graphVersion]);
+
+  const toggleKnowl = (id: KnowlId) => {
+    setOpenKnowls((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleSelectExample = (value: string) => {
+    setRawInput(value);
+    evaluatePresentation(value);
+  };
+
+  const handleClear = () => {
+    setRawInput('');
+    setLiveResult(null);
+    setLiveError(null);
+    setLastStandardized(null);
+  };
 
   return (
     <div>
+      {/* Prominent verification & status warning on the homepage */}
+      <section
+        className="home-disclaimer"
+        role="note"
+        aria-label="Verification status warning"
+      >
+        <span className="home-disclaimer-icon" aria-hidden="true">
+          ⚠
+        </span>
+        <div className="home-disclaimer-body">
+          <h2 className="home-disclaimer-title">
+            Work in progress — provisional computational results
+          </h2>
+          <p className="home-disclaimer-text">
+            This website is AI-generated and under active development. The{' '}
+            <strong>enumeration algorithm</strong> has been reviewed, though it
+            has <strong>not been formally verified</strong>. The algorithms
+            computing group invariants have not yet been reviewed or verified,
+            so computed results should be treated as provisional rather than
+            authoritative.
+          </p>
+        </div>
+      </section>
+
+      {/* Hero & Live Presentation Entry */}
       <section className="hero">
         <h1>Atlas of Finitely Presented Groups</h1>
         <p>
-          What do the first <em>N</em> finitely presented groups look like under a
-          canonical enumeration? Because finite presentations are countable yet
-          full of redundancies, this atlas factors out combinatorial presentation
-          symmetries and pairs orderly enumeration with verified isomorphism
-          certificates—making it possible to study group-theoretic statistics,
-          search for examples, and explore finitely presented groups hands-on.{' '}
-          <a href="#/docs">Motivation, Design Choices &amp; Docs →</a>
+          An experimental reference atlas enumerating finitely presented groups
+          under a canonical ordering and organizing known equivalences through
+          machine-verified isomorphism certificates.
         </p>
 
-        <PresentationInput
-          label="Standardize a presentation"
-          initialValue={lastStandardized?.rawInput ?? ''}
-          onStandardized={handleStandardized}
-        />
+        <div className="home-entry-block">
+          <label htmlFor="home-presentation-input" className="home-entry-label">
+            Enter a presentation
+          </label>
+          <input
+            id="home-presentation-input"
+            type="text"
+            className="input"
+            value={rawInput}
+            onChange={(e) => setRawInput(e.target.value)}
+            placeholder="a, b | aba = bab"
+            spellCheck={false}
+            autoComplete="off"
+          />
 
-        {activeResult && (
-          <div
-            className="card"
-            style={{ marginTop: '1rem', marginBottom: 0, background: '#fff' }}
-          >
-            <div className="flex-between">
-              <PresentationDisplay presentation={activeResult.standard} />
-              <div className="flex-row">
-                <a
-                  href={buildGroupHref(activeResult.standard.id)}
-                  className="btn btn-primary"
-                >
-                  Entry →
-                </a>
-                <a
-                  href={buildConnectHref(activeResult.standard.id)}
-                  className="btn"
-                >
-                  Link Isomorphism
-                </a>
+          <div className="home-examples-bar">
+            <span>Examples:</span>
+            {EXAMPLES.map((ex) => (
+              <button
+                key={ex.label}
+                type="button"
+                className="home-example-link"
+                onClick={() => handleSelectExample(ex.value)}
+              >
+                {ex.label}
+              </button>
+            ))}
+            {rawInput.trim().length > 0 && (
+              <button
+                type="button"
+                className="home-example-clear"
+                onClick={handleClear}
+              >
+                Clear
+              </button>
+            )}
+          </div>
+
+          <div className="home-live-result" aria-live="polite">
+            {rawInput.trim().length === 0 ? (
+              <div className="muted" style={{ fontSize: '0.84rem' }}>
+                Type a presentation above (e.g.{' '}
+                <code>a, b | aba = bab</code>) to see its standard form and jump
+                directly to its entry or isomorphism class.
               </div>
-            </div>
-          </div>
-        )}
-      </section>
+            ) : liveError ? (
+              <div className="home-live-error">{liveError}</div>
+            ) : liveResult && classInfo ? (
+              <div>
+                <div className="flex-between" style={{ alignItems: 'center' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      className="muted"
+                      style={{ fontSize: '0.78rem', marginBottom: '0.25rem' }}
+                    >
+                      Standard presentation
+                    </div>
+                    <PresentationDisplay presentation={liveResult.standard} />
+                    {(classInfo.catalog ||
+                      classInfo.repId !== classInfo.stdId ||
+                      classInfo.classSize > 1) && (
+                      <div
+                        className="muted"
+                        style={{ fontSize: '0.82rem', marginTop: '0.3rem' }}
+                      >
+                        {classInfo.catalog && (
+                          <span>
+                            {classInfo.catalog.aliasSubscript ? (
+                              <>
+                                {classInfo.catalog.aliasSubscript.base}
+                                <sub>{classInfo.catalog.aliasSubscript.sub}</sub>
+                                {classInfo.catalog.aliasSubscript.suffix ?? ''}
+                              </>
+                            ) : (
+                              classInfo.catalog.alias
+                            )}
+                          </span>
+                        )}
+                        {classInfo.catalog &&
+                          (classInfo.repId !== classInfo.stdId ||
+                            classInfo.classSize > 1) &&
+                          ' · '}
+                        {classInfo.repId !== classInfo.stdId ? (
+                          <span>Class representative: {classInfo.repId}</span>
+                        ) : classInfo.classSize > 1 ? (
+                          <span>
+                            Class of {classInfo.classSize} known presentations
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
+                  </div>
 
-      <section className="card">
-        <h2 className="card-title">Browse</h2>
-        <div className="selector-bar" style={{ marginBottom: '0.85rem' }}>
-          <label className="selector-field muted">
-            <span>Length</span>
-            <select
-              className="select"
-              style={{ width: 76 }}
-              value={browseLength}
-              onChange={(e) => handleLengthChange(Number(e.target.value))}
-            >
-              {TOTAL_LENGTHS.map((len) => (
-                <option key={len} value={len}>
-                  {len}
-                </option>
-              ))}
-            </select>
-          </label>
+                  <div className="flex-row">
+                    <a
+                      href={buildGroupHref(classInfo.stdId)}
+                      className="btn btn-primary"
+                    >
+                      Entry →
+                    </a>
+                    <a
+                      href={buildClassHref(classInfo.repId)}
+                      className="btn"
+                    >
+                      Class →
+                    </a>
+                  </div>
+                </div>
 
-          <label className="selector-field muted">
-            <span>Rank</span>
-            <select
-              className="select"
-              style={{ width: 72 }}
-              value={effectiveRank}
-              onChange={(e) => handleRankChange(Number(e.target.value))}
-            >
-              {validRanks.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="selector-field muted" style={{ flex: 1, minWidth: 130 }}>
-            <span>Partition</span>
-            <PartitionPicker
-              partitions={selectablePartitions}
-              selectedKey={activePart?.join('-') ?? ''}
-              onChange={setSelectedPartKey}
-            />
+                {liveResult.eliminatedAbbreviations.length > 0 && (
+                  <div
+                    className="muted"
+                    style={{ fontSize: '0.82rem', marginTop: '0.5rem' }}
+                  >
+                    Eliminated abbreviation:{' '}
+                    <code>
+                      {liveResult.eliminatedAbbreviations
+                        .map(
+                          (ab) =>
+                            `${letterToString(ab.generator, true)} = ${wordToDisplay(
+                              ab.replacement,
+                              wordStyle
+                            )}`
+                        )
+                        .join(', ')}
+                    </code>
+                  </div>
+                )}
+              </div>
+            ) : null}
           </div>
         </div>
-
-        <div className="flex-row">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={!activePart}
-            onClick={() =>
-              activePart &&
-              navigateTo(buildBrowseHref(effectiveRank, activePart))
-            }
-          >
-            Browse →
-          </button>
-        </div>
       </section>
 
-      <section className="card">
-        <div className="flex-between" style={{ marginBottom: '0.75rem' }}>
+      {/* Introduction & Orientation */}
+      <section className="card home-intro-card">
+        <div className="flex-between home-intro-header">
           <h2 className="card-title" style={{ margin: 0 }}>
-            Verified Isomorphisms
+            Introduction
           </h2>
-          <a href="#/connect" className="muted">
-            Add →
+          <a href="#/docs" style={{ fontSize: '0.86rem' }}>
+            Full documentation →
           </a>
         </div>
 
-        <div className="grid-cards">
-          {!storeReady && featuredPairs.length === 0 ? (
-            <p className="muted" style={{ margin: 0 }}>
-              Loading verified isomorphisms…
-            </p>
-          ) : (
-            featuredPairs.map((edge) => {
-              const src = decodeStandardId(edge.sourceId);
-              const tgt = decodeStandardId(edge.targetId);
-              return (
-                <a
-                  key={edge.id}
-                  href={buildIsoHref(edge.sourceId, edge.targetId)}
-                  className="browse-item iso-card"
-                >
-                  <div className="iso-pair">
-                    <span className="math-expr">
-                      {formatStandardPresentation(src, wordStyle)}
-                    </span>
-                    <span className="iso-symbol">≅</span>
-                    <span className="math-expr">
-                      {formatStandardPresentation(tgt, wordStyle)}
-                    </span>
-                  </div>
-                  {edge.note && (
-                    <div className="iso-note-popover" role="tooltip">
-                      {edge.note}
-                    </div>
-                  )}
-                </a>
-              );
-            })
-          )}
+        <p className="home-intro-lead">
+          Unlike finite groups—which can be listed cleanly by order{' '}
+          <code>|G|</code>—finitely presented groups admit infinitely many
+          presentations for the same group, and the isomorphism problem is
+          undecidable in general. This atlas tackles that gap in three layers
+          (click any underlined term for a short explanation):
+        </p>
+
+        <dl className="home-intro-list">
+          <div className="home-intro-item">
+            <dt>1. Canonical enumeration of presentations</dt>
+            <dd>
+              We list{' '}
+              <button
+                type="button"
+                className="home-knowl-term"
+                aria-expanded={openKnowls.connected}
+                onClick={() => toggleKnowl('connected')}
+              >
+                connected presentations
+              </button>{' '}
+              in order of size while eliminating purely{' '}
+              <button
+                type="button"
+                className="home-knowl-term"
+                aria-expanded={openKnowls.comb}
+                onClick={() => toggleKnowl('comb')}
+              >
+                combinatorial redundancies
+              </button>{' '}
+              (such as generator relabeling, relator rotation, and{' '}
+              <button
+                type="button"
+                className="home-knowl-term"
+                aria-expanded={openKnowls.abbrev}
+                onClick={() => toggleKnowl('abbrev')}
+              >
+                trivial abbreviations
+              </button>
+              ), so each combinatorial symmetry class appears once.
+            </dd>
+            {openKnowls.connected && (
+              <div className="home-knowl-box">
+                <strong>Connected presentations:</strong> If a presentation
+                splits into parts that share no generators, it defines a free
+                product <code>G₁ ∗ G₂</code> of strictly smaller groups.
+                Restricting the main enumeration to connected presentations
+                avoids redundant free-product combinations while still
+                supporting disconnected presentations by ID.
+              </div>
+            )}
+            {openKnowls.comb && (
+              <div className="home-knowl-box">
+                <strong>Combinatorial redundancies:</strong> Generator
+                relabeling and inversion, cyclic relator rotation, relator
+                inversion, and relator reordering are normalized deterministically
+                into a single standard form (e.g., <code>2_abAB</code>).
+                Ordering by total relator length <code>L = ∑|rᵢ|</code>{' '}
+                guarantees each size level has only finitely many presentations
+                (with rank <code>r ≤ ⌊L/2⌋</code>).
+              </div>
+            )}
+            {openKnowls.abbrev && (
+              <div className="home-knowl-box">
+                <strong>Trivial abbreviations:</strong> Whenever a generator
+                appears only once in a relator, it can be solved in terms of the
+                remaining letters and substituted out—preventing the enumeration
+                from flooding with redundant presentations of smaller groups.
+              </div>
+            )}
+          </div>
+
+          <div className="home-intro-item">
+            <dt>2. Verified isomorphism classes</dt>
+            <dd>
+              Different presentations that define the same group can be linked
+              and merged into a shared isomorphism class using deterministic,
+              machine-checked{' '}
+              <button
+                type="button"
+                className="home-knowl-term"
+                aria-expanded={openKnowls.certs}
+                onClick={() => toggleKnowl('certs')}
+              >
+                isomorphism certificates
+              </button>
+              .
+            </dd>
+            {openKnowls.certs && (
+              <div className="home-knowl-box">
+                <strong>Isomorphism certificates:</strong> Explicit
+                homomorphisms <code>Φ: X → F(Y)</code> and{' '}
+                <code>Ψ: Y → F(X)</code> paired with conjugate-product witnesses
+                proving every relator and round-trip obligation equals 1 in the
+                free group. Verification runs deterministically in linear time.
+              </div>
+            )}
+          </div>
+
+          <div className="home-intro-item">
+            <dt>3. Invariants &amp; undecidability</dt>
+            <dd>
+              Because many properties of finitely presented groups are
+              undecidable, each property is recorded as proven true, proven
+              false, or unknown—and proven facts propagate across every
+              presentation in the same isomorphism class to produce rigorous
+              bounds in <a href="#/stats">Statistics</a>.
+            </dd>
+          </div>
+        </dl>
+
+        <div className="home-directory">
+          <h3 className="home-directory-heading">Using the Atlas</h3>
+          <div className="home-directory-grid">
+            <div>
+              <a href="#/browse" className="home-directory-link">
+                Browse →
+              </a>{' '}
+              <span className="muted">
+                Stream enumerated presentations and filter by group properties.
+              </span>
+            </div>
+            <div>
+              <a href="#/stats" className="home-directory-link">
+                Statistics →
+              </a>{' '}
+              <span className="muted">
+                Inspect class collapse efficiency and property proportions over
+                ranges.
+              </span>
+            </div>
+            <div>
+              <a href="#/contribute" className="home-directory-link">
+                Contribute →
+              </a>{' '}
+              <span className="muted">
+                Pick up open unknown-status pairs, verify certificates, and
+                submit links.
+              </span>
+            </div>
+            <div>
+              <a href="#/docs" className="home-directory-link">
+                Docs →
+              </a>{' '}
+              <span className="muted">
+                Read the motivation, design caveats, decidability table, and
+                algorithm reference.
+              </span>
+            </div>
+          </div>
         </div>
+
+        <details className="home-caveats">
+          <summary>Design caveats &amp; scope at a glance</summary>
+          <ul>
+            <li>
+              <strong>No unique &ldquo;first N groups&rdquo;:</strong> Empirical
+              frequencies depend on ordering by total relator length{' '}
+              <code>L</code> and syntactic normal form.
+            </li>
+            <li>
+              <strong>Connected building blocks only:</strong> Disconnected
+              presentations split into free products (<code>G₁ ∗ G₂</code>) and
+              are excluded from the main stream, though supported by ID and
+              standardization.
+            </li>
+            <li>
+              <strong>Fast syntax vs. explicit proofs:</strong> Standardization
+              handles only syntactic symmetries; deeper equivalences live
+              explicitly in the verified isomorphism graph.
+            </li>
+          </ul>
+        </details>
       </section>
     </div>
   );

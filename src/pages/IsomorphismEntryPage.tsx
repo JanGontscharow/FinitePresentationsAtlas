@@ -213,7 +213,7 @@ export function IsomorphismEntryPage({
         <strong>Invalid Isomorphism Entry:</strong> {parseError ?? `${sourceId} ≅ ${targetId}`}
         <div style={{ marginTop: '0.5rem' }}>
           <a href="#/" className="btn btn-sm">
-            Return to Workbench
+            Return to Home
           </a>
         </div>
       </div>

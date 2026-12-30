@@ -24,7 +24,7 @@ export function Layout({ route, children }: LayoutProps) {
               href="#/"
               className={`nav-link ${route.page === 'home' ? 'active' : ''}`}
             >
-              Workbench
+              Home
             </a>
             <a
               href="#/browse"
@@ -39,10 +39,10 @@ export function Layout({ route, children }: LayoutProps) {
               Statistics
             </a>
             <a
-              href="#/connect"
+              href="#/contribute"
               className={`nav-link ${route.page === 'connect' ? 'active' : ''}`}
             >
-              Verify &amp; Link
+              Contribute
               {stats.localEdges > 0 && (
                 <span className="muted" style={{ marginLeft: 4, fontSize: '0.82rem' }}>
                   ({stats.localEdges})
@@ -76,14 +76,16 @@ export function Layout({ route, children }: LayoutProps) {
         </div>
       </header>
 
-      <div className="site-disclaimer" role="note" aria-label="Site disclaimer">
-        <div className="site-disclaimer-inner">
-          <strong>Work in progress:</strong> This website is AI-generated and
-          under active development. The algorithms computing the invariants have
-          not been reviewed or verified, so computed results should be treated as
-          provisional rather than authoritative.
+      {route.page !== 'home' && (
+        <div className="site-disclaimer" role="note" aria-label="Site disclaimer">
+          <div className="site-disclaimer-inner">
+            <strong>Provisional:</strong> AI-generated atlas under active
+            development. The enumeration algorithm has been reviewed but not
+            formally verified; invariant algorithms are unreviewed and
+            provisional.
+          </div>
         </div>
-      </div>
+      )}
 
       <main className="main-container">{children}</main>
 

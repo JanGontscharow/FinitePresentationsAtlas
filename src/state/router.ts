@@ -85,7 +85,7 @@ export function parseHashRoute(hash: string): AtlasRoute {
     return { page: 'algorithm', id: decodeURIComponent(segments[1]) };
   }
 
-  if (segments[0] === 'connect') {
+  if (segments[0] === 'connect' || segments[0] === 'contribute') {
     return {
       page: 'connect',
       sourceId: params.get('source') ?? undefined,
@@ -152,7 +152,7 @@ export function buildConnectHref(sourceId?: string, targetId?: string): string {
   if (sourceId) params.set('source', sourceId);
   if (targetId) params.set('target', targetId);
   const qs = params.toString();
-  return `#/connect${qs ? `?${qs}` : ''}`;
+  return `#/contribute${qs ? `?${qs}` : ''}`;
 }
 
 export function navigateTo(href: string): void {
