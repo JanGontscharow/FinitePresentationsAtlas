@@ -1,3 +1,4 @@
+import { standardizePresentation } from '../math/enumeration/standardize';
 import {
   computeAbelianization,
   computeDecidableInvariants,
@@ -6,6 +7,11 @@ import type {
   InvariantRecord,
   StandardPresentation,
 } from '../math/representation/contracts';
+import { parsePresentation } from '../math/representation/parser';
+import {
+  decodeStandardId,
+  flattenStandardPresentation,
+} from '../math/representation/standardId';
 import type { PropertyVerdict } from '../storage/graphStore';
 
 export type { PropertyVerdict };
@@ -56,6 +62,27 @@ export function compileBrowseFilter(filter: BrowseFilterSpec): CompiledBrowseFil
     skipSet:
       filter.skipIds && filter.skipIds.length > 0 ? new Set(filter.skipIds) : null,
   };
+}
+
+const STANDARD_ID_PATTERN =
+  /^[0-9]+(_[A-Za-z0-9]+)*(~[0-9]+(_[A-Za-z0-9]+)*)*$/;
+
+/**
+ * Resolves either a standard Atlas ID (e.g. "0", "1~1", "2_abaBAB", "1_aa~1_aa")
+ * or a free-form group presentation (e.g. "a, b | aba = bab") into its canonical
+ * StandardPresentation.
+ */
+export function resolveJumpPresentationInput(raw: string): StandardPresentation {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    throw new Error('Enter a standard ID or presentation.');
+  }
+  if (STANDARD_ID_PATTERN.test(trimmed)) {
+    const decoded = decodeStandardId(trimmed);
+    return standardizePresentation(flattenStandardPresentation(decoded)).standard;
+  }
+  const parsed = parsePresentation(trimmed);
+  return standardizePresentation(parsed).standard;
 }
 
 /**

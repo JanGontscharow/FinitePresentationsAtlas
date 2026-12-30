@@ -10,6 +10,7 @@ import {
 import {
   compileBrowseFilter,
   matchesBrowseFilter,
+  resolveJumpPresentationInput,
 } from '../src/workers/browseFilter';
 
 const connectionsData = JSON.parse(
@@ -114,5 +115,23 @@ describe('Property-Subset Browse Filtering', () => {
     });
     expect(matchesBrowseFilter(decodeStandardId('1_aa'), trueOrUnknown).pass).toBe(true);
     expect(matchesBrowseFilter(decodeStandardId('1'), trueOrUnknown).pass).toBe(false);
+  });
+});
+
+describe('Jump-to Presentation / ID Resolution', () => {
+  it('resolves both standard IDs and free-form presentations to canonical StandardPresentation', () => {
+    expect(resolveJumpPresentationInput('0').id).toBe('0');
+    expect(resolveJumpPresentationInput('1').id).toBe('1');
+    expect(resolveJumpPresentationInput('1~1').id).toBe('1~1');
+    expect(resolveJumpPresentationInput('1_aa~1_aa').id).toBe('1_aa~1_aa');
+    expect(resolveJumpPresentationInput('2_abaBAB').id).toBe('2_abaBAB');
+
+    // Free-form presentation syntax
+    expect(resolveJumpPresentationInput('a, b | aba = bab').id).toBe('2_abaBAB');
+    expect(resolveJumpPresentationInput('a, b | [a, b]').id).toBe('2_abAB');
+    expect(resolveJumpPresentationInput('a, b | a^2, b^2').id).toBe('1_aa~1_aa');
+    expect(resolveJumpPresentationInput('a | a').id).toBe('0');
+
+    expect(() => resolveJumpPresentationInput('   ')).toThrow();
   });
 });

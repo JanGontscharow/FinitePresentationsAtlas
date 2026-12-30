@@ -1,4 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  PartitionPictogram,
+  formatPartitionTuple,
+} from '../components/PartitionPictogram';
 import { lookupGroupCatalog, type GroupCatalogEntry } from '../data/groupCatalog';
 import {
   getFeasiblePartitionsForLengthRank,
@@ -34,21 +38,26 @@ import { useWorkbench } from '../state/workbenchContext';
 import {
   compileBrowseFilter,
   matchesBrowseFilter,
+  resolveJumpPresentationInput,
   type BrowseFilterSpec,
   type PropertyFilterClause,
 } from '../workers/browseFilter';
 import {
   cancelActiveMathWorker,
   enumerateFilteredChunk,
+  locateInPartition,
+  tryLoadPrecomputedBucket,
 } from '../workers/workerClient';
 
 const CHUNK_SIZE = 50;
 const MAX_SCAN_PER_BATCH = 2500;
+const MAX_SKIP_SCAN_BUDGET = 25000;
 const JUMP_LENGTHS = [0, ...Array.from({ length: 19 }, (_, i) => i + 2)]; // 0, 2..20
 const MAX_DRAWER_MEMBERS = 16;
 
 type BrowseScope = 'reps' | 'all';
 type PresForm = 'raw' | 'textbook';
+type JumpMode = 'bucket' | 'presentation' | 'skip';
 type SubsetCode =
   | 'true'
   | 'true_unknown'
@@ -162,10 +171,28 @@ const INVARIANT_COLUMNS: readonly ColumnDef[] = [
   { key: 'order', label: '|G|', kind: 'value' },
 ];
 
-interface JumpState {
-  length: number | null;
-  rank: number | null;
-  partitionKey: string | null;
+interface ConcreteBucket {
+  length: number;
+  rank: number;
+  partition: number[];
+}
+
+interface JumpTarget {
+  /** Concrete starting bucket (L >= 2), or null when anchored at the beginning (L = 0). */
+  bucket: ConcreteBucket | null;
+  /** Optional starting offset within `bucket` (used when locating a specific presentation). */
+  initialBucketOffset: number;
+  /** Number of matching presentations/classes to skip forward from the anchor. */
+  skipCount: number;
+  /** Highlighted presentation ID (from presentation/ID jump or ?locate= route param). */
+  locateTargetId: string | null;
+}
+
+interface JumpNotice {
+  kind: 'info' | 'error';
+  text: string;
+  entryLinkId?: string;
+  switchToAllId?: string;
 }
 
 interface BrowseRow {
@@ -192,10 +219,13 @@ interface StreamCursor {
 }
 
 interface StreamProgress {
+  phase: 'skip' | 'scan';
   rank: number;
   partition: number[];
   scanned: number;
   matched: number;
+  skipDone?: number;
+  skipTotal?: number;
   elapsedMs: number;
 }
 
@@ -306,25 +336,37 @@ function renderTrackedCell(
   return null;
 }
 
-function deriveInitialJump(
+function deriveInitialJumpTarget(
   maxgen: number | undefined,
-  partition: readonly number[] | undefined
-): JumpState {
+  partition: readonly number[] | undefined,
+  locateId: string | undefined
+): JumpTarget {
   if (maxgen === undefined || partition === undefined) {
-    return { length: null, rank: null, partitionKey: null };
+    return {
+      bucket: null,
+      initialBucketOffset: 0,
+      skipCount: 0,
+      locateTargetId: locateId ?? null,
+    };
   }
   const normalized = parseMultiplicities(partition).flatMap(([len, count]) =>
     Array<number>(count).fill(len)
   );
   const rawLen = normalized.reduce((s, x) => s + x, 0);
   if (rawLen === 0) {
-    return { length: 0, rank: maxgen, partitionKey: null };
+    return {
+      bucket: null,
+      initialBucketOffset: 0,
+      skipCount: 0,
+      locateTargetId: locateId ?? null,
+    };
   }
   if (rawLen >= 2 && isPartitionFeasible(maxgen, normalized)) {
     return {
-      length: rawLen,
-      rank: maxgen,
-      partitionKey: formatPartitionKey(normalized),
+      bucket: { length: rawLen, rank: maxgen, partition: normalized },
+      initialBucketOffset: 0,
+      skipCount: 0,
+      locateTargetId: locateId ?? null,
     };
   }
   const safeLen = Math.max(2, rawLen, 2 * maxgen);
@@ -334,101 +376,71 @@ function deriveInitialJump(
     : validRanks[validRanks.length - 1] ?? 1;
   const parts = getSelectablePartitionsForLengthRank(safeLen, safeRank);
   return {
-    length: safeLen,
-    rank: safeRank,
-    partitionKey: parts[0] ? formatPartitionKey(parts[0]) : null,
+    bucket: {
+      length: safeLen,
+      rank: safeRank,
+      partition: parts[0] ?? [safeLen],
+    },
+    initialBucketOffset: 0,
+    skipCount: 0,
+    locateTargetId: locateId ?? null,
   };
 }
 
-function resolveStartConnectedBucket(jump: JumpState): {
+function resolveAnchorConnectedBucket(bucket: ConcreteBucket | null): {
   totalLength: number;
   rank: number;
   partition: number[];
 } {
-  if (jump.length === null && jump.rank === null && jump.partitionKey === null) {
+  if (!bucket) {
     return { totalLength: 2, rank: 1, partition: [2] };
   }
-  if (jump.length === 0) {
-    return { totalLength: 2, rank: 1, partition: [2] };
-  }
-  if (jump.length !== null && jump.length >= 2) {
-    const validRanks = getValidRanksForLength(jump.length);
-    const startRank =
-      jump.rank !== null && validRanks.includes(jump.rank)
-        ? jump.rank
-        : jump.rank !== null
-          ? validRanks.find((r) => r >= jump.rank!) ?? null
-          : validRanks[0] ?? 1;
-    if (startRank === null) {
-      // Requested rank exceeds floor(L/2) for this L -> advance to L+1
-      const nextLen = Math.max(jump.length + 1, 2 * (jump.rank ?? 1));
-      const nextRanks = getValidRanksForLength(nextLen);
-      const r = nextRanks[0] ?? 1;
-      const parts = getFeasiblePartitionsForLengthRank(nextLen, r);
-      return { totalLength: nextLen, rank: r, partition: parts[0] ?? [nextLen] };
-    }
-    const parts = getFeasiblePartitionsForLengthRank(jump.length, startRank);
-    if (jump.partitionKey !== null && (jump.rank === null || startRank === jump.rank)) {
-      const targetPart = parsePartitionKey(jump.partitionKey);
-      const match = parts.find(
-        (p) => comparePartitionsGlobal(p, targetPart) >= 0
-      );
-      if (match) {
-        return { totalLength: jump.length, rank: startRank, partition: match };
-      }
-      // Advance to next bucket after last partition of (L, startRank)
-      const lastPart = parts[parts.length - 1];
-      if (lastPart) {
-        const next = getNextFeasibleBucket({
-          totalLength: jump.length,
-          rank: startRank,
-          partition: lastPart,
-        });
-        if (next) {
-          return {
-            totalLength: next.totalLength,
-            rank: next.rank,
-            partition: next.partition,
-          };
-        }
-      }
-    }
+  if (isPartitionFeasible(bucket.rank, bucket.partition)) {
     return {
-      totalLength: jump.length,
-      rank: startRank,
-      partition: parts[0] ?? [jump.length],
+      totalLength: bucket.length,
+      rank: bucket.rank,
+      partition: bucket.partition,
     };
   }
-
-  // jump.length === null && jump.rank !== null
-  const r = jump.rank ?? 1;
-  const startLen = Math.max(2, 2 * r);
-  const parts = getFeasiblePartitionsForLengthRank(startLen, r);
-  return { totalLength: startLen, rank: r, partition: parts[0] ?? [startLen] };
+  // Free-product anchor whose (L, r, partition) is not a feasible connected bucket:
+  // find the first feasible connected bucket >= (L, r, partition) so drainExtrasUpTo
+  // emits the free product immediately before it.
+  const validRanks = getValidRanksForLength(bucket.length);
+  for (const r of validRanks) {
+    if (r < bucket.rank) continue;
+    const parts = getFeasiblePartitionsForLengthRank(bucket.length, r);
+    for (const p of parts) {
+      if (
+        r > bucket.rank ||
+        comparePartitionsGlobal(p, bucket.partition) >= 0
+      ) {
+        return { totalLength: bucket.length, rank: r, partition: p };
+      }
+    }
+  }
+  const nextLen = bucket.length + 1;
+  const nextRanks = getValidRanksForLength(nextLen);
+  const r = nextRanks[0] ?? 1;
+  const parts = getFeasiblePartitionsForLengthRank(nextLen, r);
+  return { totalLength: nextLen, rank: r, partition: parts[0] ?? [nextLen] };
 }
 
-function entryPassesJump(
+function extraPassesBucketAnchor(
   sp: StandardPresentation,
   part: readonly number[],
-  jump: JumpState
+  bucket: ConcreteBucket | null
 ): boolean {
-  if (jump.length === null && jump.rank === null && jump.partitionKey === null) {
-    return true;
-  }
-  if (jump.length !== null) {
-    if (sp.totalLength < jump.length) return false;
-    if (sp.totalLength > jump.length) return true;
-    if (jump.rank !== null) {
-      if (sp.rank < jump.rank) return false;
-      if (sp.rank > jump.rank) return true;
-    }
-    if (jump.partitionKey !== null) {
-      return comparePartitionsGlobal(part, parsePartitionKey(jump.partitionKey)) >= 0;
-    }
-    return true;
-  }
-  if (jump.rank !== null && sp.rank < jump.rank) return false;
-  return true;
+  if (!bucket) return true;
+  return (
+    compareBucketTuple(
+      { totalLength: sp.totalLength, rank: sp.rank, partition: part },
+      {
+        totalLength: bucket.length,
+        rank: bucket.rank,
+        partition: bucket.partition,
+      }
+    ) >= 0
+  );
 }
 
 function buildBrowseRow(
@@ -476,16 +488,45 @@ export function BrowsePartitionPage({
   // Tracked columns (empty by default: zero unrequested invariants; ID is opt-in)
   const [tracked, setTracked] = useState<Set<string>>(() => new Set());
 
-  // Jump-to state (initialized from route if arriving from HomePage / GroupEntryPage)
-  const [jump, setJump] = useState<JumpState>(() =>
-    deriveInitialJump(maxgen, partition)
+  // Jump-to state: concrete bucket + skip-ahead + locate presentation/ID
+  const [jumpTarget, setJumpTarget] = useState<JumpTarget>(() =>
+    deriveInitialJumpTarget(maxgen, partition, locateId)
   );
   const [jumpOpen, setJumpOpen] = useState(false);
+  const [jumpMode, setJumpMode] = useState<JumpMode>('bucket');
+  const [presQuery, setPresQuery] = useState('');
+  const [skipInput, setSkipInput] = useState('100');
+  const [jumpNotice, setJumpNotice] = useState<JumpNotice | null>(null);
+  const [locating, setLocating] = useState(false);
 
   // Sync jump when route hash explicitly changes (e.g. clicking Browse nav link or HomePage Jump)
   useEffect(() => {
-    setJump(deriveInitialJump(maxgen, partition));
+    const initial = deriveInitialJumpTarget(maxgen, partition, locateId);
+    setJumpTarget(initial);
+    setJumpNotice(null);
     if (locateId) setScope('all');
+
+    if (locateId && initial.bucket) {
+      let active = true;
+      locateInPartition(
+        { maxgen: initial.bucket.rank, partition: initial.bucket.partition },
+        locateId
+      ).then((loc) => {
+        if (!active || loc.index === null) return;
+        const offset = Math.max(0, loc.index - 2);
+        if (offset > 0) {
+          setJumpTarget((prev) =>
+            prev.locateTargetId === locateId
+              ? { ...prev, initialBucketOffset: offset }
+              : prev
+          );
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+    return undefined;
   }, [routeJumpKey, locateId]);
 
   // Single open menu / knowl popover state (eliminates native <select> bugs & overlapping menus)
@@ -532,7 +573,9 @@ export function BrowsePartitionPage({
   const hasAnyFilter = filterOrder.length > 0;
   const hasAnyTracked = tracked.size > 0;
   const hasJump =
-    jump.length !== null || jump.rank !== null || jump.partitionKey !== null;
+    jumpTarget.bucket !== null ||
+    jumpTarget.skipCount > 0 ||
+    jumpTarget.locateTargetId !== null;
 
   // Non-bucketed presentations (length 0: 0, 1; plus known free products if enabled)
   const extraCandidates = useMemo(() => {
@@ -551,8 +594,10 @@ export function BrowsePartitionPage({
         const part = getFlatPartition(id);
         return { sp, part };
       })
-      .filter(({ sp, part }) => entryPassesJump(sp, part, jump));
-  }, [scope, includeFreeProducts, browseIndex, jump]);
+      .filter(({ sp, part }) =>
+        extraPassesBucketAnchor(sp, part, jumpTarget.bucket)
+      );
+  }, [scope, includeFreeProducts, browseIndex, jumpTarget.bucket]);
 
   // Build active worker filter specification
   const activeFilterSpec = useMemo<BrowseFilterSpec>(() => {
@@ -621,15 +666,16 @@ export function BrowsePartitionPage({
       const t0 = performance.now();
       let cursor: StreamCursor;
       if (reset) {
-        const startBucket = resolveStartConnectedBucket(jump);
+        const startBucket = resolveAnchorConnectedBucket(jumpTarget.bucket);
         cursor = {
           extraIndex: 0,
           totalLength: startBucket.totalLength,
           rank: startBucket.rank,
           partition: startBucket.partition,
-          offsetInBucket: 0,
+          offsetInBucket: jumpTarget.initialBucketOffset,
           unfilteredSeen: 0,
-          isRelativeNumber: hasJump,
+          isRelativeNumber:
+            jumpTarget.bucket !== null || jumpTarget.initialBucketOffset > 0,
           exhausted: false,
         };
         cursorRef.current = cursor;
@@ -642,24 +688,11 @@ export function BrowsePartitionPage({
       const batchRows: BrowseRow[] = [];
 
       const advanceToNextBucket = (c: StreamCursor): StreamCursor => {
-        let next = getNextFeasibleBucket({
+        const next = getNextFeasibleBucket({
           totalLength: c.totalLength,
           rank: c.rank,
           partition: c.partition,
         });
-        // If jumping by rank only (length === null), skip buckets with rank < jump.rank
-        while (
-          next &&
-          jump.length === null &&
-          jump.rank !== null &&
-          next.rank < jump.rank
-        ) {
-          next = getNextFeasibleBucket({
-            totalLength: next.totalLength,
-            rank: next.rank,
-            partition: next.partition,
-          });
-        }
         if (!next) {
           return { ...c, exhausted: true };
         }
@@ -675,12 +708,15 @@ export function BrowsePartitionPage({
 
       const drainExtrasUpTo = (
         target: { totalLength: number; rank: number; partition: readonly number[] },
-        inclusive: boolean
+        inclusive: boolean,
+        skipRemainingRef?: { value: number }
       ) => {
-        while (
-          cursor.extraIndex < extraCandidates.length &&
-          collected < CHUNK_SIZE
-        ) {
+        while (cursor.extraIndex < extraCandidates.length) {
+          if (skipRemainingRef) {
+            if (skipRemainingRef.value <= 0) break;
+          } else if (collected >= CHUNK_SIZE) {
+            break;
+          }
           const cand = extraCandidates[cursor.extraIndex];
           const cmp = compareBucketTuple(
             {
@@ -700,29 +736,179 @@ export function BrowsePartitionPage({
           scannedInBatch++;
           const res = matchesBrowseFilter(cand.sp, compiledFilter);
           if (res.pass) {
-            batchRows.push(
-              buildBrowseRow(
-                cand.sp,
-                cursor.unfilteredSeen,
-                cursor.isRelativeNumber,
-                scope,
-                browseIndex
-              )
-            );
-            collected++;
+            if (skipRemainingRef) {
+              skipRemainingRef.value--;
+            } else {
+              batchRows.push(
+                buildBrowseRow(
+                  cand.sp,
+                  cursor.unfilteredSeen,
+                  cursor.isRelativeNumber,
+                  scope,
+                  browseIndex
+                )
+              );
+              collected++;
+            }
           }
         }
       };
 
       try {
+        // Phase A: Skip forward by jumpTarget.skipCount matching items on reset
+        if (reset && jumpTarget.skipCount > 0) {
+          const skipRemaining = { value: jumpTarget.skipCount };
+          let skipScanned = 0;
+
+          while (
+            !cursor.exhausted &&
+            skipRemaining.value > 0 &&
+            skipScanned < MAX_SKIP_SCAN_BUDGET
+          ) {
+            if (localSignal.cancelled || seq !== requestSeqRef.current) return;
+
+            drainExtrasUpTo(
+              {
+                totalLength: cursor.totalLength,
+                rank: cursor.rank,
+                partition: cursor.partition,
+              },
+              cursor.offsetInBucket === 0,
+              skipRemaining
+            );
+            if (skipRemaining.value <= 0) break;
+
+            if (
+              cursor.offsetInBucket === 0 &&
+              cursor.partition.length > 0 &&
+              isPartitionKnownEmpty(cursor.rank, cursor.partition)
+            ) {
+              cursor = advanceToNextBucket(cursor);
+              cursorRef.current = cursor;
+              continue;
+            }
+
+            // Fast path: unfiltered skip over precomputed bucket (instant!)
+            if (!hasAnyFilter) {
+              const precomputed = await tryLoadPrecomputedBucket({
+                maxgen: cursor.rank,
+                partition: cursor.partition,
+              });
+              if (seq !== requestSeqRef.current || localSignal.cancelled) return;
+              if (precomputed) {
+                const skipSet = compiledFilter.skipSet;
+                if (!skipSet) {
+                  const avail = precomputed.length - cursor.offsetInBucket;
+                  if (skipRemaining.value >= avail) {
+                    skipRemaining.value -= avail;
+                    cursor.unfilteredSeen += avail;
+                    cursor = advanceToNextBucket(cursor);
+                    cursorRef.current = cursor;
+                    continue;
+                  }
+                  cursor.offsetInBucket += skipRemaining.value;
+                  cursor.unfilteredSeen += skipRemaining.value;
+                  skipRemaining.value = 0;
+                  cursorRef.current = cursor;
+                  break;
+                } else {
+                  let i = cursor.offsetInBucket;
+                  while (i < precomputed.length && skipRemaining.value > 0) {
+                    if (!skipSet.has(precomputed[i])) {
+                      cursor.unfilteredSeen++;
+                      skipRemaining.value--;
+                    }
+                    i++;
+                  }
+                  if (skipRemaining.value === 0 && i < precomputed.length) {
+                    cursor.offsetInBucket = i;
+                    cursorRef.current = cursor;
+                    break;
+                  }
+                  cursor = advanceToNextBucket(cursor);
+                  cursorRef.current = cursor;
+                  continue;
+                }
+              }
+            }
+
+            // General path: filtered or non-precomputed bucket skip via worker/chunk
+            const activeRank = cursor.rank;
+            const activePartition = cursor.partition;
+            const skippedBefore = jumpTarget.skipCount - skipRemaining.value;
+            setStreamProgress({
+              phase: 'skip',
+              rank: activeRank,
+              partition: activePartition,
+              scanned: skipScanned,
+              matched: skippedBefore,
+              skipDone: skippedBefore,
+              skipTotal: jumpTarget.skipCount,
+              elapsedMs: performance.now() - t0,
+            });
+
+            const budgetLeft = Math.max(1, MAX_SKIP_SCAN_BUDGET - skipScanned);
+            const res = await enumerateFilteredChunk(
+              { maxgen: cursor.rank, partition: cursor.partition },
+              cursor.offsetInBucket,
+              Math.min(skipRemaining.value, 500),
+              activeFilterSpec,
+              Math.min(budgetLeft, 4000),
+              (ev) => {
+                if (seq !== requestSeqRef.current) return;
+                setStreamProgress({
+                  phase: 'skip',
+                  rank: activeRank,
+                  partition: activePartition,
+                  scanned: skipScanned + ev.scannedCount,
+                  matched: skippedBefore + ev.matchedCount,
+                  skipDone: skippedBefore + ev.matchedCount,
+                  skipTotal: jumpTarget.skipCount,
+                  elapsedMs: performance.now() - t0,
+                });
+              },
+              localSignal
+            );
+            if (seq !== requestSeqRef.current || localSignal.cancelled) return;
+
+            if (res.blockedByGuardrail) {
+              setGuardrailNotice(
+                res.guardrailReason ?? 'Interactive limit reached while skipping.'
+              );
+              cursor = { ...cursor, exhausted: true };
+              cursorRef.current = cursor;
+              break;
+            }
+
+            skipRemaining.value -= res.items.length;
+            cursor.unfilteredSeen += res.nonSkippedCount;
+            skipScanned += res.scannedCount;
+            scannedInBatch += res.scannedCount;
+
+            if (res.hasMore) {
+              cursor = { ...cursor, offsetInBucket: res.nextCursorIndex };
+              cursorRef.current = cursor;
+            } else {
+              cursor = advanceToNextBucket(cursor);
+              cursorRef.current = cursor;
+            }
+          }
+
+          if (skipRemaining.value > 0 && !cursor.exhausted) {
+            const done = jumpTarget.skipCount - skipRemaining.value;
+            setGuardrailNotice(
+              `Skipped ${done.toLocaleString()} of ${jumpTarget.skipCount.toLocaleString()} (scan budget reached).`
+            );
+          }
+        }
+
+        // Phase B: Collect the next CHUNK_SIZE matching rows
+        const collectScannedStart = scannedInBatch;
         while (
           !cursor.exhausted &&
           collected < CHUNK_SIZE &&
-          scannedInBatch < MAX_SCAN_PER_BATCH
+          scannedInBatch - collectScannedStart < MAX_SCAN_PER_BATCH
         ) {
-          // 1) Drain any length-0 or free-product items strictly preceding this bucket
-          // (and when starting at offset 0 of a bucket, also drain matching-bucket free products
-          // whose standard ID starts with a smaller factor rank such as 1_aa~1_aa < 2_...)
           drainExtrasUpTo(
             {
               totalLength: cursor.totalLength,
@@ -731,16 +917,17 @@ export function BrowsePartitionPage({
             },
             cursor.offsetInBucket === 0
           );
-          if (collected >= CHUNK_SIZE || scannedInBatch >= MAX_SCAN_PER_BATCH) break;
-
-          // Skip buckets that fail rank-only jump or are known empty
           if (
-            (jump.length === null &&
-              jump.rank !== null &&
-              cursor.rank < jump.rank) ||
-            (cursor.offsetInBucket === 0 &&
-              cursor.partition.length > 0 &&
-              isPartitionKnownEmpty(cursor.rank, cursor.partition))
+            collected >= CHUNK_SIZE ||
+            scannedInBatch - collectScannedStart >= MAX_SCAN_PER_BATCH
+          ) {
+            break;
+          }
+
+          if (
+            cursor.offsetInBucket === 0 &&
+            cursor.partition.length > 0 &&
+            isPartitionKnownEmpty(cursor.rank, cursor.partition)
           ) {
             cursor = advanceToNextBucket(cursor);
             cursorRef.current = cursor;
@@ -749,6 +936,7 @@ export function BrowsePartitionPage({
 
           if (hasAnyFilter) {
             setStreamProgress({
+              phase: 'scan',
               rank: cursor.rank,
               partition: cursor.partition,
               scanned: scannedInBatch,
@@ -761,7 +949,10 @@ export function BrowsePartitionPage({
           const activePartition = cursor.partition;
           const scannedBefore = scannedInBatch;
           const matchedBefore = collected;
-          const remainingScanBudget = Math.max(1, MAX_SCAN_PER_BATCH - scannedInBatch);
+          const remainingScanBudget = Math.max(
+            1,
+            MAX_SCAN_PER_BATCH - (scannedInBatch - collectScannedStart)
+          );
 
           const res = await enumerateFilteredChunk(
             { maxgen: cursor.rank, partition: cursor.partition },
@@ -772,6 +963,7 @@ export function BrowsePartitionPage({
             (ev) => {
               if (seq !== requestSeqRef.current) return;
               setStreamProgress({
+                phase: 'scan',
                 rank: activeRank,
                 partition: activePartition,
                 scanned: scannedBefore + ev.scannedCount,
@@ -826,7 +1018,7 @@ export function BrowsePartitionPage({
         setHitScanBudget(
           !cursor.exhausted &&
             collected < CHUNK_SIZE &&
-            scannedInBatch >= MAX_SCAN_PER_BATCH
+            scannedInBatch - collectScannedStart >= MAX_SCAN_PER_BATCH
         );
         setHasMore(!cursor.exhausted);
       } catch {
@@ -840,8 +1032,7 @@ export function BrowsePartitionPage({
     },
     [
       storeReady,
-      jump,
-      hasJump,
+      jumpTarget,
       extraCandidates,
       compiledFilter,
       activeFilterSpec,
@@ -884,56 +1075,57 @@ export function BrowsePartitionPage({
     return () => obs.disconnect();
   }, [hasMore, loading, hitScanBudget, loadNextBatch]);
 
-  // Jump-to dropdown choices (dependent on current length / rank selections)
-  const jumpChoices = useMemo(() => {
-    const ranks =
-      jump.length === null
-        ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        : jump.length === 0
-          ? [0, 1, 2]
-          : getValidRanksForLength(jump.length);
-
-    const partitionSet = new Map<string, number[]>();
-    const candidateLengths =
-      jump.length !== null
-        ? jump.length >= 2
-          ? [jump.length]
-          : []
-        : [2, 3, 4, 5, 6, 7, 8];
-
-    for (const L of candidateLengths) {
-      const validR =
-        jump.rank !== null
-          ? getValidRanksForLength(L).includes(jump.rank)
-            ? [jump.rank]
-            : []
-          : getValidRanksForLength(L);
-      for (const r of validR) {
-        for (const p of getSelectablePartitionsForLengthRank(L, r)) {
-          const key = formatPartitionKey(p);
-          if (!partitionSet.has(key)) partitionSet.set(key, p);
-        }
-      }
+  // Concrete bucket picker choices (NO "Any": always valid concrete values)
+  const bucketPickerState = useMemo(() => {
+    const length = jumpTarget.bucket?.length ?? 0;
+    const validRanks = length === 0 ? [0] : getValidRanksForLength(length);
+    const rank =
+      length === 0
+        ? 0
+        : jumpTarget.bucket && validRanks.includes(jumpTarget.bucket.rank)
+          ? jumpTarget.bucket.rank
+          : validRanks[0] ?? 1;
+    const rawParts =
+      length === 0 ? [] : getSelectablePartitionsForLengthRank(length, rank);
+    const partKeys = rawParts.map((p) => formatPartitionKey(p));
+    const currentPartKey =
+      length === 0
+        ? '∅'
+        : jumpTarget.bucket
+          ? formatPartitionKey(jumpTarget.bucket.partition)
+          : partKeys[0] ?? String(length);
+    if (length > 0 && !partKeys.includes(currentPartKey)) {
+      partKeys.push(currentPartKey);
     }
+    const lengths = JUMP_LENGTHS.includes(length)
+      ? JUMP_LENGTHS
+      : [...JUMP_LENGTHS, length].sort((a, b) => a - b);
 
-    const partitions = Array.from(partitionSet.entries())
-      .sort((a, b) => {
-        const sumA = a[1].reduce((s, x) => s + x, 0);
-        const sumB = b[1].reduce((s, x) => s + x, 0);
-        if (sumA !== sumB) return sumA - sumB;
-        return comparePartitionsGlobal(a[1], b[1]);
-      })
-      .map(([key]) => key);
-
-    return { lengths: JUMP_LENGTHS, ranks, partitions };
-  }, [jump.length, jump.rank]);
+    return {
+      length,
+      rank,
+      partitionKey: currentPartKey,
+      lengths,
+      ranks: validRanks,
+      partitions: partKeys,
+    };
+  }, [jumpTarget.bucket]);
 
   const formatJumpSummary = () => {
     const parts: string[] = [];
-    if (jump.length !== null) parts.push(`L ≥ ${jump.length}`);
-    if (jump.rank !== null) parts.push(`r ${jump.rank}`);
-    if (jump.partitionKey !== null) parts.push(`(${jump.partitionKey})`);
-    return parts.join(' · ');
+    if (jumpTarget.locateTargetId) {
+      parts.push(jumpTarget.locateTargetId);
+    } else if (jumpTarget.bucket) {
+      parts.push(
+        `L ${jumpTarget.bucket.length} · r ${jumpTarget.bucket.rank} · (${formatPartitionKey(
+          jumpTarget.bucket.partition
+        )})`
+      );
+    }
+    if (jumpTarget.skipCount > 0) {
+      parts.push(`+${jumpTarget.skipCount.toLocaleString()}`);
+    }
+    return parts.join(' ');
   };
 
   // --- Control Handlers ---
@@ -977,30 +1169,294 @@ export function BrowsePartitionPage({
     setTracked(new Set());
   };
 
-  const handleJumpPick = (field: 'length' | 'rank' | 'partitionKey', raw: string) => {
+  // Concrete bucket jump (never "Any")
+  const handleConcreteBucketPick = (
+    field: 'length' | 'rank' | 'partitionKey',
+    raw: string
+  ) => {
     setOpenMenuId(null);
+    setJumpNotice(null);
+
     if (field === 'length') {
-      const nextLen = raw === '' ? null : Number.parseInt(raw, 10);
-      setJump({ length: nextLen, rank: null, partitionKey: null });
-    } else if (field === 'rank') {
-      const nextRank = raw === '' ? null : Number.parseInt(raw, 10);
-      setJump((prev) => ({ ...prev, rank: nextRank, partitionKey: null }));
-    } else {
-      const nextPart = raw === '' ? null : raw;
-      setJump((prev) => {
-        let nextLen = prev.length;
-        if (nextPart !== null && nextLen === null) {
-          nextLen = parsePartitionKey(nextPart).reduce((s, x) => s + x, 0);
-        }
-        return { ...prev, length: nextLen, partitionKey: nextPart };
+      const nextLen = Number.parseInt(raw, 10);
+      if (nextLen === 0) {
+        setJumpTarget({
+          bucket: null,
+          initialBucketOffset: 0,
+          skipCount: 0,
+          locateTargetId: null,
+        });
+        return;
+      }
+      const nextRanks = getValidRanksForLength(nextLen);
+      const nextRank = nextRanks.includes(bucketPickerState.rank)
+        ? bucketPickerState.rank
+        : nextRanks[0] ?? 1;
+      const nextParts = getSelectablePartitionsForLengthRank(nextLen, nextRank);
+      setJumpTarget({
+        bucket: {
+          length: nextLen,
+          rank: nextRank,
+          partition: nextParts[0] ?? [nextLen],
+        },
+        initialBucketOffset: 0,
+        skipCount: 0,
+        locateTargetId: null,
       });
+      return;
+    }
+
+    if (field === 'rank') {
+      const nextRank = Number.parseInt(raw, 10);
+      const len = bucketPickerState.length;
+      if (len === 0) return;
+      const nextParts = getSelectablePartitionsForLengthRank(len, nextRank);
+      setJumpTarget({
+        bucket: {
+          length: len,
+          rank: nextRank,
+          partition: nextParts[0] ?? [len],
+        },
+        initialBucketOffset: 0,
+        skipCount: 0,
+        locateTargetId: null,
+      });
+      return;
+    }
+
+    // partitionKey
+    const len = bucketPickerState.length;
+    if (len === 0) return;
+    const nextPart = parsePartitionKey(raw);
+    setJumpTarget({
+      bucket: {
+        length: len,
+        rank: bucketPickerState.rank,
+        partition: nextPart,
+      },
+      initialBucketOffset: 0,
+      skipCount: 0,
+      locateTargetId: null,
+    });
+  };
+
+  // Jump to a specific presentation or standard ID
+  const handleLocatePresentation = async (
+    rawInput: string,
+    forceAllScope = false
+  ) => {
+    setOpenMenuId(null);
+    setJumpNotice(null);
+
+    let std: StandardPresentation;
+    try {
+      std = resolveJumpPresentationInput(rawInput);
+    } catch (err) {
+      setJumpNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : String(err),
+      });
+      return;
+    }
+
+    const effectiveScope: BrowseScope = forceAllScope ? 'all' : scope;
+    if (forceAllScope && scope !== 'all') {
+      setScope('all');
+    }
+
+    // Determine the visible target ID in the active scope & free-products setting
+    let targetId = std.id;
+    let infoNote: JumpNotice | null = null;
+
+    if (effectiveScope === 'reps') {
+      if (includeFreeProducts) {
+        const repId = browseIndex.repByMemberId.get(std.id) ?? std.id;
+        if (repId !== std.id) {
+          const cat = lookupGroupCatalog(repId);
+          infoNote = {
+            kind: 'info',
+            text: `${std.id} belongs to class ${
+              cat ? `${cat.alias} (${repId})` : repId
+            } — jumped to representative.`,
+            switchToAllId: std.id,
+          };
+          targetId = repId;
+        }
+      } else {
+        const connRep = browseIndex.connectedRepByMemberId.get(std.id);
+        if (connRep && connRep !== std.id) {
+          const repId = browseIndex.repByMemberId.get(std.id) ?? std.id;
+          const cat = lookupGroupCatalog(repId);
+          infoNote = {
+            kind: 'info',
+            text: `${std.id} maps to connected representative ${connRep}${
+              cat ? ` (${cat.alias})` : ''
+            }.`,
+          };
+          targetId = connRep;
+        } else if (std.id.includes('~')) {
+          // Check if the free-product class has a connected representative via its members
+          const repId = browseIndex.repByMemberId.get(std.id) ?? std.id;
+          const members = browseIndex.membersByRepId.get(repId) ?? [];
+          const firstConnected = members.find((m) => !m.includes('~'));
+          const fallback = firstConnected
+            ? browseIndex.connectedRepByMemberId.get(firstConnected)
+            : undefined;
+          if (fallback) {
+            const cat = lookupGroupCatalog(repId);
+            infoNote = {
+              kind: 'info',
+              text: `Free products are hidden — jumped to connected representative ${fallback}${
+                cat ? ` (${cat.alias})` : ''
+              }.`,
+            };
+            targetId = fallback;
+          } else {
+            setJumpNotice({
+              kind: 'error',
+              text: `${std.id} is a free product and "Include free products" is off.`,
+              entryLinkId: std.id,
+            });
+            return;
+          }
+        }
+      }
+    } else if (std.id.includes('~') && !includeFreeProducts) {
+      setJumpNotice({
+        kind: 'error',
+        text: `${std.id} is a free product and "Include free products" is off.`,
+        entryLinkId: std.id,
+      });
+      return;
+    }
+
+    const targetSp = decodeStandardId(targetId);
+
+    // Non-enumerated free product check: only free products in GraphStore appear in Browse
+    if (targetId.includes('~')) {
+      const knownFps =
+        effectiveScope === 'reps'
+          ? browseIndex.knownFreeProductRepIds
+          : browseIndex.knownFreeProductIds;
+      if (!knownFps.includes(targetId)) {
+        setJumpNotice({
+          kind: 'error',
+          text: `${targetId} is a non-enumerated free product not in the Browse stream.`,
+          entryLinkId: targetId,
+        });
+        return;
+      }
+      if (targetSp.totalLength === 0) {
+        setJumpTarget({
+          bucket: null,
+          initialBucketOffset: 0,
+          skipCount: 0,
+          locateTargetId: targetId,
+        });
+      } else {
+        setJumpTarget({
+          bucket: {
+            length: targetSp.totalLength,
+            rank: targetSp.rank,
+            partition: getFlatPartition(targetId),
+          },
+          initialBucketOffset: 0,
+          skipCount: 0,
+          locateTargetId: targetId,
+        });
+      }
+      setJumpNotice(infoNote);
+      return;
+    }
+
+    // Length 0 connected/trivial (0 or 1)
+    if (targetSp.totalLength === 0) {
+      setJumpTarget({
+        bucket: null,
+        initialBucketOffset: 0,
+        skipCount: 0,
+        locateTargetId: targetId,
+      });
+      setJumpNotice(infoNote);
+      return;
+    }
+
+    // Connected presentation with L >= 2: locate exact offset inside its bucket
+    const targetPart = getFlatPartition(targetId);
+    setLocating(true);
+    try {
+      const loc = await locateInPartition(
+        { maxgen: targetSp.rank, partition: targetPart },
+        targetId
+      );
+      if (loc.index !== null) {
+        setJumpTarget({
+          bucket: {
+            length: targetSp.totalLength,
+            rank: targetSp.rank,
+            partition: targetPart,
+          },
+          initialBucketOffset: Math.max(0, loc.index - 2),
+          skipCount: 0,
+          locateTargetId: targetId,
+        });
+        setJumpNotice(infoNote);
+      } else {
+        setJumpTarget({
+          bucket: {
+            length: targetSp.totalLength,
+            rank: targetSp.rank,
+            partition: targetPart,
+          },
+          initialBucketOffset: 0,
+          skipCount: 0,
+          locateTargetId: targetId,
+        });
+        setJumpNotice({
+          kind: 'info',
+          text:
+            loc.source === 'blocked'
+              ? `${targetId} exceeds the interactive browse limit.`
+              : `Jumped to bucket (L ${targetSp.totalLength}, r ${targetSp.rank}, ${formatPartitionKey(
+                  targetPart
+                )}) — ${targetId} lies beyond the first 5,000 items in this bucket.`,
+          entryLinkId: targetId,
+        });
+      }
+    } finally {
+      setLocating(false);
     }
   };
 
-  const handleResetJump = () => {
-    setJump({ length: null, rank: null, partitionKey: null });
+  // Skip the next X presentations/classes forward from the current jump position
+  const handleSkipAhead = () => {
+    const parsed = Number.parseInt(skipInput.trim(), 10);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      setJumpNotice({
+        kind: 'error',
+        text: 'Enter a positive integer to skip forward.',
+      });
+      return;
+    }
     setOpenMenuId(null);
-    if (maxgen !== undefined || partition !== undefined) {
+    setJumpNotice(null);
+    setJumpTarget((prev) => ({
+      ...prev,
+      skipCount: prev.skipCount + parsed,
+      locateTargetId: null,
+    }));
+  };
+
+  const handleResetJump = () => {
+    setJumpTarget({
+      bucket: null,
+      initialBucketOffset: 0,
+      skipCount: 0,
+      locateTargetId: null,
+    });
+    setJumpNotice(null);
+    setOpenMenuId(null);
+    if (maxgen !== undefined || partition !== undefined || locateId !== undefined) {
       navigateTo('#/browse');
     }
   };
@@ -1074,16 +1530,16 @@ export function BrowsePartitionPage({
 
   const fpKnowlOpen = openMenuId === 'knowl:fp';
 
-  const renderJumpDropdown = (
+  const renderConcreteDropdown = (
     field: 'length' | 'rank' | 'partitionKey',
     label: string,
-    currentVal: string | number | null,
-    options: readonly (string | number)[]
+    currentVal: string | number,
+    options: readonly (string | number)[],
+    disabled = false
   ) => {
     const menuId = `jump:${field}`;
-    const isOpen = openMenuId === menuId;
-    const isActive = currentVal !== null;
-    const display = currentVal === null ? 'Any' : String(currentVal);
+    const isOpen = openMenuId === menuId && !disabled;
+    const isPartition = field === 'partitionKey';
 
     return (
       <div className="jump-field">
@@ -1091,17 +1547,29 @@ export function BrowsePartitionPage({
         <div className="browse-menu-wrap">
           <button
             type="button"
+            disabled={disabled}
             className={`browse-menu-trigger browse-menu-trigger-sm ${
-              isActive ? 'is-active' : ''
-            } ${isOpen ? 'is-open' : ''}`}
+              isPartition ? 'browse-menu-trigger-part' : ''
+            } ${jumpTarget.bucket !== null ? 'is-active' : ''} ${
+              isOpen ? 'is-open' : ''
+            }`}
             aria-haspopup="listbox"
             aria-expanded={isOpen}
             onClick={(e) => {
               e.stopPropagation();
+              if (disabled) return;
               setOpenMenuId((prev) => (prev === menuId ? null : menuId));
             }}
           >
-            <span>{display}</span>
+            {isPartition ? (
+              <PartitionPictogram
+                partition={parsePartitionKey(String(currentVal))}
+                cellSize={6}
+                gap={1.8}
+              />
+            ) : (
+              <span>{String(currentVal)}</span>
+            )}
             <span className="browse-menu-caret" aria-hidden="true">
               {isOpen ? '▴' : '▾'}
             </span>
@@ -1112,22 +1580,31 @@ export function BrowsePartitionPage({
               role="listbox"
               aria-label={`Jump to ${label}`}
             >
-              <button
-                type="button"
-                role="option"
-                aria-selected={!isActive}
-                className={`browse-menu-opt browse-menu-opt-mono ${
-                  !isActive ? 'is-selected' : ''
-                }`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleJumpPick(field, '');
-                }}
-              >
-                Any
-              </button>
               {options.map((opt) => {
                 const selected = String(currentVal) === String(opt);
+                if (isPartition) {
+                  const parts = parsePartitionKey(String(opt));
+                  const tuple = formatPartitionTuple(parts);
+                  return (
+                    <button
+                      key={String(opt)}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      title={`Partition ${tuple}`}
+                      className={`browse-menu-opt browse-menu-opt-part ${
+                        selected ? 'is-selected' : ''
+                      }`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleConcreteBucketPick(field, String(opt));
+                      }}
+                    >
+                      <PartitionPictogram partition={parts} cellSize={6} gap={1.8} />
+                      <span className="browse-opt-part-tuple">{tuple}</span>
+                    </button>
+                  );
+                }
                 return (
                   <button
                     key={String(opt)}
@@ -1139,7 +1616,7 @@ export function BrowsePartitionPage({
                     }`}
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleJumpPick(field, String(opt));
+                      handleConcreteBucketPick(field, String(opt));
                     }}
                   >
                     {String(opt)}
@@ -1168,6 +1645,7 @@ export function BrowsePartitionPage({
                   if (scope === 'reps') return;
                   setScope('reps');
                   setOpenMenuId(null);
+                  setJumpNotice(null);
                 }}
               >
                 Class Representatives
@@ -1179,6 +1657,7 @@ export function BrowsePartitionPage({
                   if (scope === 'all') return;
                   setScope('all');
                   setOpenMenuId(null);
+                  setJumpNotice(null);
                 }}
               >
                 All Presentations
@@ -1193,6 +1672,7 @@ export function BrowsePartitionPage({
                 onClick={() => {
                   setIncludeFreeProducts((v) => !v);
                   setOpenMenuId(null);
+                  setJumpNotice(null);
                 }}
               >
                 Include free products
@@ -1500,20 +1980,166 @@ export function BrowsePartitionPage({
           </div>
         </div>
 
-        {/* Collapsible Jump-To Strip */}
+        {/* Collapsible Jump-To Strip: Segmented Bucket | Presentation | Skip */}
         {jumpOpen && (
-          <div
-            className="jump-strip"
-            aria-label="Skip forward by total length, rank, and partition"
-          >
-            <span className="browse-eyebrow">Skip forward</span>
-            {renderJumpDropdown('length', 'Total length', jump.length, jumpChoices.lengths)}
-            {renderJumpDropdown('rank', 'Rank', jump.rank, jumpChoices.ranks)}
-            {renderJumpDropdown(
-              'partitionKey',
-              'Partition',
-              jump.partitionKey,
-              jumpChoices.partitions
+          <div className="jump-strip" aria-label="Jump to bucket, presentation, or skip forward">
+            <div className="jump-bar">
+              <div className="jump-mode-pills" role="tablist" aria-label="Jump method">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={jumpMode === 'bucket'}
+                  className={`jump-mode-pill ${jumpMode === 'bucket' ? 'active' : ''}`}
+                  onClick={() => {
+                    setJumpMode('bucket');
+                    setOpenMenuId(null);
+                    setJumpNotice(null);
+                  }}
+                >
+                  Bucket
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={jumpMode === 'presentation'}
+                  className={`jump-mode-pill ${
+                    jumpMode === 'presentation' ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    setJumpMode('presentation');
+                    setOpenMenuId(null);
+                    setJumpNotice(null);
+                  }}
+                >
+                  Presentation
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={jumpMode === 'skip'}
+                  className={`jump-mode-pill ${jumpMode === 'skip' ? 'active' : ''}`}
+                  onClick={() => {
+                    setJumpMode('skip');
+                    setOpenMenuId(null);
+                    setJumpNotice(null);
+                  }}
+                >
+                  Skip
+                </button>
+              </div>
+
+              {jumpMode === 'bucket' && (
+                <div className="jump-panel-controls">
+                  {renderConcreteDropdown(
+                    'length',
+                    'Total length',
+                    bucketPickerState.length,
+                    bucketPickerState.lengths
+                  )}
+                  {renderConcreteDropdown(
+                    'rank',
+                    'Rank',
+                    bucketPickerState.rank,
+                    bucketPickerState.ranks,
+                    bucketPickerState.length === 0
+                  )}
+                  {renderConcreteDropdown(
+                    'partitionKey',
+                    'Partition',
+                    bucketPickerState.partitionKey,
+                    bucketPickerState.partitions,
+                    bucketPickerState.length === 0
+                  )}
+                </div>
+              )}
+
+              {jumpMode === 'presentation' && (
+                <form
+                  className="jump-inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleLocatePresentation(presQuery);
+                  }}
+                >
+                  <input
+                    id="browsePresJumpInput"
+                    type="text"
+                    className="jump-input jump-input-pres"
+                    value={presQuery}
+                    onChange={(e) => setPresQuery(e.target.value)}
+                    placeholder="ID or presentation (e.g. 2_abaBAB or a, b | aba = bab)"
+                    aria-label="Standard ID or presentation"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-sm jump-go-btn"
+                    disabled={locating || presQuery.trim().length === 0}
+                  >
+                    {locating ? 'Locating…' : 'Go'}
+                  </button>
+                </form>
+              )}
+
+              {jumpMode === 'skip' && (
+                <form
+                  className="jump-inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleSkipAhead();
+                  }}
+                >
+                  <label className="jump-field" htmlFor="browseSkipInput">
+                    <span>Skip next</span>
+                    <input
+                      id="browseSkipInput"
+                      type="number"
+                      min={1}
+                      step={1}
+                      className="jump-input jump-input-num"
+                      value={skipInput}
+                      onChange={(e) => setSkipInput(e.target.value)}
+                    />
+                    <span>{unitLabel}</span>
+                  </label>
+                  <button type="submit" className="btn btn-sm jump-go-btn">
+                    Skip
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {jumpNotice && (
+              <div
+                className={`jump-notice ${
+                  jumpNotice.kind === 'error' ? 'jump-notice-error' : ''
+                }`}
+                role={jumpNotice.kind === 'error' ? 'alert' : 'note'}
+              >
+                <span>{jumpNotice.text}</span>
+                {jumpNotice.switchToAllId && (
+                  <>
+                    {' '}
+                    <button
+                      type="button"
+                      className="browse-link-btn"
+                      onClick={() =>
+                        void handleLocatePresentation(jumpNotice.switchToAllId!, true)
+                      }
+                    >
+                      Show in All Presentations
+                    </button>
+                  </>
+                )}
+                {jumpNotice.entryLinkId && (
+                  <>
+                    {' '}
+                    <a href={buildGroupHref(jumpNotice.entryLinkId)}>
+                      Open entry →
+                    </a>
+                  </>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -1580,7 +2206,8 @@ export function BrowsePartitionPage({
               <tbody>
                 {rows.map((row) => {
                   const expanded = expandedKeys.has(row.rowKey);
-                  const isLocated = locateId === row.presentation.id;
+                  const isLocated =
+                    jumpTarget.locateTargetId === row.presentation.id;
                   const canonical = formatStandardPresentation(
                     row.presentation,
                     wordStyle
@@ -1768,11 +2395,21 @@ export function BrowsePartitionPage({
           <div className="browse-stream-footer">
             <span className="muted">
               {streamProgress
-                ? `Scanning rank ${streamProgress.rank} (${formatPartitionKey(
-                    streamProgress.partition
-                  )}) — ${streamProgress.scanned.toLocaleString()} scanned · ${streamProgress.matched.toLocaleString()} matched · ${(
-                    streamProgress.elapsedMs / 1000
-                  ).toFixed(1)}s`
+                ? streamProgress.phase === 'skip'
+                  ? `Skipping forward (${(
+                      streamProgress.skipDone ?? 0
+                    ).toLocaleString()} / ${(
+                      streamProgress.skipTotal ?? 0
+                    ).toLocaleString()}) at rank ${
+                      streamProgress.rank
+                    } (${formatPartitionKey(streamProgress.partition)}) · ${(
+                      streamProgress.elapsedMs / 1000
+                    ).toFixed(1)}s`
+                  : `Scanning rank ${streamProgress.rank} (${formatPartitionKey(
+                      streamProgress.partition
+                    )}) — ${streamProgress.scanned.toLocaleString()} scanned · ${streamProgress.matched.toLocaleString()} matched · ${(
+                      streamProgress.elapsedMs / 1000
+                    ).toFixed(1)}s`
                 : 'Loading…'}
             </span>
             <button
