@@ -50,7 +50,7 @@ import {
 } from '../workers/workerClient';
 
 const CHUNK_SIZE = 50;
-const MAX_SCAN_PER_BATCH = 2500;
+const WORKER_SCAN_STEP = 500;
 const MAX_SKIP_SCAN_BUDGET = 25000;
 const JUMP_LENGTHS = [0, ...Array.from({ length: 19 }, (_, i) => i + 2)]; // 0, 2..20
 const MAX_DRAWER_MEMBERS = 16;
@@ -452,7 +452,10 @@ function buildBrowseRow(
 ): BrowseRow {
   const repId = browseIndex.repByMemberId.get(cp.id) ?? cp.id;
   const memberIds = browseIndex.membersByRepId.get(repId) ?? [cp.id];
-  const catalog = lookupGroupCatalog(repId);
+  const catalog = lookupGroupCatalog(
+    repId,
+    (id) => browseIndex.repByMemberId.get(id) ?? id
+  );
   return {
     rowKey: `${scope}:${cp.id}`,
     displayNumber,
@@ -533,11 +536,12 @@ export function BrowsePartitionPage({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set());
 
-  // Streaming rows state (true infinite scrolling)
+  // Streaming rows state (true infinite scrolling with live auto-scan)
   const [rows, setRows] = useState<BrowseRow[]>([]);
   const [totalScanned, setTotalScanned] = useState(0);
   const [hasMore, setHasMore] = useState(true);
-  const [hitScanBudget, setHitScanBudget] = useState(false);
+  const [pausedByCancel, setPausedByCancel] = useState(false);
+  const [lastBatchStopNote, setLastBatchStopNote] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [streamProgress, setStreamProgress] = useState<StreamProgress | null>(null);
   const [guardrailNotice, setGuardrailNotice] = useState<string | null>(null);
@@ -545,6 +549,10 @@ export function BrowsePartitionPage({
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const requestSeqRef = useRef(0);
   const cancelSignalRef = useRef<{ cancelled: boolean }>({ cancelled: false });
+  const liveBatchStatsRef = useRef<{ scanned: number; matched: number }>({
+    scanned: 0,
+    matched: 0,
+  });
 
   const browseIndex = useMemo(
     () => store.getBrowseClassIndex(),
@@ -661,11 +669,16 @@ export function BrowsePartitionPage({
       cancelSignalRef.current = localSignal;
 
       setLoading(true);
+      setPausedByCancel(false);
+      setLastBatchStopNote(null);
       setGuardrailNotice(null);
+      liveBatchStatsRef.current = { scanned: 0, matched: 0 };
 
       const t0 = performance.now();
       let cursor: StreamCursor;
       if (reset) {
+        setRows([]);
+        setTotalScanned(0);
         const startBucket = resolveAnchorConnectedBucket(jumpTarget.bucket);
         cursor = {
           extraIndex: 0,
@@ -685,7 +698,11 @@ export function BrowsePartitionPage({
 
       let collected = 0;
       let scannedInBatch = 0;
-      const batchRows: BrowseRow[] = [];
+
+      const emitRowsLive = (newRows: BrowseRow[]) => {
+        if (newRows.length === 0) return;
+        setRows((prev) => [...prev, ...newRows]);
+      };
 
       const advanceToNextBucket = (c: StreamCursor): StreamCursor => {
         const next = getNextFeasibleBucket({
@@ -711,6 +728,8 @@ export function BrowsePartitionPage({
         inclusive: boolean,
         skipRemainingRef?: { value: number }
       ) => {
+        const extraMatched: BrowseRow[] = [];
+        let extraScanned = 0;
         while (cursor.extraIndex < extraCandidates.length) {
           if (skipRemainingRef) {
             if (skipRemainingRef.value <= 0) break;
@@ -734,12 +753,13 @@ export function BrowsePartitionPage({
             cursor.unfilteredSeen++;
           }
           scannedInBatch++;
+          extraScanned++;
           const res = matchesBrowseFilter(cand.sp, compiledFilter);
           if (res.pass) {
             if (skipRemainingRef) {
               skipRemainingRef.value--;
             } else {
-              batchRows.push(
+              extraMatched.push(
                 buildBrowseRow(
                   cand.sp,
                   cursor.unfilteredSeen,
@@ -751,6 +771,13 @@ export function BrowsePartitionPage({
               collected++;
             }
           }
+        }
+        if (extraMatched.length > 0) {
+          emitRowsLive(extraMatched);
+        }
+        if (extraScanned > 0) {
+          setTotalScanned((prev) => prev + extraScanned);
+          liveBatchStatsRef.current = { scanned: scannedInBatch, matched: collected };
         }
       };
 
@@ -902,13 +929,10 @@ export function BrowsePartitionPage({
           }
         }
 
-        // Phase B: Collect the next CHUNK_SIZE matching rows
-        const collectScannedStart = scannedInBatch;
-        while (
-          !cursor.exhausted &&
-          collected < CHUNK_SIZE &&
-          scannedInBatch - collectScannedStart < MAX_SCAN_PER_BATCH
-        ) {
+        // Phase B: Auto-scan continuously until CHUNK_SIZE rows collected, exhausted, or Cancel
+        while (!cursor.exhausted && collected < CHUNK_SIZE) {
+          if (localSignal.cancelled || seq !== requestSeqRef.current) return;
+
           drainExtrasUpTo(
             {
               totalLength: cursor.totalLength,
@@ -917,12 +941,7 @@ export function BrowsePartitionPage({
             },
             cursor.offsetInBucket === 0
           );
-          if (
-            collected >= CHUNK_SIZE ||
-            scannedInBatch - collectScannedStart >= MAX_SCAN_PER_BATCH
-          ) {
-            break;
-          }
+          if (collected >= CHUNK_SIZE) break;
 
           if (
             cursor.offsetInBucket === 0 &&
@@ -934,40 +953,40 @@ export function BrowsePartitionPage({
             continue;
           }
 
-          if (hasAnyFilter) {
-            setStreamProgress({
-              phase: 'scan',
-              rank: cursor.rank,
-              partition: cursor.partition,
-              scanned: scannedInBatch,
-              matched: collected,
-              elapsedMs: performance.now() - t0,
-            });
-          }
+          setStreamProgress({
+            phase: 'scan',
+            rank: cursor.rank,
+            partition: cursor.partition,
+            scanned: scannedInBatch,
+            matched: collected,
+            elapsedMs: performance.now() - t0,
+          });
 
           const activeRank = cursor.rank;
           const activePartition = cursor.partition;
           const scannedBefore = scannedInBatch;
           const matchedBefore = collected;
-          const remainingScanBudget = Math.max(
-            1,
-            MAX_SCAN_PER_BATCH - (scannedInBatch - collectScannedStart)
-          );
 
           const res = await enumerateFilteredChunk(
             { maxgen: cursor.rank, partition: cursor.partition },
             cursor.offsetInBucket,
             CHUNK_SIZE - collected,
             activeFilterSpec,
-            remainingScanBudget,
+            WORKER_SCAN_STEP,
             (ev) => {
-              if (seq !== requestSeqRef.current) return;
+              if (seq !== requestSeqRef.current || localSignal.cancelled) return;
+              const liveScanned = scannedBefore + ev.scannedCount;
+              const liveMatched = matchedBefore + ev.matchedCount;
+              liveBatchStatsRef.current = {
+                scanned: liveScanned,
+                matched: liveMatched,
+              };
               setStreamProgress({
                 phase: 'scan',
                 rank: activeRank,
                 partition: activePartition,
-                scanned: scannedBefore + ev.scannedCount,
-                matched: matchedBefore + ev.matchedCount,
+                scanned: liveScanned,
+                matched: liveMatched,
                 elapsedMs: performance.now() - t0,
               });
             },
@@ -984,9 +1003,10 @@ export function BrowsePartitionPage({
           }
 
           const baseUnfiltered = cursor.unfilteredSeen;
+          const chunkRows: BrowseRow[] = [];
           for (const item of res.items) {
             const relPos = baseUnfiltered + item.nonSkippedOffset + 1;
-            batchRows.push(
+            chunkRows.push(
               buildBrowseRow(
                 item.presentation,
                 relPos,
@@ -997,9 +1017,15 @@ export function BrowsePartitionPage({
             );
             collected++;
           }
+          emitRowsLive(chunkRows);
 
           cursor.unfilteredSeen += res.nonSkippedCount;
           scannedInBatch += res.scannedCount;
+          liveBatchStatsRef.current = {
+            scanned: scannedInBatch,
+            matched: collected,
+          };
+          setTotalScanned((prev) => prev + res.scannedCount);
 
           if (res.hasMore) {
             cursor = { ...cursor, offsetInBucket: res.nextCursorIndex };
@@ -1013,14 +1039,13 @@ export function BrowsePartitionPage({
         if (seq !== requestSeqRef.current || localSignal.cancelled) return;
 
         cursorRef.current = cursor;
-        setRows((prev) => (reset ? batchRows : [...prev, ...batchRows]));
-        setTotalScanned((prev) => (reset ? scannedInBatch : prev + scannedInBatch));
-        setHitScanBudget(
-          !cursor.exhausted &&
-            collected < CHUNK_SIZE &&
-            scannedInBatch - collectScannedStart >= MAX_SCAN_PER_BATCH
-        );
         setHasMore(!cursor.exhausted);
+        if (collected === 0 && scannedInBatch > 0) {
+          const plural = scope === 'reps' ? 'classes' : 'presentations';
+          setLastBatchStopNote(
+            `Searched ${scannedInBatch.toLocaleString()} — no new ${plural} found.`
+          );
+        }
       } catch {
         // Cancelled by user or filter/scope change
       } finally {
@@ -1048,7 +1073,8 @@ export function BrowsePartitionPage({
     setRows([]);
     setTotalScanned(0);
     setHasMore(true);
-    setHitScanBudget(false);
+    setPausedByCancel(false);
+    setLastBatchStopNote(null);
     setExpandedKeys(new Set());
     void loadNextBatch(true);
     return () => {
@@ -1058,9 +1084,9 @@ export function BrowsePartitionPage({
     };
   }, [storeReady, loadNextBatch]);
 
-  // Infinite scroll via IntersectionObserver (paused when a sparse filter hits per-batch scan budget)
+  // Infinite scroll via IntersectionObserver (paused only if user explicitly pressed Cancel)
   useEffect(() => {
-    if (!hasMore || loading || hitScanBudget) return;
+    if (!hasMore || loading || pausedByCancel) return;
     const el = sentinelRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') return;
     const obs = new IntersectionObserver(
@@ -1073,7 +1099,7 @@ export function BrowsePartitionPage({
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [hasMore, loading, hitScanBudget, loadNextBatch]);
+  }, [hasMore, loading, pausedByCancel, loadNextBatch]);
 
   // Concrete bucket picker choices (NO "Any": always valid concrete values)
   const bucketPickerState = useMemo(() => {
@@ -1272,7 +1298,10 @@ export function BrowsePartitionPage({
       if (includeFreeProducts) {
         const repId = browseIndex.repByMemberId.get(std.id) ?? std.id;
         if (repId !== std.id) {
-          const cat = lookupGroupCatalog(repId);
+          const cat = lookupGroupCatalog(
+            repId,
+            (id) => browseIndex.repByMemberId.get(id) ?? id
+          );
           infoNote = {
             kind: 'info',
             text: `${std.id} belongs to class ${
@@ -1286,7 +1315,10 @@ export function BrowsePartitionPage({
         const connRep = browseIndex.connectedRepByMemberId.get(std.id);
         if (connRep && connRep !== std.id) {
           const repId = browseIndex.repByMemberId.get(std.id) ?? std.id;
-          const cat = lookupGroupCatalog(repId);
+          const cat = lookupGroupCatalog(
+            repId,
+            (id) => browseIndex.repByMemberId.get(id) ?? id
+          );
           infoNote = {
             kind: 'info',
             text: `${std.id} maps to connected representative ${connRep}${
@@ -1303,7 +1335,10 @@ export function BrowsePartitionPage({
             ? browseIndex.connectedRepByMemberId.get(firstConnected)
             : undefined;
           if (fallback) {
-            const cat = lookupGroupCatalog(repId);
+            const cat = lookupGroupCatalog(
+              repId,
+              (id) => browseIndex.repByMemberId.get(id) ?? id
+            );
             infoNote = {
               kind: 'info',
               text: `Free products are hidden — jumped to connected representative ${fallback}${
@@ -1465,8 +1500,16 @@ export function BrowsePartitionPage({
     requestSeqRef.current++;
     cancelSignalRef.current.cancelled = true;
     cancelActiveMathWorker();
+    const { scanned, matched } = liveBatchStatsRef.current;
     setLoading(false);
+    setPausedByCancel(true);
     setStreamProgress(null);
+    if (scanned > 0 && matched === 0) {
+      const plural = scope === 'reps' ? 'classes' : 'presentations';
+      setLastBatchStopNote(
+        `Stopped — ${scanned.toLocaleString()} searched, no new ${plural} found.`
+      );
+    }
   };
 
   const toggleRowExpanded = (rowKey: string) => {
@@ -1944,18 +1987,31 @@ export function BrowsePartitionPage({
             Showing <strong>{rows.length.toLocaleString()}</strong>
             {hasMore ? '+' : ''} {unitLabel}
             {hasAnyFilter && totalScanned > 0 && (
-              <span> ({totalScanned.toLocaleString()} scanned)</span>
+              <span> ({totalScanned.toLocaleString()} searched)</span>
             )}
           </div>
           <div className="subbar-right">
             {loading && (
-              <button
-                type="button"
-                className="browse-link-btn browse-link-btn-danger"
-                onClick={handleCancelScan}
-              >
-                Cancel
-              </button>
+              <>
+                {streamProgress && (
+                  <span className="muted">
+                    {streamProgress.phase === 'skip'
+                      ? `Skipping ${(streamProgress.skipDone ?? 0).toLocaleString()} / ${(
+                          streamProgress.skipTotal ?? 0
+                        ).toLocaleString()}`
+                      : streamProgress.matched === 0 && streamProgress.scanned > 0
+                        ? `${streamProgress.scanned.toLocaleString()} searched · 0 new`
+                        : `${streamProgress.scanned.toLocaleString()} searched`}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  className="browse-link-btn browse-link-btn-danger"
+                  onClick={handleCancelScan}
+                >
+                  Cancel
+                </button>
+              </>
             )}
             {hasJump && (
               <button
@@ -2148,7 +2204,11 @@ export function BrowsePartitionPage({
         {!loading && rows.length === 0 ? (
           <div className="browse-empty-state">
             No matching {unitLabel} found
-            {hasMore ? ' yet — load more to continue scanning.' : '.'}
+            {totalScanned > 0
+              ? ` (${totalScanned.toLocaleString()} searched).`
+              : hasMore
+                ? ' yet — load more to continue scanning.'
+                : '.'}
           </div>
         ) : (
           <div className="browse-table-scroll">
@@ -2391,6 +2451,12 @@ export function BrowsePartitionPage({
           </div>
         )}
 
+        {!loading && lastBatchStopNote && (
+          <div className="browse-stream-footer">
+            <span className="muted">{lastBatchStopNote}</span>
+          </div>
+        )}
+
         {loading && (
           <div className="browse-stream-footer">
             <span className="muted">
@@ -2407,9 +2473,11 @@ export function BrowsePartitionPage({
                     ).toFixed(1)}s`
                   : `Scanning rank ${streamProgress.rank} (${formatPartitionKey(
                       streamProgress.partition
-                    )}) — ${streamProgress.scanned.toLocaleString()} scanned · ${streamProgress.matched.toLocaleString()} matched · ${(
-                      streamProgress.elapsedMs / 1000
-                    ).toFixed(1)}s`
+                    )}) — ${streamProgress.scanned.toLocaleString()} searched · ${
+                      streamProgress.matched === 0
+                        ? `no new ${scope === 'reps' ? 'classes' : 'presentations'} yet`
+                        : `${streamProgress.matched.toLocaleString()} new found`
+                    } · ${(streamProgress.elapsedMs / 1000).toFixed(1)}s`
                 : 'Loading…'}
             </span>
             <button
@@ -2429,7 +2497,7 @@ export function BrowsePartitionPage({
               className="btn btn-sm"
               onClick={() => void loadNextBatch(false)}
             >
-              {hitScanBudget ? 'Scan more' : 'Load More'}
+              {pausedByCancel ? 'Resume scanning' : 'Load More'}
             </button>
           </div>
         )}

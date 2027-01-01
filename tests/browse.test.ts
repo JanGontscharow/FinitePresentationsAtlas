@@ -39,6 +39,23 @@ describe('Group Catalog (Aliases & Textbook Forms)', () => {
   it('returns null for unnamed classes (never placeholder text)', () => {
     expect(lookupGroupCatalog('2_aaaa_aabb')).toBeNull();
     expect(lookupGroupCatalog('2_aabABBAb')).toBeNull();
+    expect(lookupGroupCatalog('1~3_aabbcc')).toBeNull();
+  });
+
+  it('generates composite aliases from free-product factors when all factors are named', () => {
+    expect(lookupGroupCatalog('1~1_aa')).toEqual({ alias: 'ℤ ∗ ℤ/2ℤ' });
+    expect(lookupGroupCatalog('1~1_aaa')).toEqual({ alias: 'ℤ ∗ ℤ/3ℤ' });
+    expect(lookupGroupCatalog('1~1~1_aa')).toEqual({ alias: 'F₂ ∗ ℤ/2ℤ' });
+    expect(lookupGroupCatalog('1~1~1~1_aa')).toEqual({ alias: 'F₃ ∗ ℤ/2ℤ' });
+    expect(lookupGroupCatalog('1~1_aa~1_aa')).toEqual({ alias: 'ℤ ∗ ℤ/2ℤ ∗ ℤ/2ℤ' });
+    expect(lookupGroupCatalog('1_aa~1_aaaa')).toEqual({ alias: 'ℤ/2ℤ ∗ ℤ/4ℤ' });
+    expect(lookupGroupCatalog('1_aa~2_abAB')).toEqual({ alias: 'ℤ/2ℤ ∗ ℤ²' });
+    expect(lookupGroupCatalog('1~2_aaabb')).toEqual({ alias: 'ℤ ∗ B₃' });
+    expect(lookupGroupCatalog('1~2_aabAB')).toEqual({ alias: 'ℤ ∗ BS(1, 2)' });
+    expect(lookupGroupCatalog('1~1~2_aabb')).toEqual({ alias: 'F₂ ∗ Klein bottle' });
+    // Direct curated free-product aliases still win over factor composition
+    expect(lookupGroupCatalog('1_aa~1_aa')?.alias).toBe('D∞');
+    expect(lookupGroupCatalog('1_aa~1_aaa')?.alias).toBe('PSL₂(ℤ)');
   });
 });
 

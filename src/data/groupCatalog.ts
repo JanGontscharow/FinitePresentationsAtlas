@@ -75,10 +75,15 @@ const STATIC_GROUP_CATALOG: Record<string, GroupCatalogEntry> = {
 
 /**
  * Looks up a clean alias & textbook presentation for a canonical representative ID.
- * Recognizes infinite families (finite cyclic ℤ/nℤ, free groups F_r) dynamically
- * in addition to curated well-known groups. Returns null for unnamed classes.
+ * Recognizes infinite families (finite cyclic ℤ/nℤ, free groups F_r) and composite
+ * free products built entirely from named factors (e.g. `1~1_aa` -> `ℤ ∗ ℤ/2ℤ`,
+ * `1~1~1_aa` -> `F₂ ∗ ℤ/2ℤ`, `1_aa~2_abAB` -> `ℤ/2ℤ ∗ ℤ²`) dynamically in addition
+ * to curated well-known groups. Returns null if any factor is unnamed.
  */
-export function lookupGroupCatalog(repId: string): GroupCatalogEntry | null {
+export function lookupGroupCatalog(
+  repId: string,
+  resolveRepId?: (id: string) => string
+): GroupCatalogEntry | null {
   const direct = STATIC_GROUP_CATALOG[repId];
   if (direct) return direct;
 
@@ -101,6 +106,42 @@ export function lookupGroupCatalog(repId: string): GroupCatalogEntry | null {
       alias: `F${intToSubscript(r)}`,
       textbook: `⟨${gens} | ⟩`,
     };
+  }
+
+  // Composite free products A ∗ B ∗ ... when every factor has a known alias
+  if (repId.includes('~')) {
+    const factors = repId.split('~');
+    const parts: string[] = [];
+    let freeCount = 0;
+
+    const flushFree = () => {
+      if (freeCount === 1) {
+        parts.push('ℤ');
+      } else if (freeCount >= 2) {
+        parts.push(`F${intToSubscript(freeCount)}`);
+      }
+      freeCount = 0;
+    };
+
+    for (const rawFactor of factors) {
+      const factorId = resolveRepId ? resolveRepId(rawFactor) : rawFactor;
+      if (factorId === '0') continue;
+      if (factorId === '1') {
+        freeCount++;
+        continue;
+      }
+      flushFree();
+      // Guard against recursive self-reference
+      if (factorId === repId) return null;
+      const entry = lookupGroupCatalog(factorId, resolveRepId);
+      if (!entry) return null;
+      parts.push(entry.alias);
+    }
+    flushFree();
+
+    if (parts.length > 0) {
+      return { alias: parts.join(' ∗ ') };
+    }
   }
 
   return null;
