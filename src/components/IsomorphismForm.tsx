@@ -57,10 +57,7 @@ import {
 } from '../math/isomorphism/witnessAlgebra';
 import { buildGroupHref, buildIsoHref } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
-import {
-  buildGitHubSubmissionUrl,
-  serializeCertificate,
-} from '../storage/staticJsonStore';
+import { serializeCertificate } from '../storage/staticJsonStore';
 import {
   cancelActiveMathWorker,
   verifyRawIsomorphismWithWorker,
@@ -2105,14 +2102,6 @@ export function IsomorphismForm({
                   >
                     {copiedJson ? 'Copied JSON!' : 'Copy JSON'}
                   </button>
-                  <a
-                    href={buildGitHubSubmissionUrl(savedCert)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn btn-sm"
-                  >
-                    Submit to GitHub ↗
-                  </a>
                 </>
               )}
             </div>

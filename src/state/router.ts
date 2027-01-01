@@ -152,7 +152,7 @@ export function buildConnectHref(sourceId?: string, targetId?: string): string {
   if (sourceId) params.set('source', sourceId);
   if (targetId) params.set('target', targetId);
   const qs = params.toString();
-  return `#/contribute${qs ? `?${qs}` : ''}`;
+  return `#/connect${qs ? `?${qs}` : ''}`;
 }
 
 export function navigateTo(href: string): void {

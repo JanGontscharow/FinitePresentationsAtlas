@@ -40,10 +40,10 @@ export function Layout({ route, children }: LayoutProps) {
               Statistics
             </a>
             <a
-              href="#/contribute"
+              href="#/connect"
               className={`nav-link ${route.page === 'connect' ? 'active' : ''}`}
             >
-              Contribute
+              Verify &amp; Link
               {stats.localEdges > 0 && (
                 <span className="muted" style={{ marginLeft: 4, fontSize: '0.82rem' }}>
                   ({stats.localEdges})

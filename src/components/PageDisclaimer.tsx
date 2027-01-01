@@ -273,22 +273,23 @@ function getPageDisclaimer(page: AtlasRoute['page']): PageDisclaimerContent | nu
 
     case 'connect':
       return {
-        label: 'Provisional:',
+        label: 'Local sandbox:',
         summary: (
           <>
-            Open-task suggestions rely on{' '}
-            <strong>AI-generated, not-yet-reviewed invariants</strong>, and
-            saved drafts stay in your browser until exported.
+            <strong>Public contributions are not supported yet</strong>—saved
+            links stay only in your browser, and open-task suggestions rely on{' '}
+            <strong>AI-generated, not-yet-reviewed invariants</strong>.
           </>
         ),
         points: [
           {
-            lead: 'Open tasks depend on provisional invariants:',
+            lead: 'Public contributions not supported yet:',
             body: (
               <>
-                Unknown-status pairs are selected where no computed invariant
-                separates them yet; because invariant calculations are not yet
-                reviewed, the candidate list should be treated as provisional.
+                This page currently works only as a local browser sandbox for
+                testing isomorphism maps and certificates; nothing saved here is
+                submitted to the public atlas until a thorough verification and
+                review pipeline is in place.
               </>
             ),
           },
@@ -297,8 +298,17 @@ function getPageDisclaimer(page: AtlasRoute['page']): PageDisclaimerContent | nu
             body: (
               <>
                 Saving a certificate stores it only in your browser&apos;s{' '}
-                <code>localStorage</code>; export the JSON to contribute it back
-                to the atlas.
+                <code>localStorage</code> and updates only your local views.
+              </>
+            ),
+          },
+          {
+            lead: 'Open tasks depend on provisional invariants:',
+            body: (
+              <>
+                Unknown-status pairs are selected where no computed invariant
+                separates them yet; because invariant calculations are not yet
+                reviewed, the candidate list should be treated as provisional.
               </>
             ),
           },

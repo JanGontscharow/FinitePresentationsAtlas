@@ -457,12 +457,12 @@ export function HomePage() {
               </span>
             </div>
             <div>
-              <a href="#/contribute" className="home-directory-link">
-                Contribute →
+              <a href="#/connect" className="home-directory-link">
+                Verify &amp; Link →
               </a>{' '}
               <span className="muted">
-                Pick up open unknown-status pairs, verify certificates, and
-                submit links.
+                Explore unknown-status pairs and verify isomorphism certificates
+                locally in your browser.
               </span>
             </div>
             <div>

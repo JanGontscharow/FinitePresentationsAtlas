@@ -165,12 +165,13 @@ export function ConnectPage({ sourceId, targetId }: ConnectPageProps) {
     <div>
       <div style={{ marginBottom: '1rem' }}>
         <h1 style={{ margin: '0 0 0.3rem', fontSize: '1.45rem' }}>
-          Contribute
+          Verify &amp; Link
         </h1>
         <p className="muted" style={{ margin: 0 }}>
-          Pick up an open isomorphism task or enter two presentations to define
-          generator maps, verify a certificate, and export local drafts to
-          contribute back to the atlas.
+          Pick up an open pair or enter two presentations to define generator
+          maps and verify isomorphism certificates locally in your browser.
+          Public contributions are not supported yet—saved links stay in your
+          browser&apos;s local storage.
         </p>
       </div>
 
@@ -270,9 +271,10 @@ export function ConnectPage({ sourceId, targetId }: ConnectPageProps) {
 
         {localEdges.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>
-            Verified isomorphisms you save in this session are stored in your browser's
-            local storage and immediately merged into all Atlas views. You can export
-            them as JSON to submit a Pull Request to <code>public/data/connections.json</code>.
+            Verified isomorphisms you save in this session are stored only in your
+            browser&apos;s local storage and merged into your local Atlas views.
+            Public contributions are not supported yet; you can still export your
+            local drafts as JSON for your own records.
           </p>
         ) : (
           <table className="table">

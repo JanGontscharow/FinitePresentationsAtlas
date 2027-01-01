@@ -179,7 +179,7 @@ export function GroupEntryPage({ id }: { id: string }) {
               Link to {presentation.id}
             </h2>
             <a href={buildConnectHref(presentation.id)} className="muted">
-              Full Connect page ↗
+              Full Verify &amp; Link page ↗
             </a>
           </div>
           <IsomorphismForm

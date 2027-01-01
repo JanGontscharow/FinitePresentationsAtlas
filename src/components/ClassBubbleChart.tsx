@@ -1713,7 +1713,7 @@ export function ClassBubbleChart({
                 key={`${p.sourceComponentId}||${p.targetComponentId}`}
                 href={buildConnectHref(p.sourceRepId, p.targetRepId)}
                 className="chip"
-                title={`Open in Contribute (G/[G,G] = ${p.abelianization})`}
+                title={`Open in Verify & Link (G/[G,G] = ${p.abelianization})`}
               >
                 {p.sourceRepId} ?≅ {p.targetRepId}
               </a>
@@ -1773,7 +1773,7 @@ export function ClassBubbleChart({
                     key={`${p.sourceComponentId}||${p.targetComponentId}`}
                     href={buildConnectHref(p.sourceRepId, p.targetRepId)}
                     className="chip"
-                    title={`Open in Contribute (G/[G,G] = ${p.abelianization})`}
+                    title={`Open in Verify & Link (G/[G,G] = ${p.abelianization})`}
                   >
                     {p.sourceRepId} ?≅ {p.targetRepId}
                   </a>
