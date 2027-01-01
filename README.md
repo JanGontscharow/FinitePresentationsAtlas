@@ -1,5 +1,7 @@
 # Atlas of Finitely Presented Groups
 
+**Live site:** https://jangontscharow.github.io/FinitePresentationsAtlas/
+
 A browser-first, serverless encyclopedia and verification workbench for **finitely presented (FP) groups**, ported from `FinitePresentations.jl` into a modular TypeScript math engine with React UI.
 
 ## Features
@@ -25,3 +27,10 @@ npm run preview   # Preview production build locally
 1. Push this repository to GitHub (named `FinitePresentationsAtlas` so it matches `base: '/FinitePresentationsAtlas/'` in `vite.config.ts`).
 2. In your GitHub repository settings, go to **Pages → Source** and choose **GitHub Actions**.
 3. Every push to `main` automatically runs tests, builds the app, and publishes via `.github/workflows/deploy.yml`.
+
+## License & Citation
+
+- **Source code** (`src/`, `scripts/`, `tests/`, and build configuration): licensed under the **GNU General Public License v3.0 (`GPL-3.0-only`)** — see [`LICENSE`](LICENSE).
+- **Atlas data & documentation** (`public/data/` and written documentation): licensed under **Creative Commons Attribution-ShareAlike 4.0 International (`CC-BY-SA-4.0`)** — see [`LICENSE-DATA`](LICENSE-DATA).
+- **Contributions:** By submitting a pull request or contribution to this repository, you agree to license code contributions under `GPL-3.0-only` and data/documentation contributions under `CC-BY-SA-4.0`.
+- **Citation:** See [`CITATION.cff`](CITATION.cff) (or use GitHub's **Cite this repository** button).
