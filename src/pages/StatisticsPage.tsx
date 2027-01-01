@@ -520,6 +520,7 @@ export function StatisticsPage({
               classes={stats.classesInSample}
               potentiallyIsomorphicPairs={stats.potentiallyIsomorphicPairs}
               totalPotentiallyIsomorphicPairs={stats.totalPotentiallyIsomorphicPairs}
+              twinCliqueQuotientEdges={stats.twinCliqueQuotientEdges}
               propertyShareBounds={stats.propertyShareBounds}
               wordStyle={wordStyle}
             />

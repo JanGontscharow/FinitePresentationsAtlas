@@ -380,4 +380,40 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
       ).toHaveLength(0);
     }
   });
+
+  it('conserves exact open-pair counts across true-twin cliques and quotient edges', async () => {
+    const emptyStore = new StaticJsonGraphStore({
+      initialData: { schemaVersion: 1, edges: [] },
+      enableLocalStorage: false,
+    });
+
+    // Enumerate a small length-6 slice with both true-twin cliques and cross-signature edges
+    const slice = enumeratePartitionSlice({ maxgen: 2, partition: [6] }, 0, 80);
+    const stats = await computeSampleStatistics(slice.items, emptyStore);
+
+    const bySig = new Map<string, number>();
+    for (const cls of stats.classesInSample) {
+      expect(cls.invariantSignature.length).toBeGreaterThan(0);
+      bySig.set(cls.invariantSignature, (bySig.get(cls.invariantSignature) ?? 0) + 1);
+    }
+
+    let internalCliquePairs = 0;
+    for (const k of bySig.values()) {
+      internalCliquePairs += (k * (k - 1)) / 2;
+    }
+
+    let crossQuotientPairs = 0;
+    for (const edge of stats.twinCliqueQuotientEdges) {
+      expect(edge.sourceSignature).not.toBe(edge.targetSignature);
+      const countA = bySig.get(edge.sourceSignature) ?? 0;
+      const countB = bySig.get(edge.targetSignature) ?? 0;
+      expect(edge.pairCount).toBe(countA * countB);
+      expect(edge.samplePairs.length).toBeGreaterThan(0);
+      crossQuotientPairs += edge.pairCount;
+    }
+
+    expect(internalCliquePairs + crossQuotientPairs).toBe(
+      stats.totalPotentiallyIsomorphicPairs
+    );
+  });
 });

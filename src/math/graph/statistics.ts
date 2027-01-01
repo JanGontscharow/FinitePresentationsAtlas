@@ -57,6 +57,8 @@ export interface SampledClassSummary {
   abelianization: string;
   finiteness: 'finite' | 'infinite' | 'unknown';
   invariantStatuses: Record<BubbleBooleanInvariantProperty, InvariantStatusValue>;
+  /** Exact true-twin equivalence signature (abelianization + all proven invariants). */
+  invariantSignature: string;
   sampleMemberIds: string[];
 }
 
@@ -66,6 +68,19 @@ export interface PotentialIsomorphismPair {
   sourceRepId: string;
   targetRepId: string;
   abelianization: string;
+}
+
+/**
+ * Exact quotient edge between two distinct true-twin invariant-signature buckets
+ * whose proven invariants have zero conflicts. Every class in the source bucket
+ * is potentially isomorphic to every class in the target bucket.
+ */
+export interface TwinCliqueQuotientEdge {
+  sourceSignature: string;
+  targetSignature: string;
+  abelianization: string;
+  pairCount: number;
+  samplePairs: PotentialIsomorphismPair[];
 }
 
 export interface EfficiencyEvolutionPoint {
@@ -143,6 +158,11 @@ export interface SampleEfficiencyStats {
   potentiallyIsomorphicPairs: PotentialIsomorphismPair[];
   /** Exact total number of potentially isomorphic class pairs in the sample. */
   totalPotentiallyIsomorphicPairs: number;
+  /**
+   * Lossless quotient edges between distinct true-twin invariant-signature buckets
+   * (never truncated by the pairwise pair cap).
+   */
+  twinCliqueQuotientEdges: TwinCliqueQuotientEdge[];
   /** Largest known equivalence classes found in the sample (size >= 2). */
   mergedClassesInSample: Array<{
     componentId: string;
@@ -277,6 +297,7 @@ export async function computeSampleStatistics(
       classesInSample: [],
       potentiallyIsomorphicPairs: [],
       totalPotentiallyIsomorphicPairs: 0,
+      twinCliqueQuotientEdges: [],
       mergedClassesInSample: [],
       efficiencyEvolution: { cumulative: [], binned: [] },
       timing: {
@@ -619,6 +640,7 @@ export async function computeSampleStatistics(
         invariantStatuses[prop] = rec ? rec.status : 'Unknown';
       }
     }
+    const fullSig = `${abLabel}\x1e${classSignature.get(cid) ?? ''}`;
     classesInSample.push({
       componentId: cid,
       standardRepresentativeId: classRepId.get(cid) ?? cid,
@@ -626,6 +648,7 @@ export async function computeSampleStatistics(
       abelianization: abLabel,
       finiteness,
       invariantStatuses,
+      invariantSignature: fullSig,
       sampleMemberIds: members,
     });
     if (members.length >= 2) {
@@ -649,7 +672,9 @@ export async function computeSampleStatistics(
   // invariant conflicts). Group by abelianization and invariant signature so the
   // exact pair count is fast even for large samples.
   const MAX_POTENTIAL_ISO_PAIRS = 5000;
+  const MAX_QUOTIENT_EDGE_SAMPLE_PAIRS = 30;
   const potentiallyIsomorphicPairs: PotentialIsomorphismPair[] = [];
+  const twinCliqueQuotientEdges: TwinCliqueQuotientEdge[] = [];
   let totalPotentiallyIsomorphicPairs = 0;
 
   const classesByAb = new Map<string, SampledClassSummary[]>();
@@ -667,14 +692,18 @@ export async function computeSampleStatistics(
     // Group bucket by invariant signature to avoid O(bucket^2) conflict checks
     const bySig = new Map<
       string,
-      { invs: InvariantRecord[]; classes: SampledClassSummary[] }
+      { fullSig: string; invs: InvariantRecord[]; classes: SampledClassSummary[] }
     >();
     for (const cls of bucket) {
-      const sig = classSignature.get(cls.componentId) ?? '';
-      let group = bySig.get(sig);
+      const fullSig = cls.invariantSignature;
+      let group = bySig.get(fullSig);
       if (!group) {
-        group = { invs: classInvariants.get(cls.componentId) ?? [], classes: [] };
-        bySig.set(sig, group);
+        group = {
+          fullSig,
+          invs: classInvariants.get(cls.componentId) ?? [],
+          classes: [],
+        };
+        bySig.set(fullSig, group);
       }
       group.classes.push(cls);
     }
@@ -689,9 +718,32 @@ export async function computeSampleStatistics(
       }
       for (let j = i + 1; j < sigGroups.length; j++) {
         if (detectInvariantConflicts(sigGroups[i].invs, sigGroups[j].invs).length === 0) {
-          totalPotentiallyIsomorphicPairs +=
+          const pairCount =
             sigGroups[i].classes.length * sigGroups[j].classes.length;
+          totalPotentiallyIsomorphicPairs += pairCount;
           pairableSigPairs.push([i, j]);
+
+          const samplePairs: PotentialIsomorphismPair[] = [];
+          for (const cA of sigGroups[i].classes) {
+            for (const cB of sigGroups[j].classes) {
+              samplePairs.push({
+                sourceComponentId: cA.componentId,
+                targetComponentId: cB.componentId,
+                sourceRepId: cA.standardRepresentativeId,
+                targetRepId: cB.standardRepresentativeId,
+                abelianization: abLabel,
+              });
+              if (samplePairs.length >= MAX_QUOTIENT_EDGE_SAMPLE_PAIRS) break;
+            }
+            if (samplePairs.length >= MAX_QUOTIENT_EDGE_SAMPLE_PAIRS) break;
+          }
+          twinCliqueQuotientEdges.push({
+            sourceSignature: sigGroups[i].fullSig,
+            targetSignature: sigGroups[j].fullSig,
+            abelianization: abLabel,
+            pairCount,
+            samplePairs,
+          });
         }
       }
     }
@@ -764,6 +816,7 @@ export async function computeSampleStatistics(
     classesInSample,
     potentiallyIsomorphicPairs,
     totalPotentiallyIsomorphicPairs,
+    twinCliqueQuotientEdges,
     mergedClassesInSample,
     efficiencyEvolution: { cumulative, binned },
     timing: {

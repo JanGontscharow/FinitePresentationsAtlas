@@ -1795,6 +1795,18 @@ pre.code-block {
   border: 1.5px solid transparent;
 }
 
+.bubble-clique-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 32% 35%, #64748b 1.2px, transparent 1.3px),
+    radial-gradient(circle at 68% 35%, #64748b 1.2px, transparent 1.3px),
+    radial-gradient(circle at 50% 68%, #64748b 1.2px, transparent 1.3px),
+    #f1f5f9;
+  border: 1.5px dashed #64748b;
+}
+
 .bubble-sea-swatch {
   display: inline-block;
   width: 15px;
@@ -1808,6 +1820,61 @@ pre.code-block {
   );
   border: 1.5px solid #64748b;
   border-top-style: solid;
+}
+
+.bubble-chart-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--surface);
+  padding: 0.85rem 1.1rem;
+  overflow: hidden;
+}
+
+.bubble-chart-fullscreen .bubble-chart-workspace {
+  flex: 1;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.bubble-chart-fullscreen .bubble-chart-main {
+  min-height: 0;
+}
+
+.bubble-chart-fullscreen .bubble-chart-canvas {
+  flex: 1;
+  min-height: 0;
+}
+
+.bubble-chart-svg-fullscreen {
+  height: 100%;
+  max-height: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.bubble-chart-svg-fullscreen.is-panning {
+  cursor: grabbing;
+}
+
+.bubble-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.bubble-zoom-readout {
+  font-size: 0.78rem;
+  min-width: 36px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.bubble-chart-fullscreen .bubble-group-drawer,
+.bubble-chart-fullscreen .bubble-edge-drawer {
+  max-height: 28vh;
+  overflow-y: auto;
 }
 
 .bubble-chart-workspace {
