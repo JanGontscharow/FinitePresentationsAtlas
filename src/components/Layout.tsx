@@ -1,6 +1,7 @@
 import React from 'react';
 import type { AtlasRoute } from '../state/router';
 import { useWorkbench } from '../state/workbenchContext';
+import { PageDisclaimer } from './PageDisclaimer';
 
 interface LayoutProps {
   route: AtlasRoute;
@@ -76,16 +77,7 @@ export function Layout({ route, children }: LayoutProps) {
         </div>
       </header>
 
-      {route.page !== 'home' && (
-        <div className="site-disclaimer" role="note" aria-label="Site disclaimer">
-          <div className="site-disclaimer-inner">
-            <strong>Provisional:</strong> AI-generated atlas under active
-            development. The enumeration algorithm has been reviewed but not
-            formally verified; invariant algorithms are unreviewed and
-            provisional.
-          </div>
-        </div>
-      )}
+      <PageDisclaimer page={route.page} />
 
       <main className="main-container">{children}</main>
 

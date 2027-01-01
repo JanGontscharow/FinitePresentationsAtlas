@@ -125,13 +125,49 @@ export function HomePage() {
             Work in progress — provisional computational results
           </h2>
           <p className="home-disclaimer-text">
-            This website is AI-generated and under active development. The{' '}
-            <strong>enumeration algorithm</strong> has been reviewed, though it
-            has <strong>not been formally verified</strong>. The algorithms
-            computing group invariants have not yet been reviewed or verified,
-            so computed results should be treated as provisional rather than
-            authoritative.
+            Much of this website is AI-generated and under active development.
+            The{' '}
+            <strong>
+              invariant calculations are AI-generated and not yet reviewed
+            </strong>
+            , so computed group properties, deductions, and bounds should be
+            treated with particular care as provisional results. The enumeration
+            algorithm is mostly human-developed and reviewed, though not yet
+            formally verified; curated aliases and documentation are likewise in
+            progress and not yet thoroughly reviewed.
           </p>
+          <details className="home-disclaimer-details">
+            <summary>Details</summary>
+            <ul>
+              <li>
+                <strong>Group invariants (AI-generated, not yet reviewed):</strong>{' '}
+                How properties, deductions, and distinguishing invariants are
+                computed has not yet been reviewed; treat{' '}
+                <code>ProvenTrue</code>/<code>ProvenFalse</code> labels and
+                invariant-based bounds as provisional.
+              </li>
+              <li>
+                <strong>
+                  Enumeration algorithm (mostly human-developed &amp; reviewed,
+                  not yet formally verified):
+                </strong>{' '}
+                Presentation standardization and orderly enumeration are mostly
+                human-developed and have been reviewed, though not yet formally
+                verified; ordering and empirical frequencies also depend on
+                sorting by total relator length <code>L</code>.
+              </li>
+              <li>
+                <strong>Curated aliases &amp; textbook forms (provisional):</strong>{' '}
+                Named groups, aliases, and traditional presentations are
+                partially curated, incomplete, and under review.
+              </li>
+              <li>
+                <strong>Documentation (AI-generated, in progress):</strong> The
+                Docs, property notes, and algorithm descriptions are
+                AI-generated and have not yet been thoroughly reviewed.
+              </li>
+            </ul>
+          </details>
         </div>
       </section>
 
