@@ -27,6 +27,13 @@ import {
   StaticJsonGraphStore,
   type ConnectionsFileSchema,
 } from '../src/storage/staticJsonStore';
+import {
+  layoutBubblesWithBlob,
+  packCirclesFast,
+  type GraphBubbleItem,
+  type RawBubbleEdge,
+} from '../src/components/ClassBubbleChart';
+import type { SampledClassSummary } from '../src/math/graph/statistics';
 
 describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
   it('formats conjugate-product witnesses as readable mathematical expressions', () => {
@@ -415,5 +422,156 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     expect(internalCliquePairs + crossQuotientPairs).toBe(
       stats.totalPotentiallyIsomorphicPairs
     );
+  });
+
+  it('packs circles with zero overlaps across varied radii and places zones strictly left-to-right', () => {
+    const makeSingle = (id: string, radius: number): GraphBubbleItem => {
+      const cls: SampledClassSummary = {
+        componentId: id,
+        standardRepresentativeId: id,
+        sampleCount: Math.round(radius),
+        abelianization: 'Z',
+        finiteness: 'infinite',
+        invariantStatuses: {
+          finite: 'ProvenFalse',
+          abelian: 'Unknown',
+          free: 'Unknown',
+          nilpotent: 'Unknown',
+          solvable: 'Unknown',
+          perfect: 'ProvenFalse',
+          trivial: 'ProvenFalse',
+          has_finite_index_subgroup: 'ProvenTrue',
+        },
+        invariantSignature: `sig:${id}`,
+      };
+      return {
+        kind: 'single',
+        key: `single:${id}`,
+        signature: `sig:${id}`,
+        radius,
+        cls,
+        totalPresentations: cls.sampleCount,
+        classCount: 1,
+      };
+    };
+
+    const makeClique = (id: string, radius: number, count: number): GraphBubbleItem => {
+      const rep = (makeSingle(id, radius) as Extract<GraphBubbleItem, { kind: 'single' }>).cls;
+      return {
+        kind: 'clique',
+        key: `clique:${id}`,
+        signature: `sig:${id}`,
+        radius,
+        abelianization: 'Z',
+        classCount: count,
+        totalPresentations: count,
+        internalPairCount: (count * (count - 1)) / 2,
+        representativeClass: rep,
+        classes: [rep],
+      };
+    };
+
+    // 1. Verify packCirclesFast produces zero overlaps on 1..200 skewed circles
+    for (const count of [1, 2, 3, 12, 48, 200]) {
+      const pad = 12;
+      const items = Array.from({ length: count }, (_, i) => {
+        const r = i === 0 ? 44 : i < 5 ? 34 - i * 3 : 12 + ((i * 7) % 15);
+        return makeSingle(`p${i}`, r);
+      });
+      const packed = packCirclesFast(items, pad);
+      expect(packed.placed).toHaveLength(count);
+      for (let i = 0; i < packed.placed.length; i++) {
+        for (let j = i + 1; j < packed.placed.length; j++) {
+          const a = packed.placed[i];
+          const b = packed.placed[j];
+          const dist = Math.hypot(a.x - b.x, a.y - b.y);
+          const minRequired = a.item.radius + b.item.radius + pad - 0.05;
+          expect(dist).toBeGreaterThanOrEqual(minRequired);
+        }
+      }
+    }
+
+    // 2. Verify horizontal 4-column ordering: Blob < Connected < Cliques < Isolated, with zero overlaps
+    const connNodes = [
+      makeSingle('c0', 18),
+      makeSingle('c1', 16),
+      makeSingle('c2', 15),
+      makeSingle('c3', 14),
+      makeSingle('c4', 17),
+    ];
+    const cliqueNodes = [
+      makeClique('q0', 30, 12),
+      makeClique('q1', 24, 6),
+      makeClique('q2', 22, 4),
+    ];
+    const isolatedNodes = Array.from({ length: 30 }, (_, i) =>
+      makeSingle(`iso${i}`, i < 3 ? 40 - i * 6 : 12 + (i % 10))
+    );
+
+    const edges: RawBubbleEdge[] = [
+      {
+        key: 'blob||single:c0',
+        sourceBubbleKey: 'blob',
+        targetBubbleKey: 'single:c0',
+        isDirectSinglePair: false,
+        pairCount: 3,
+        pairs: [],
+      },
+      {
+        key: 'single:c1||single:c2',
+        sourceBubbleKey: 'single:c1',
+        targetBubbleKey: 'single:c2',
+        isDirectSinglePair: true,
+        pairCount: 1,
+        pairs: [],
+      },
+      {
+        key: 'single:c3||single:c4',
+        sourceBubbleKey: 'single:c3',
+        targetBubbleKey: 'single:c4',
+        isDirectSinglePair: true,
+        pairCount: 1,
+        pairs: [],
+      },
+      {
+        key: 'blob||single:c3',
+        sourceBubbleKey: 'blob',
+        targetBubbleKey: 'single:c3',
+        isDirectSinglePair: false,
+        pairCount: 2,
+        pairs: [],
+      },
+    ];
+
+    const res = layoutBubblesWithBlob(
+      [...connNodes, ...cliqueNodes, ...isolatedNodes],
+      edges,
+      true
+    );
+
+    expect(res.blobGeom).not.toBeNull();
+    const bg = res.blobGeom!;
+
+    // Zero pairwise overlaps across ALL placed nodes
+    for (let i = 0; i < res.placed.length; i++) {
+      for (let j = i + 1; j < res.placed.length; j++) {
+        const a = res.placed[i];
+        const b = res.placed[j];
+        const dist = Math.hypot(a.x - b.x, a.y - b.y);
+        expect(dist).toBeGreaterThanOrEqual(a.item.radius + b.item.radius + 4);
+      }
+    }
+
+    const byKey = new Map(res.placed.map((p) => [p.item.key, p]));
+    const blobMaxX = bg.cx + bg.rx;
+    const connMinX = Math.min(...connNodes.map((n) => byKey.get(n.key)!.x - n.radius));
+    const connMaxX = Math.max(...connNodes.map((n) => byKey.get(n.key)!.x + n.radius));
+    const cliqueMinX = Math.min(...cliqueNodes.map((n) => byKey.get(n.key)!.x - n.radius));
+    const cliqueMaxX = Math.max(...cliqueNodes.map((n) => byKey.get(n.key)!.x + n.radius));
+    const isoMinX = Math.min(...isolatedNodes.map((n) => byKey.get(n.key)!.x - n.radius));
+
+    expect(blobMaxX).toBeLessThan(connMinX);
+    expect(connMaxX).toBeLessThan(cliqueMinX);
+    expect(cliqueMaxX).toBeLessThan(isoMinX);
   });
 });

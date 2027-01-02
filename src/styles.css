@@ -1808,16 +1808,16 @@ math.tex-display-math {
 
 .bubble-blob-swatch {
   display: inline-block;
-  width: 16px;
-  height: 11px;
-  border-radius: 56% 44% 52% 48% / 48% 54% 46% 52%;
+  width: 14px;
+  height: 12px;
+  border-radius: 3px;
   background: linear-gradient(
-    90deg,
-    #dcfce7 0% 34%,
-    #ffe4e6 34% 67%,
-    #f1f5f9 67% 100%
+    180deg,
+    #dcfce7 0% 30%,
+    #ffe4e6 38% 66%,
+    #f1f5f9 74% 100%
   );
-  border: 1.5px solid #64748b;
+  border: 1px solid rgba(100, 116, 139, 0.45);
 }
 
 .bubble-chart-workspace {
@@ -2025,38 +2025,6 @@ math.tex-display-math {
 
 .bubble-blob-group {
   cursor: pointer;
-}
-
-@keyframes bubble-blob-breathe {
-  0%,
-  100% {
-    transform: translate(0, 0) scale(1, 1);
-  }
-  33% {
-    transform: translate(1.8px, -1px) scale(1.012, 0.986);
-  }
-  66% {
-    transform: translate(-1.6px, 1px) scale(0.99, 1.014);
-  }
-}
-
-.bubble-blob-shape {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: bubble-blob-breathe 10s ease-in-out infinite;
-}
-
-.bubble-blob-echo {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: bubble-blob-breathe 13s ease-in-out infinite reverse;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bubble-blob-shape,
-  .bubble-blob-echo {
-    animation: none;
-  }
 }
 
 .bubble-status-bar {
