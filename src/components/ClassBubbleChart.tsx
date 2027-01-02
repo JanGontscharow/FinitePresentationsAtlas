@@ -983,8 +983,23 @@ function buildMistCornerPath(
 }
 
 /**
- * Uniform Poisson-like (jittered hexagonal) point cloud inside the overflow mist,
- * matching the visual weight and spacing uniformity of 1A twin-clique dots.
+ * Deterministic Mulberry32 PRNG so the organic point cloud stays stable across renders.
+ */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Natural organic scatter point cloud inside the overflow mist:
+ * 80% seeded dart-throwing (soft 7.4px buffer for genuine randomness without overlap)
+ * + 20% Mitchell best-candidate gap-fill to eliminate empty bald spots without introducing regularity.
  */
 function buildMistPointCloudDots(
   cx: number,
@@ -992,47 +1007,84 @@ function buildMistPointCloudDots(
   rx: number,
   ry: number
 ): Array<{ x: number; y: number; relY: number; relX: number; dotR: number; opacity: number }> {
-  const pts: Array<{ x: number; y: number; relY: number; relX: number; dotR: number; opacity: number }> = [];
   const x0 = cx - rx;
   const y0 = cy - ry;
   const w = rx * 2;
   const h = ry * 2;
-  const padX = 11;
-  const padY = 11;
-  const spacing = 17.5;
-  const rowStep = spacing * 0.866;
-  const golden = 2.399963229728653;
+  const pad = 9;
+  const usableW = Math.max(10, w - pad * 2);
+  const usableH = Math.max(10, h - pad * 2);
+  const area = usableW * usableH;
 
   // Keep a clean elliptical reading zone around the centered multi-line label
   const clearRx = Math.max(58, rx * 0.68);
   const clearRy = Math.max(38, Math.min(54, ry * 0.34));
+  const insideClear = (px: number, py: number): boolean => {
+    const dx = (px - cx) / clearRx;
+    const dy = (py - cy) / clearRy;
+    return dx * dx + dy * dy < 1;
+  };
 
-  let idx = 0;
-  let row = 0;
-  for (let py = y0 + padY; py <= y0 + h - padY; py += rowStep, row++) {
-    const offsetX = row % 2 === 1 ? spacing * 0.5 : 0;
-    for (let px = x0 + padX + offsetX; px <= x0 + w - padX; px += spacing) {
-      idx++;
-      const angle = idx * golden;
-      const x = px + Math.cos(angle) * 2.1;
-      const y = py + Math.sin(angle) * 2.1;
-      const dx = (x - cx) / clearRx;
-      const dy = (y - cy) / clearRy;
-      if (dx * dx + dy * dy < 1) continue;
+  const targetCount = Math.max(48, Math.min(360, Math.round(area / 235)));
+  const randomQuota = Math.round(targetCount * 0.8);
+  const minDist = 7.4;
+  const minDist2 = minDist * minDist;
+  const rand = mulberry32(479909);
 
-      const relX = Math.max(0, Math.min(1, (x - x0) / Math.max(1, w)));
-      const relY = Math.max(0, Math.min(1, (y - y0) / Math.max(1, h)));
-      pts.push({
-        x,
-        y,
-        relY,
-        relX,
-        dotR: 1.45 + (idx % 3) * 0.36,
-        opacity: 0.44 + (idx % 3) * 0.13,
-      });
+  const rawPts: Array<{ x: number; y: number; r1: number; r2: number }> = [];
+
+  const nearestDist2 = (px: number, py: number): number => {
+    let best = Infinity;
+    for (let i = 0; i < rawPts.length; i++) {
+      const dx = px - rawPts[i].x;
+      const dy = py - rawPts[i].y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < best) best = d2;
+    }
+    return best;
+  };
+
+  // Pass 1: organic seeded dart-throwing
+  const maxAttempts = randomQuota * 20;
+  for (let a = 0; a < maxAttempts && rawPts.length < randomQuota; a++) {
+    const px = x0 + pad + rand() * usableW;
+    const py = y0 + pad + rand() * usableH;
+    if (insideClear(px, py)) continue;
+    if (nearestDist2(px, py) >= minDist2) {
+      rawPts.push({ x: px, y: py, r1: rand(), r2: rand() });
     }
   }
-  return pts;
+
+  // Pass 2: gentle Mitchell best-candidate fill to close accidental empty spots
+  const fillCount = targetCount - rawPts.length;
+  for (let f = 0; f < fillCount; f++) {
+    let bestX = 0;
+    let bestY = 0;
+    let bestD2 = -1;
+    for (let c = 0; c < 6; c++) {
+      const px = x0 + pad + rand() * usableW;
+      const py = y0 + pad + rand() * usableH;
+      if (insideClear(px, py)) continue;
+      const d2 = nearestDist2(px, py);
+      if (d2 >= minDist2 && d2 > bestD2) {
+        bestD2 = d2;
+        bestX = px;
+        bestY = py;
+      }
+    }
+    if (bestD2 >= minDist2) {
+      rawPts.push({ x: bestX, y: bestY, r1: rand(), r2: rand() });
+    }
+  }
+
+  return rawPts.map((p) => ({
+    x: p.x,
+    y: p.y,
+    relX: Math.max(0, Math.min(1, (p.x - x0) / Math.max(1, w))),
+    relY: Math.max(0, Math.min(1, (p.y - y0) / Math.max(1, h))),
+    dotR: 1.2 + p.r1 * 0.78,
+    opacity: 0.36 + p.r2 * 0.3,
+  }));
 }
 
 /**
