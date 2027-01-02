@@ -36,5 +36,11 @@ This repository deals with combinatorial enumeration, presentation standardizati
 - **On-demand knowledge (LMFDB "knowl" principle).** Keep pages uncluttered by default — do not dump explanations, definitions, or secondary details up front. Reveal extra knowledge dynamically on user request (e.g., clickable terms that expand inline explanations or collapsible disclosure sections).
 - **Follow the academic reference aesthetic.** Keep pages calm, typographic, and sparse in color (LMFDB / Wikipedia style). Reserve `.badge` strictly for core mathematical truth values and error/conflict states; render supplementary metadata as quiet plain text or omit it. For any task touching `src/pages/`, `src/components/`, or `src/styles.css`, read `.agents/skills/ui-style-guide/SKILL.md`.
 
+## 6. Prototype-First UI Exploration
+
+- **Always prefer a clickable prototype so the user can test directly and give feedback.**
+- **Purely visual / look-and-feel choices -> inline chat prototype (`generative_ui`).** When exploring styling, visual encodings, or how something should look (e.g., bubble chart appearance or layout aesthetics), render a self-contained interactive HTML prototype inline in the chat first (via `generative_ui` / `<agent-embed>`) without editing `src/` until the visual direction is confirmed.
+- **Interactive features & workflows -> quick live prototype in the app.** When exploring new interactive workflows, pages, or behaviors that benefit from real app state and atlas data, build a quick, minimal clickable prototype directly in the live app (e.g., a minimal working slice, toggle, or isolated route) so the user can try it in the browser before polishing or refactoring.
+
 
 
