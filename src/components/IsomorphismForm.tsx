@@ -34,11 +34,10 @@ import { parsePresentation, parseWord } from '../math/representation/parser';
 import {
   decodeStandardId,
   flattenStandardPresentation,
-  formatRawPresentation,
 } from '../math/representation/standardId';
+import { wordsEqual } from '../math/representation/freeGroup';
 import {
   buildIdentityStandardizationWithWitnesses,
-  checkRawPresentationStandard,
   standardizePresentationWithWitnesses,
 } from '../math/enumeration/standardize';
 import {
@@ -63,7 +62,6 @@ import {
   verifyRawIsomorphismWithWorker,
 } from '../workers/workerClient';
 import { ConflictWarningBanner } from './ConflictWarningBanner';
-import { PresentationDisplay } from './PresentationDisplay';
 
 interface IsomorphismFormProps {
   initialSourceId?: string;
@@ -216,21 +214,61 @@ function buildSideFromStandardId(id: string): SideState {
   }
 }
 
+/** Safety cap for live per-keystroke auto-standardization (larger inputs fall back to manual button). */
+const LIVE_STD_MAX_RANK = 8;
+const LIVE_STD_MAX_TOTAL_LENGTH = 96;
+
+function isRawLiterallyStandard(
+  raw: RawPresentation,
+  standard: StandardPresentation
+): boolean {
+  const n = raw.generators.length;
+  for (let i = 0; i < n; i++) {
+    if (raw.generators[i] !== i + 1) return false;
+  }
+  for (let i = 0; i < raw.relators.length; i++) {
+    if (raw.relators[i].length === 0) return false;
+  }
+  const flat = flattenStandardPresentation(standard);
+  if (flat.generators.length !== n) return false;
+  if (flat.relators.length !== raw.relators.length) return false;
+  for (let i = 0; i < raw.relators.length; i++) {
+    if (!wordsEqual(raw.relators[i], flat.relators[i])) return false;
+  }
+  return true;
+}
+
 function parseSideState(text: string): SideState {
   if (text.trim() === '') {
     return { ...EMPTY_SIDE, inputText: text };
   }
   try {
     const raw = parsePresentation(text);
-    const alreadyStd = checkRawPresentationStandard(raw);
-    if (alreadyStd) {
+    const totalLen = raw.relators.reduce((sum, r) => sum + r.length, 0);
+    if (
+      raw.generators.length <= LIVE_STD_MAX_RANK &&
+      totalLen <= LIVE_STD_MAX_TOTAL_LENGTH
+    ) {
+      const stdResult = standardizePresentationWithWitnesses(raw);
+      if (isRawLiterallyStandard(raw, stdResult.standard)) {
+        return {
+          inputText: text,
+          raw,
+          parseError: null,
+          isAlreadyStandard: true,
+          isExpandedStd: false,
+          stdResult: buildIdentityStandardizationWithWitnesses(
+            stdResult.standard
+          ),
+        };
+      }
       return {
         inputText: text,
         raw,
         parseError: null,
-        isAlreadyStandard: true,
-        isExpandedStd: false,
-        stdResult: buildIdentityStandardizationWithWitnesses(alreadyStd),
+        isAlreadyStandard: false,
+        isExpandedStd: true,
+        stdResult,
       };
     }
     return {
@@ -251,6 +289,272 @@ function parseSideState(text: string): SideState {
       stdResult: null,
     };
   }
+}
+
+// -------------------------------------------------------------------------
+// Native MathML Display-Math Renderer for Presentations
+// -------------------------------------------------------------------------
+function escHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function genIndexToMathMLBase(gen: number): {
+  baseXml: string;
+  letter: string;
+  subNum: number | null;
+} {
+  const idx = gen - 1;
+  const letter = String.fromCharCode(97 + (idx % 26));
+  const subNum = idx >= 26 ? Math.floor(idx / 26) : null;
+  const baseXml =
+    subNum !== null
+      ? `<msub><mi>${letter}</mi><mn>${subNum}</mn></msub>`
+      : `<mi>${letter}</mi>`;
+  return { baseXml, letter, subNum };
+}
+
+function renderExponentMathML(
+  letter: string,
+  subNum: number | null,
+  exp: number
+): string {
+  if (exp === 1) {
+    return subNum !== null
+      ? `<msub><mi>${escHtml(letter)}</mi><mn>${subNum}</mn></msub>`
+      : `<mi>${escHtml(letter)}</mi>`;
+  }
+  const expXml =
+    exp > 1
+      ? `<mn>${exp}</mn>`
+      : `<mrow><mo>−</mo><mn>${-exp}</mn></mrow>`;
+  if (subNum !== null) {
+    return `<msubsup><mi>${escHtml(letter)}</mi><mn>${subNum}</mn>${expXml}</msubsup>`;
+  }
+  return `<msup><mi>${escHtml(letter)}</mi>${expXml}</msup>`;
+}
+
+function signedWordToMathML(word: readonly number[]): string {
+  if (word.length === 0) return '<mn>1</mn>';
+  const runs: Array<{ gen: number; exp: number }> = [];
+  for (let i = 0; i < word.length; i++) {
+    const l = word[i];
+    const gen = Math.abs(l);
+    const sign = l > 0 ? 1 : -1;
+    const prev = runs[runs.length - 1];
+    if (prev && prev.gen === gen && Math.sign(prev.exp) === sign) {
+      prev.exp += sign;
+    } else {
+      runs.push({ gen, exp: sign });
+    }
+  }
+  return runs
+    .map(({ gen, exp }) => {
+      const { letter, subNum } = genIndexToMathMLBase(gen);
+      return renderExponentMathML(letter, subNum, exp);
+    })
+    .join('');
+}
+
+function parseWordStringToMathML(wordStr: string): string {
+  const s = wordStr.replace(/\s+/g, '');
+  if (!s || s === '1' || s === 'ε') return '<mn>1</mn>';
+
+  type Tok =
+    | { kind: 'group'; inner: string; exp: number }
+    | { kind: 'letter'; base: string; subNum: number | null; exp: number };
+  const tokens: Tok[] = [];
+  let i = 0;
+
+  const readSub = (): number | null => {
+    let subDigits = '';
+    if (s[i] === '_') {
+      i++;
+      while (i < s.length && /\d/.test(s[i])) subDigits += s[i++];
+    } else {
+      const subMap: Record<string, string> = {
+        '₀': '0',
+        '₁': '1',
+        '₂': '2',
+        '₃': '3',
+        '₄': '4',
+        '₅': '5',
+        '₆': '6',
+        '₇': '7',
+        '₈': '8',
+        '₉': '9',
+      };
+      while (i < s.length && subMap[s[i]]) subDigits += subMap[s[i++]];
+    }
+    return subDigits ? Number(subDigits) : null;
+  };
+
+  const readExp = (): number => {
+    if (s[i] === '^') {
+      i++;
+      let braced = false;
+      if (s[i] === '{') {
+        braced = true;
+        i++;
+      }
+      let sign = 1;
+      if (s[i] === '-' || s[i] === '−') {
+        sign = -1;
+        i++;
+      } else if (s[i] === '+') {
+        i++;
+      }
+      let num = '';
+      while (i < s.length && /\d/.test(s[i])) num += s[i++];
+      if (braced && s[i] === '}') i++;
+      return num ? sign * Number(num) : 1;
+    }
+    const supMap: Record<string, number> = {
+      '²': 2,
+      '³': 3,
+      '⁴': 4,
+      '⁵': 5,
+      '⁶': 6,
+      '⁷': 7,
+      '⁸': 8,
+      '⁹': 9,
+    };
+    if (s[i] === '⁻') {
+      i++;
+      let digits = '';
+      const supDigits: Record<string, string> = {
+        '⁰': '0',
+        '¹': '1',
+        '²': '2',
+        '³': '3',
+        '⁴': '4',
+        '⁵': '5',
+        '⁶': '6',
+        '⁷': '7',
+        '⁸': '8',
+        '⁹': '9',
+      };
+      while (i < s.length && supDigits[s[i]]) digits += supDigits[s[i++]];
+      return digits ? -Number(digits) : -1;
+    }
+    if (supMap[s[i]]) {
+      return supMap[s[i++]];
+    }
+    return 1;
+  };
+
+  while (i < s.length) {
+    if (s[i] === '(') {
+      let depth = 1;
+      const start = i + 1;
+      i++;
+      while (i < s.length && depth > 0) {
+        if (s[i] === '(') depth++;
+        else if (s[i] === ')') depth--;
+        i++;
+      }
+      const inner = s.slice(start, i - 1);
+      const exp = readExp();
+      tokens.push({ kind: 'group', inner, exp });
+    } else if (/[a-zA-Z]/.test(s[i])) {
+      const ch = s[i++];
+      const isInv = ch !== ch.toLowerCase();
+      const base = ch.toLowerCase();
+      const subNum = readSub();
+      const rawExp = readExp();
+      const exp = isInv ? -rawExp : rawExp;
+      const prev = tokens[tokens.length - 1];
+      if (
+        prev &&
+        prev.kind === 'letter' &&
+        prev.base === base &&
+        prev.subNum === subNum &&
+        Math.sign(prev.exp) === Math.sign(exp)
+      ) {
+        prev.exp += exp;
+      } else {
+        tokens.push({ kind: 'letter', base, subNum, exp });
+      }
+    } else {
+      i++;
+    }
+  }
+
+  return tokens
+    .map((tok) => {
+      if (tok.kind === 'group') {
+        const innerXml = `<mrow><mo>(</mo>${parseWordStringToMathML(tok.inner)}<mo>)</mo></mrow>`;
+        if (tok.exp === 1) return innerXml;
+        if (tok.exp > 1) return `<msup>${innerXml}<mn>${tok.exp}</mn></msup>`;
+        return `<msup>${innerXml}<mrow><mo>−</mo><mn>${-tok.exp}</mn></mrow></msup>`;
+      }
+      return renderExponentMathML(tok.base, tok.subNum, tok.exp);
+    })
+    .join('');
+}
+
+function buildPresentationMathML(
+  gensXmlList: string[],
+  relsXmlList: string[]
+): string {
+  const gensXml =
+    gensXmlList.length === 0
+      ? '<mspace width="0.15em"/>'
+      : gensXmlList
+          .map(
+            (g, idx) =>
+              `${idx > 0 ? '<mo>,</mo><mspace width="0.18em"/>' : ''}${g}`
+          )
+          .join('');
+  const relsXml =
+    relsXmlList.length === 0
+      ? '<mspace width="0.15em"/>'
+      : relsXmlList
+          .map(
+            (r, idx) =>
+              `${idx > 0 ? '<mo>,</mo><mspace width="0.24em"/>' : ''}<mrow>${r}</mrow>`
+          )
+          .join('');
+  return `<math display="block" class="tex-display-math"><mrow><mo stretchy="true" rspace="0.14em">⟨</mo>${gensXml}<mo stretchy="true" lspace="0.36em" rspace="0.36em">∣</mo>${relsXml}<mo stretchy="true" lspace="0.14em">⟩</mo></mrow></math>`;
+}
+
+function renderRawPresentationMathML(
+  raw: RawPresentation,
+  inputText?: string
+): string {
+  const gensXml = raw.generators.map((g) => genIndexToMathMLBase(g).baseXml);
+  const pipeIdx = inputText ? inputText.indexOf('|') : -1;
+  if (inputText && pipeIdx !== -1) {
+    const relPart = inputText.slice(pipeIdx + 1).trim();
+    const relTokens = relPart
+      ? relPart
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean)
+      : [];
+    if (relTokens.length === raw.relators.length) {
+      return buildPresentationMathML(
+        gensXml,
+        relTokens.map((t) => parseWordStringToMathML(t))
+      );
+    }
+  }
+  return buildPresentationMathML(
+    gensXml,
+    raw.relators.map((r) => signedWordToMathML(r))
+  );
+}
+
+function renderStandardPresentationMathML(
+  std: StandardPresentation
+): string {
+  const flat = flattenStandardPresentation(std);
+  const gensXml = flat.generators.map((g) => genIndexToMathMLBase(g).baseXml);
+  const relsXml = flat.relators.map((r) => signedWordToMathML(r));
+  return buildPresentationMathML(gensXml, relsXml);
 }
 
 function getEndpointTransform(
@@ -841,7 +1145,7 @@ function propagateEdgeVerifications(
 }
 
 // -------------------------------------------------------------------------
-// Computer Modern / tikz-cd SVG Geometry Helpers
+// Authentic LaTeX `quiver` / Computer Modern `cm to` SVG Geometry Helpers
 // -------------------------------------------------------------------------
 function texArrowheadPath(
   tipX: number,
@@ -851,19 +1155,19 @@ function texArrowheadPath(
 ): string {
   const nx = -uy;
   const ny = ux;
-  const p1x = tipX - 7.5 * ux + 4.0 * nx;
-  const p1y = tipY - 7.5 * uy + 4.0 * ny;
-  const c1x = tipX - 4.2 * ux + 1.5 * nx;
-  const c1y = tipY - 4.2 * uy + 1.5 * ny;
-  const c2x = tipX - 1.8 * ux + 0.4 * nx;
-  const c2y = tipY - 1.8 * uy + 0.4 * ny;
-  const c3x = tipX - 1.8 * ux - 0.4 * nx;
-  const c3y = tipY - 1.8 * uy - 0.4 * ny;
-  const c4x = tipX - 4.2 * ux - 1.5 * nx;
-  const c4y = tipY - 4.2 * uy - 1.5 * ny;
-  const p2x = tipX - 7.5 * ux - 4.0 * nx;
-  const p2y = tipY - 7.5 * uy - 4.0 * ny;
-  return `M ${p1x.toFixed(1)} ${p1y.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)} ${c2x.toFixed(1)} ${c2y.toFixed(1)} ${tipX.toFixed(1)} ${tipY.toFixed(1)} C ${c3x.toFixed(1)} ${c3y.toFixed(1)} ${c4x.toFixed(1)} ${c4y.toFixed(1)} ${p2x.toFixed(1)} ${p2y.toFixed(1)}`;
+  const p1x = tipX - 5.8 * ux + 4.1 * nx;
+  const p1y = tipY - 5.8 * uy + 4.1 * ny;
+  const c1x = tipX - 3.9 * ux + 1.8 * nx;
+  const c1y = tipY - 3.9 * uy + 1.8 * ny;
+  const c2x = tipX - 1.7 * ux + 0.18 * nx;
+  const c2y = tipY - 1.7 * uy + 0.18 * ny;
+  const c3x = tipX - 1.7 * ux - 0.18 * nx;
+  const c3y = tipY - 1.7 * uy - 0.18 * ny;
+  const c4x = tipX - 3.9 * ux - 1.8 * nx;
+  const c4y = tipY - 3.9 * uy - 1.8 * ny;
+  const p2x = tipX - 5.8 * ux - 4.1 * nx;
+  const p2y = tipY - 5.8 * uy - 4.1 * ny;
+  return `M ${p1x.toFixed(2)} ${p1y.toFixed(2)} C ${c1x.toFixed(2)} ${c1y.toFixed(2)} ${c2x.toFixed(2)} ${c2y.toFixed(2)} ${tipX.toFixed(2)} ${tipY.toFixed(2)} C ${c3x.toFixed(2)} ${c3y.toFixed(2)} ${c4x.toFixed(2)} ${c4y.toFixed(2)} ${p2x.toFixed(2)} ${p2y.toFixed(2)}`;
 }
 
 function segFromPoints(x1: number, y1: number, x2: number, y2: number) {
@@ -935,6 +1239,7 @@ export function IsomorphismForm({
   const targetTopRef = useRef<HTMLDivElement | null>(null);
   const sourceBottomRef = useRef<HTMLDivElement | null>(null);
   const targetBottomRef = useRef<HTMLDivElement | null>(null);
+  const targetInputRef = useRef<HTMLInputElement | null>(null);
 
   const prevActiveEdgeRef = useRef<EdgeId | null>(null);
   const prevInitialSourceRef = useRef(initialSourceId);
@@ -1042,7 +1347,6 @@ export function IsomorphismForm({
   }, []);
 
   useLayoutEffect(() => {
-    if (topology === 'source-only') return;
     measureOverlay();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measureOverlay);
@@ -1053,6 +1357,7 @@ export function IsomorphismForm({
     if (targetBottomRef.current) ro.observe(targetBottomRef.current);
     return () => ro.disconnect();
   }, [
+    showTarget,
     topology,
     sourceSide.isExpandedStd,
     targetSide.isExpandedStd,
@@ -1939,17 +2244,26 @@ export function IsomorphismForm({
         </div>
 
         {locked && side.stdResult ? (
-          <PresentationDisplay
-            presentation={side.stdResult.standard}
-            showFactors={false}
+          <div
+            className="display-math-box"
+            dangerouslySetInnerHTML={{
+              __html: renderStandardPresentationMathML(side.stdResult.standard),
+            }}
           />
         ) : (
           <>
             <input
+              ref={isSource ? undefined : targetInputRef}
               className="input"
               style={{ fontSize: '0.84rem', padding: '0.4rem 0.58rem' }}
               value={side.inputText}
               onChange={(e) => handleSideTextChange(which, e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && isSource && side.raw) {
+                  e.preventDefault();
+                  targetInputRef.current?.focus();
+                }
+              }}
               placeholder={placeholder}
               spellCheck={false}
               aria-label={isSource ? 'Source P' : 'Target Q'}
@@ -1967,11 +2281,16 @@ export function IsomorphismForm({
                 {side.parseError}
               </div>
             )}
-            <div style={{ marginTop: '0.4rem', minHeight: '1.35rem' }}>
+            <div className="display-math-box" style={{ marginTop: '0.3rem' }}>
               {side.raw ? (
-                <span className="tex-math" style={{ fontSize: '0.96rem' }}>
-                  {formatRawPresentation(side.raw, wordStyle)}
-                </span>
+                <div
+                  dangerouslySetInnerHTML={{
+                    __html: renderRawPresentationMathML(
+                      side.raw,
+                      side.inputText
+                    ),
+                  }}
+                />
               ) : !side.inputText.trim() ? (
                 <span className="muted" style={{ fontSize: '0.76rem' }}>
                   Format: <code>gens | relators</code>
@@ -2024,9 +2343,11 @@ export function IsomorphismForm({
             {side.stdResult.standard.id} ↗
           </a>
         </div>
-        <PresentationDisplay
-          presentation={side.stdResult.standard}
-          showFactors={false}
+        <div
+          className="display-math-box"
+          dangerouslySetInnerHTML={{
+            __html: renderStandardPresentationMathML(side.stdResult.standard),
+          }}
         />
       </div>
     );
@@ -2205,25 +2526,25 @@ export function IsomorphismForm({
             : 'is-undefined';
 
     const dashArray =
-      !complete && !verified ? (partial ? '6 3' : '5 4') : undefined;
-    const strokeW = complete || verified ? 1.45 : 1.25;
+      !complete && !verified ? (partial ? '5 2.8' : '4 3.2') : undefined;
+    const strokeW = complete || verified ? 1.18 : 1.08;
 
     const lx = x1 + (x2 - x1) * labelT;
     const ly = y1 + (y2 - y1) * labelT;
 
     let labelEl: ReactNode;
     if (!complete && !partial) {
-      const pillW = 132;
-      const pillH = 26;
+      const boxW = 114;
+      const boxH = 22;
       labelEl = (
         <>
           <rect
             className="tikz-label-bg"
-            x={lx - pillW / 2}
-            y={ly - pillH / 2}
-            width={pillW}
-            height={pillH}
-            rx={13}
+            x={lx - boxW / 2}
+            y={ly - boxH / 2}
+            width={boxW}
+            height={boxH}
+            rx={4}
             strokeWidth={1}
           />
           <text
@@ -2239,18 +2560,18 @@ export function IsomorphismForm({
         </>
       );
     } else if (induced) {
-      // Concise `induced ≅` pill — green when verified, no extra checkmark
-      const pillW = 94;
-      const pillH = 26;
+      // Concise borderless `induced ≅` cutout — green when verified, no extra checkmark
+      const boxW = 78;
+      const boxH = 22;
       labelEl = (
         <>
           <rect
             className="tikz-label-bg"
-            x={lx - pillW / 2}
-            y={ly - pillH / 2}
-            width={pillW}
-            height={pillH}
-            rx={13}
+            x={lx - boxW / 2}
+            y={ly - boxH / 2}
+            width={boxW}
+            height={boxH}
+            rx={4}
             strokeWidth={1}
           />
           <text
@@ -2266,7 +2587,7 @@ export function IsomorphismForm({
         </>
       );
     } else {
-      // Explicitly authored morphism: full 2-line generator map summary (green when verified, no checkmark)
+      // Explicitly authored morphism: borderless 2-line generator map summary (green when verified, no checkmark)
       const phiRaw = `${meta.phiText}: ${formatInputStringsSummary(
         edgeMaps[edge].phi,
         meta.srcTr.pres.generators,
@@ -2280,8 +2601,8 @@ export function IsomorphismForm({
       const phiTxt = truncateText(phiRaw, 26);
       const psiTxt = truncateText(psiRaw, 26);
       const maxChars = Math.max(phiTxt.length, psiTxt.length);
-      const boxW = Math.min(208, Math.max(126, maxChars * 6.8 + 26));
-      const boxH = 44;
+      const boxW = Math.min(206, Math.max(118, maxChars * 6.5 + 20));
+      const boxH = 38;
       labelEl = (
         <>
           <rect
@@ -2290,14 +2611,14 @@ export function IsomorphismForm({
             y={ly - boxH / 2}
             width={boxW}
             height={boxH}
-            rx={8}
+            rx={4}
             strokeWidth={1}
           />
           <text
             x={lx}
-            y={ly - 5}
+            y={ly - 4}
             textAnchor="middle"
-            fontSize={12}
+            fontSize={12.5}
             fill="currentColor"
             className="tex-math"
           >
@@ -2307,7 +2628,7 @@ export function IsomorphismForm({
             x={lx}
             y={ly + 13}
             textAnchor="middle"
-            fontSize={12}
+            fontSize={12.5}
             fill="currentColor"
             className="tex-math"
             opacity={0.86}
@@ -2350,14 +2671,14 @@ export function IsomorphismForm({
           x2={x2}
           y2={y2}
           stroke="transparent"
-          strokeWidth={26}
+          strokeWidth={24}
         />
         <line
           className="tikz-shaft"
-          x1={x1 + 1.5 * ux}
-          y1={y1 + 1.5 * uy}
-          x2={x2 - 1.5 * ux}
-          y2={y2 - 1.5 * uy}
+          x1={x1 + 0.9 * ux}
+          y1={y1 + 0.9 * uy}
+          x2={x2 - 0.9 * ux}
+          y2={y2 - 0.9 * uy}
           stroke="currentColor"
           strokeWidth={strokeW}
           strokeDasharray={dashArray}
@@ -2398,24 +2719,25 @@ export function IsomorphismForm({
     const isLeft = subLabel === 'P';
     const tx = isLeft ? x - 12 : x + 12;
     const anchor = isLeft ? 'end' : 'start';
-    const shortHint = truncateText(fullHint, 15);
+    const shortHint = truncateText(fullHint, 16);
+    const sw = 1.18;
     return (
       <g key={key}>
         <title>{`α_${subLabel}: ${fullHint}`}</title>
         <line
           x1={x}
-          y1={y1 + 1.5}
+          y1={y1 + 0.9}
           x2={x}
-          y2={y2 - 1.5}
+          y2={y2 - 0.9}
           stroke="var(--text)"
-          strokeWidth={1.45}
+          strokeWidth={sw}
           strokeLinecap="round"
         />
         <path
           d={texArrowheadPath(x, y2, 0, 1)}
           fill="none"
           stroke="var(--text)"
-          strokeWidth={1.45}
+          strokeWidth={sw}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -2423,7 +2745,7 @@ export function IsomorphismForm({
           d={texArrowheadPath(x, y1, 0, -1)}
           fill="none"
           stroke="var(--text)"
-          strokeWidth={1.45}
+          strokeWidth={sw}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -2445,9 +2767,9 @@ export function IsomorphismForm({
             x={tx}
             y={my + 16}
             textAnchor={anchor}
-            fontSize={11.5}
+            fontSize={12}
             fill="var(--text-muted)"
-            style={{ fontFamily: 'var(--mono)' }}
+            className="tex-math"
           >
             {shortHint}
           </text>
@@ -2458,55 +2780,11 @@ export function IsomorphismForm({
 
   const renderSvgOverlay = () => {
     const { w, h, pBox, qBox, pStdBox, qStdBox } = overlayLayout;
-    if (!pBox || !qBox) return null;
-
-    const padX = 14;
-    const xLeft = Math.max(pBox.right, pStdBox ? pStdBox.right : 0) + padX;
-    const xRight = Math.min(qBox.left, qStdBox ? qStdBox.left : Infinity) - padX;
-    if (xRight - xLeft < 40) return null;
-
-    const yTop = (pBox.cy + qBox.cy) / 2;
-    const yDiagTop = Math.min(pBox.bottom, qBox.bottom) - 12;
-
-    const yBot =
-      pStdBox && qStdBox
-        ? (pStdBox.cy + qStdBox.cy) / 2
-        : pStdBox
-          ? pStdBox.cy
-          : qStdBox
-            ? qStdBox.cy
-            : yTop;
-    const yDiagBot =
-      pStdBox && qStdBox
-        ? Math.max(pStdBox.top, qStdBox.top) + 12
-        : pStdBox
-          ? pStdBox.top + 12
-          : qStdBox
-            ? qStdBox.top + 12
-            : yDiagTop;
+    if (!pBox) return null;
 
     const items: ReactNode[] = [];
 
-    // Top horizontal edge P ≅ Q (or dashed placeholder while Q is incomplete)
-    if (bothRawReady) {
-      const seg = segFromPoints(xLeft, yTop, xRight, yTop);
-      items.push(renderTikzIsoArrow({ edge: 'raw', ...seg, labelT: 0.5 }));
-    } else {
-      items.push(
-        <line
-          key="pending-top"
-          x1={xLeft}
-          y1={yTop}
-          x2={xRight}
-          y2={yTop}
-          stroke="var(--border-strong)"
-          strokeWidth={1.25}
-          strokeDasharray="5 5"
-        />
-      );
-    }
-
-    // Vertical standardization arrows α_P and α_Q (always solid since already proven)
+    // Vertical standardization arrows α_P and α_Q (drawn as soon as either side is expanded)
     if (pStdBox && sourceSide.stdResult && sourceSide.raw) {
       const hint = formatMapSummary(
         sourceSide.stdResult.toStandard,
@@ -2524,7 +2802,7 @@ export function IsomorphismForm({
         )
       );
     }
-    if (qStdBox && targetSide.stdResult && targetSide.raw) {
+    if (qBox && qStdBox && targetSide.stdResult && targetSide.raw) {
       const hint = formatMapSummary(
         targetSide.stdResult.toStandard,
         targetSide.raw.generators,
@@ -2542,49 +2820,102 @@ export function IsomorphismForm({
       );
     }
 
-    // Single diagonal (triangle) OR bottom + aligned midpoint-crossing X diagonals (square)
-    if (topology === 'left-triangle' && pStdBox) {
-      const segUp = segFromPoints(xLeft, yDiagBot, xRight, yDiagTop);
-      items.push(renderTikzIsoArrow({ edge: 'diagUp', ...segUp, labelT: 0.5 }));
-    } else if (topology === 'right-triangle' && qStdBox) {
-      const segDown = segFromPoints(xLeft, yDiagTop, xRight, yDiagBot);
-      items.push(
-        renderTikzIsoArrow({ edge: 'diagDown', ...segDown, labelT: 0.5 })
-      );
-    } else if (topology === 'square' && pStdBox && qStdBox) {
-      const segBot = segFromPoints(xLeft, yBot, xRight, yBot);
-      items.push(renderTikzIsoArrow({ edge: 'std', ...segBot, labelT: 0.5 }));
+    if (qBox) {
+      const padX = 14;
+      const xLeft = Math.max(pBox.right, pStdBox ? pStdBox.right : 0) + padX;
+      const xRight =
+        Math.min(qBox.left, qStdBox ? qStdBox.left : Infinity) - padX;
+      if (xRight - xLeft >= 40) {
+        const yTop = (pBox.cy + qBox.cy) / 2;
+        const yDiagTop = Math.min(pBox.bottom, qBox.bottom) - 12;
 
-      const segDown = segFromPoints(xLeft, yDiagTop, xRight, yDiagBot);
-      const segUp = segFromPoints(xLeft, yDiagBot, xRight, yDiagTop);
-      const upOnTop = activeEdge !== 'diagDown';
+        const yBot =
+          pStdBox && qStdBox
+            ? (pStdBox.cy + qStdBox.cy) / 2
+            : pStdBox
+              ? pStdBox.cy
+              : qStdBox
+                ? qStdBox.cy
+                : yTop;
+        const yDiagBot =
+          pStdBox && qStdBox
+            ? Math.max(pStdBox.top, qStdBox.top) + 12
+            : pStdBox
+              ? pStdBox.top + 12
+              : qStdBox
+                ? qStdBox.top + 12
+                : yDiagTop;
 
-      if (upOnTop) {
-        items.push(
-          renderTikzIsoArrow({ edge: 'diagDown', ...segDown, labelT: 0.27 })
-        );
-        items.push(
-          renderTikzIsoArrow({
-            edge: 'diagUp',
-            ...segUp,
-            labelT: 0.27,
-            crossingOver: true,
-          })
-        );
-      } else {
-        items.push(
-          renderTikzIsoArrow({ edge: 'diagUp', ...segUp, labelT: 0.27 })
-        );
-        items.push(
-          renderTikzIsoArrow({
-            edge: 'diagDown',
-            ...segDown,
-            labelT: 0.27,
-            crossingOver: true,
-          })
-        );
+        // Top horizontal edge P ≅ Q (or fine dashed placeholder while Q is incomplete)
+        if (bothRawReady) {
+          const seg = segFromPoints(xLeft, yTop, xRight, yTop);
+          items.push(renderTikzIsoArrow({ edge: 'raw', ...seg, labelT: 0.5 }));
+        } else {
+          items.push(
+            <line
+              key="pending-top"
+              x1={xLeft}
+              y1={yTop}
+              x2={xRight}
+              y2={yTop}
+              stroke="var(--border-strong)"
+              strokeWidth={1.08}
+              strokeDasharray="4 3.2"
+            />
+          );
+        }
+
+        // Single diagonal (triangle) OR bottom + aligned midpoint-crossing X diagonals (square)
+        if (topology === 'left-triangle' && pStdBox) {
+          const segUp = segFromPoints(xLeft, yDiagBot, xRight, yDiagTop);
+          items.push(
+            renderTikzIsoArrow({ edge: 'diagUp', ...segUp, labelT: 0.5 })
+          );
+        } else if (topology === 'right-triangle' && qStdBox) {
+          const segDown = segFromPoints(xLeft, yDiagTop, xRight, yDiagBot);
+          items.push(
+            renderTikzIsoArrow({ edge: 'diagDown', ...segDown, labelT: 0.5 })
+          );
+        } else if (topology === 'square' && pStdBox && qStdBox) {
+          const segBot = segFromPoints(xLeft, yBot, xRight, yBot);
+          items.push(
+            renderTikzIsoArrow({ edge: 'std', ...segBot, labelT: 0.5 })
+          );
+
+          const segDown = segFromPoints(xLeft, yDiagTop, xRight, yDiagBot);
+          const segUp = segFromPoints(xLeft, yDiagBot, xRight, yDiagTop);
+          const upOnTop = activeEdge !== 'diagDown';
+
+          if (upOnTop) {
+            items.push(
+              renderTikzIsoArrow({ edge: 'diagDown', ...segDown, labelT: 0.27 })
+            );
+            items.push(
+              renderTikzIsoArrow({
+                edge: 'diagUp',
+                ...segUp,
+                labelT: 0.27,
+                crossingOver: true,
+              })
+            );
+          } else {
+            items.push(
+              renderTikzIsoArrow({ edge: 'diagUp', ...segUp, labelT: 0.27 })
+            );
+            items.push(
+              renderTikzIsoArrow({
+                edge: 'diagDown',
+                ...segDown,
+                labelT: 0.27,
+                crossingOver: true,
+              })
+            );
+          }
+        }
       }
     }
+
+    if (items.length === 0) return null;
 
     return (
       <svg
@@ -3150,36 +3481,31 @@ export function IsomorphismForm({
       {/* Priority Mapping & Verification Stage (slides down from above) */}
       {renderPriorityStage()}
 
-      {/* Main Full-Size tikz-cd Diagram Stage */}
+      {/* Persistent Left-Anchored Full-Size quiver Diagram Stage (Option C: zero focus loss) */}
       <div ref={slideYieldRef} className="comm-square-canvas">
-        {topology === 'source-only' ? (
-          <div className="comm-single-stage">{renderRawCorner('source')}</div>
-        ) : (
-          <div ref={canvasRef} className="tikz-canvas">
-            {renderSvgOverlay()}
-            <div
-              className="tikz-grid"
-              style={{ rowGap: `${rowGapPx}px` }}
-            >
-              <div style={{ gridColumn: 1, gridRow: 1 }}>
-                {renderRawCorner('source')}
-              </div>
+        <div ref={canvasRef} className="tikz-canvas">
+          {renderSvgOverlay()}
+          <div className="tikz-grid" style={{ rowGap: `${rowGapPx}px` }}>
+            <div style={{ gridColumn: 1, gridRow: 1 }}>
+              {renderRawCorner('source')}
+            </div>
+            {showTarget && (
               <div style={{ gridColumn: 3, gridRow: 1 }}>
                 {renderRawCorner('target')}
               </div>
-              {sourceSide.isExpandedStd && (
-                <div style={{ gridColumn: 1, gridRow: 2 }}>
-                  {renderStdCorner('source')}
-                </div>
-              )}
-              {targetSide.isExpandedStd && (
-                <div style={{ gridColumn: 3, gridRow: 2 }}>
-                  {renderStdCorner('target')}
-                </div>
-              )}
-            </div>
+            )}
+            {sourceSide.isExpandedStd && (
+              <div style={{ gridColumn: 1, gridRow: 2 }}>
+                {renderStdCorner('source')}
+              </div>
+            )}
+            {targetSide.isExpandedStd && (
+              <div style={{ gridColumn: 3, gridRow: 2 }}>
+                {renderStdCorner('target')}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
 
       {conflicts.length > 0 && (
