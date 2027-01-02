@@ -546,11 +546,23 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     const res = layoutBubblesWithBlob(
       [...connNodes, ...cliqueNodes, ...isolatedNodes],
       edges,
-      true
+      true,
+      2.4
     );
 
     expect(res.blobGeom).not.toBeNull();
+    expect(res.arrangement).toBe('strip');
+    expect(res.separators).toHaveLength(3);
     const bg = res.blobGeom!;
+
+    // Verify strict 4-zone assignment: bridge component (c3, c4) linked to blob stays in 'tail'
+    expect(res.nodeZoneMap.get('single:c0')).toBe('tail');
+    expect(res.nodeZoneMap.get('single:c3')).toBe('tail');
+    expect(res.nodeZoneMap.get('single:c4')).toBe('tail');
+    expect(res.nodeZoneMap.get('single:c1')).toBe('connected');
+    expect(res.nodeZoneMap.get('single:c2')).toBe('connected');
+    expect(res.nodeZoneMap.get('clique:q0')).toBe('cliques');
+    expect(res.nodeZoneMap.get('single:iso0')).toBe('isolated');
 
     // Zero pairwise overlaps across ALL placed nodes
     for (let i = 0; i < res.placed.length; i++) {
@@ -573,5 +585,35 @@ describe('Witness Formatting, Invariant Catalog & Efficiency Bounds', () => {
     expect(blobMaxX).toBeLessThan(connMinX);
     expect(connMaxX).toBeLessThan(cliqueMinX);
     expect(cliqueMaxX).toBeLessThan(isoMinX);
+
+    // 3. Verify adaptive switch to 2x2 grid on narrow/square container aspect ratio, zero overlaps, bubbles inside cells
+    const narrowRes = layoutBubblesWithBlob(
+      [...connNodes, ...cliqueNodes, ...isolatedNodes],
+      edges,
+      true,
+      1.0
+    );
+    expect(narrowRes.arrangement).toBe('grid');
+    expect(narrowRes.separators).toHaveLength(2);
+    expect(narrowRes.zoneCells).toHaveLength(4);
+
+    const cellById = new Map(narrowRes.zoneCells.map((c) => [c.id, c]));
+    for (const pb of narrowRes.placed) {
+      const zId = narrowRes.nodeZoneMap.get(pb.item.key)!;
+      const cell = cellById.get(zId)!;
+      expect(pb.x - pb.item.radius).toBeGreaterThanOrEqual(cell.x - 0.5);
+      expect(pb.x + pb.item.radius).toBeLessThanOrEqual(cell.x + cell.w + 0.5);
+      expect(pb.y - pb.item.radius).toBeGreaterThanOrEqual(cell.y - 0.5);
+      expect(pb.y + pb.item.radius).toBeLessThanOrEqual(cell.y + cell.h + 0.5);
+    }
+    for (let i = 0; i < narrowRes.placed.length; i++) {
+      for (let j = i + 1; j < narrowRes.placed.length; j++) {
+        const a = narrowRes.placed[i];
+        const b = narrowRes.placed[j];
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(
+          a.item.radius + b.item.radius + 4
+        );
+      }
+    }
   });
 });

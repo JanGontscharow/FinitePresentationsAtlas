@@ -217,6 +217,25 @@ export interface BlobGeometry {
   ry: number;
 }
 
+export interface LayoutSeparator {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export type BubbleZoneId = 'tail' | 'connected' | 'cliques' | 'isolated';
+
+export interface ZoneCellBounds {
+  id: BubbleZoneId;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type BubbleLayoutArrangement = 'strip' | 'grid';
+
 export interface ZoneBox {
   placed: PlacedBubble[];
   minX: number;
@@ -813,10 +832,52 @@ function layoutConnectedComponentsZone(
   return { placed, ...computeBounds(placed) };
 }
 
+interface LocalZoneLayout {
+  id: BubbleZoneId;
+  placed: PlacedBubble[];
+  blobGeom: BlobGeometry | null;
+  w: number;
+  h: number;
+}
+
+function centerZoneBox(
+  id: BubbleZoneId,
+  box: ZoneBox,
+  blobGeom: BlobGeometry | null = null
+): LocalZoneLayout | null {
+  if (box.placed.length === 0 && !blobGeom) return null;
+
+  let minX = box.placed.length > 0 ? box.minX : Infinity;
+  let maxX = box.placed.length > 0 ? box.maxX : -Infinity;
+  let minY = box.placed.length > 0 ? box.minY : Infinity;
+  let maxY = box.placed.length > 0 ? box.maxY : -Infinity;
+
+  if (blobGeom) {
+    minX = Math.min(minX, blobGeom.cx - blobGeom.rx);
+    maxX = Math.max(maxX, blobGeom.cx + blobGeom.rx);
+    minY = Math.min(minY, blobGeom.cy - blobGeom.ry);
+    maxY = Math.max(maxY, blobGeom.cy + blobGeom.ry);
+  }
+
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+
+  return {
+    id,
+    placed: box.placed.map((p) => ({ item: p.item, x: p.x - cx, y: p.y - cy })),
+    blobGeom: blobGeom
+      ? { ...blobGeom, cx: blobGeom.cx - cx, cy: blobGeom.cy - cy }
+      : null,
+    w: Math.max(0, maxX - minX),
+    h: Math.max(0, maxY - minY),
+  };
+}
+
 export function layoutBubblesWithBlob(
   nodes: readonly GraphBubbleItem[],
   rawEdges: readonly RawBubbleEdge[],
-  hasBlob: boolean
+  hasBlob: boolean,
+  targetAspect = 2.0
 ): {
   placed: PlacedBubble[];
   minX: number;
@@ -824,6 +885,10 @@ export function layoutBubblesWithBlob(
   minY: number;
   maxY: number;
   blobGeom: BlobGeometry | null;
+  separators: LayoutSeparator[];
+  zoneCells: ZoneCellBounds[];
+  nodeZoneMap: Map<string, BubbleZoneId>;
+  arrangement: BubbleLayoutArrangement;
 } {
   if (nodes.length === 0) {
     const blobGeom = hasBlob ? { cx: 0, cy: 0, rx: 94, ry: 76 } : null;
@@ -834,23 +899,26 @@ export function layoutBubblesWithBlob(
       minY: -96,
       maxY: 96,
       blobGeom,
+      separators: [],
+      zoneCells: blobGeom
+        ? [{ id: 'tail', x: -120, y: -96, w: 240, h: 192 }]
+        : [],
+      nodeZoneMap: new Map(),
+      arrangement: 'strip',
     };
   }
 
   const nodeAdj = new Map<string, Set<string>>();
   const linkedToBlob = new Set<string>();
-  const edgeConnectedKeys = new Set<string>();
+  const byKey = new Map<string, GraphBubbleItem>();
+  for (const item of nodes) byKey.set(item.key, item);
 
   for (const edge of rawEdges) {
     if (edge.sourceBubbleKey === BLOB_KEY && edge.targetBubbleKey !== BLOB_KEY) {
-      edgeConnectedKeys.add(edge.targetBubbleKey);
       linkedToBlob.add(edge.targetBubbleKey);
     } else if (edge.targetBubbleKey === BLOB_KEY && edge.sourceBubbleKey !== BLOB_KEY) {
-      edgeConnectedKeys.add(edge.sourceBubbleKey);
       linkedToBlob.add(edge.sourceBubbleKey);
     } else if (edge.sourceBubbleKey !== BLOB_KEY && edge.targetBubbleKey !== BLOB_KEY) {
-      edgeConnectedKeys.add(edge.sourceBubbleKey);
-      edgeConnectedKeys.add(edge.targetBubbleKey);
       let sA = nodeAdj.get(edge.sourceBubbleKey);
       if (!sA) {
         sA = new Set();
@@ -866,17 +934,60 @@ export function layoutBubblesWithBlob(
     }
   }
 
-  // Horizontal 4-column organization (left to right):
-  // [ Blob (far left) ] -> [ Connected Components ] -> [ Twin-Cliques ] -> [ Isolated Singles ]
-  const connectedItems = nodes.filter((it) => edgeConnectedKeys.has(it.key));
-  const selfContainedCliques = nodes.filter(
-    (it) => it.kind === 'clique' && !edgeConnectedKeys.has(it.key)
-  );
-  const isolatedSingles = nodes.filter(
-    (it) => it.kind === 'single' && !edgeConnectedKeys.has(it.key)
-  );
+  // Strictly disjoint 4-zone structural partition:
+  // 1. tail:      overflow mist + every component/bubble connected to it
+  // 2. connected: multi-node connected components with no edge to the overflow mist
+  // 3. cliques:   self-contained twin-cliques (k >= 4) with no external edges
+  // 4. isolated:  single classes with no edges in the search window
+  const tailConnectedItems: GraphBubbleItem[] = [];
+  const pureConnectedItems: GraphBubbleItem[] = [];
+  const selfContainedCliques: GraphBubbleItem[] = [];
+  const isolatedSingles: GraphBubbleItem[] = [];
+  const nodeZoneMap = new Map<string, BubbleZoneId>();
 
-  // Lay out the two circularly-packed right columns first so connected components harmonize with their height
+  const visited = new Set<string>();
+  for (const start of nodes) {
+    if (visited.has(start.key)) continue;
+    const comp: GraphBubbleItem[] = [];
+    const queue: GraphBubbleItem[] = [start];
+    visited.add(start.key);
+    while (queue.length > 0) {
+      const curr = queue.shift()!;
+      comp.push(curr);
+      const neighbors = nodeAdj.get(curr.key);
+      if (!neighbors) continue;
+      for (const nKey of neighbors) {
+        if (!visited.has(nKey)) {
+          const nextItem = byKey.get(nKey);
+          if (nextItem) {
+            visited.add(nKey);
+            queue.push(nextItem);
+          }
+        }
+      }
+    }
+
+    const touchesBlob = hasBlob && comp.some((it) => linkedToBlob.has(it.key));
+    if (touchesBlob) {
+      for (const it of comp) {
+        tailConnectedItems.push(it);
+        nodeZoneMap.set(it.key, 'tail');
+      }
+    } else if (comp.length >= 2) {
+      for (const it of comp) {
+        pureConnectedItems.push(it);
+        nodeZoneMap.set(it.key, 'connected');
+      }
+    } else if (comp[0].kind === 'clique') {
+      selfContainedCliques.push(comp[0]);
+      nodeZoneMap.set(comp[0].key, 'cliques');
+    } else {
+      isolatedSingles.push(comp[0]);
+      nodeZoneMap.set(comp[0].key, 'isolated');
+    }
+  }
+
+  // Lay out each non-empty zone in 1:1 shared world coordinate units
   const cliqueZone = packCirclesFast(selfContainedCliques, 14);
   const isolatedZone = packCirclesFast(isolatedSingles, 12);
 
@@ -884,54 +995,28 @@ export function layoutBubblesWithBlob(
   const isolatedH = isolatedZone.placed.length > 0 ? isolatedZone.maxY - isolatedZone.minY : 0;
   const refHeight = Math.max(cliqueH, isolatedH, 220);
 
-  const connectedZone = layoutConnectedComponentsZone(
-    connectedItems,
+  const tailNodesBox = layoutConnectedComponentsZone(
+    tailConnectedItems,
     nodeAdj,
     linkedToBlob,
     refHeight
   );
 
-  const zones: ZoneBox[] = [connectedZone, cliqueZone, isolatedZone].filter(
-    (z) => z.placed.length > 0
-  );
-
-  const combined: PlacedBubble[] = [];
-  const zoneGap = 52;
-  let cursorX = 0;
-
-  for (let zIdx = 0; zIdx < zones.length; zIdx++) {
-    const zone = zones[zIdx];
-    const shiftX = cursorX - zone.minX;
-    const shiftY = -(zone.minY + zone.maxY) / 2;
-    for (const p of zone.placed) {
-      combined.push({ item: p.item, x: p.x + shiftX, y: p.y + shiftY });
-    }
-    cursorX += zone.maxX - zone.minX;
-    if (zIdx < zones.length - 1) {
-      cursorX += zoneGap;
-    }
-  }
-
-  const bounds = computeBounds(combined);
-  let blobGeom: BlobGeometry | null = null;
-  let minX = bounds.minX;
-  let maxX = bounds.maxX;
-  let minY = bounds.minY;
-  let maxY = bounds.maxY;
-
+  let localTailBlob: BlobGeometry | null = null;
   if (hasBlob) {
-    const contentH = Math.max(160, bounds.maxY - bounds.minY);
-    const rx = 94;
-    const ry = Math.max(76, Math.min(320, contentH * 0.38));
-    const blobGap = linkedToBlob.size > 0 ? 54 : 44;
+    if (tailNodesBox.placed.length === 0) {
+      localTailBlob = { cx: 0, cy: 0, rx: 94, ry: 82 };
+    } else {
+      const contentH = Math.max(160, tailNodesBox.maxY - tailNodesBox.minY);
+      const rx = 94;
+      const ry = Math.max(76, Math.min(320, contentH * 0.4));
+      const blobGap = 54;
+      const blobCx = tailNodesBox.minX - blobGap - rx;
+      let blobCy = (tailNodesBox.minY + tailNodesBox.maxY) / 2;
 
-    const blobCx = bounds.minX - blobGap - rx;
-    let blobCy = (bounds.minY + bounds.maxY) / 2;
-
-    if (linkedToBlob.size > 0) {
       let sumY = 0;
       let cnt = 0;
-      for (const p of combined) {
+      for (const p of tailNodesBox.placed) {
         if (linkedToBlob.has(p.item.key)) {
           sumY += p.y;
           cnt++;
@@ -939,26 +1024,176 @@ export function layoutBubblesWithBlob(
       }
       if (cnt > 0) {
         const avgY = sumY / cnt;
-        const centerAllY = (bounds.minY + bounds.maxY) / 2;
-        const blendedY = avgY * 0.6 + centerAllY * 0.4;
-        const clampMinY = bounds.minY + ry * 0.6;
-        const clampMaxY = bounds.maxY - ry * 0.6;
+        const centerY = (tailNodesBox.minY + tailNodesBox.maxY) / 2;
+        const blendedY = avgY * 0.6 + centerY * 0.4;
+        const clampMinY = tailNodesBox.minY + ry * 0.6;
+        const clampMaxY = tailNodesBox.maxY - ry * 0.6;
         blobCy =
           clampMinY <= clampMaxY
             ? Math.max(clampMinY, Math.min(clampMaxY, blendedY))
-            : centerAllY;
+            : centerY;
       }
+      localTailBlob = { cx: blobCx, cy: blobCy, rx, ry };
     }
-
-    blobGeom = { cx: blobCx, cy: blobCy, rx, ry };
-
-    minX = Math.min(minX, blobCx - rx * 1.08);
-    maxX = Math.max(maxX, blobCx + rx * 1.08);
-    minY = Math.min(minY, blobCy - ry * 1.08);
-    maxY = Math.max(maxY, blobCy + ry * 1.08);
   }
 
-  return { placed: combined, minX, maxX, minY, maxY, blobGeom };
+  const pureConnectedBox = layoutConnectedComponentsZone(
+    pureConnectedItems,
+    nodeAdj,
+    new Set<string>(),
+    refHeight
+  );
+
+  const activeZones = [
+    centerZoneBox('tail', tailNodesBox, localTailBlob),
+    centerZoneBox('connected', pureConnectedBox, null),
+    centerZoneBox('cliques', cliqueZone, null),
+    centerZoneBox('isolated', isolatedZone, null),
+  ].filter((z): z is LocalZoneLayout => z !== null);
+
+  const padX = 34;
+  const padY = 28;
+  const minCellW = 140;
+  const safeAspect = Number.isFinite(targetAspect) && targetAspect > 0.2 ? targetAspect : 2.0;
+
+  interface CandidatePlan {
+    arrangement: BubbleLayoutArrangement;
+    totalW: number;
+    totalH: number;
+    cells: Array<{ zone: LocalZoneLayout; x: number; y: number; w: number; h: number }>;
+    separators: LayoutSeparator[];
+  }
+
+  // Candidate 1: Horizontal strip (k x 1) — all active zones side-by-side in proportional columns
+  const stripH = Math.max(160, ...activeZones.map((z) => z.h)) + padY * 2;
+  const stripCells: CandidatePlan['cells'] = [];
+  const stripSeps: LayoutSeparator[] = [];
+  let stripCurX = 0;
+  const stripInsetV = Math.min(36, stripH * 0.08);
+  for (let i = 0; i < activeZones.length; i++) {
+    const z = activeZones[i];
+    const cw = Math.max(minCellW, z.w + padX * 2);
+    stripCells.push({ zone: z, x: stripCurX, y: 0, w: cw, h: stripH });
+    stripCurX += cw;
+    if (i < activeZones.length - 1) {
+      stripSeps.push({
+        x1: stripCurX,
+        y1: stripInsetV,
+        x2: stripCurX,
+        y2: stripH - stripInsetV,
+      });
+    }
+  }
+  const stripPlan: CandidatePlan = {
+    arrangement: 'strip',
+    totalW: stripCurX,
+    totalH: stripH,
+    cells: stripCells,
+    separators: stripSeps,
+  };
+
+  // Candidate 2: Adaptive 2-row grid (for 3 or 4 active zones)
+  let gridPlan: CandidatePlan | null = null;
+  if (activeZones.length === 4) {
+    const [z0, z1, z2, z3] = activeZones;
+    const leftW = Math.max(minCellW, z0.w + padX * 2, z2.w + padX * 2);
+    const rightW = Math.max(minCellW, z1.w + padX * 2, z3.w + padX * 2);
+    const topH = Math.max(140, z0.h, z1.h) + padY * 2;
+    const botH = Math.max(140, z2.h, z3.h) + padY * 2;
+    const totalW = leftW + rightW;
+    const totalH = topH + botH;
+    const insetV = Math.min(36, totalH * 0.08);
+    const insetH = Math.min(36, totalW * 0.04);
+
+    gridPlan = {
+      arrangement: 'grid',
+      totalW,
+      totalH,
+      cells: [
+        { zone: z0, x: 0, y: 0, w: leftW, h: topH },
+        { zone: z1, x: leftW, y: 0, w: rightW, h: topH },
+        { zone: z2, x: 0, y: topH, w: leftW, h: botH },
+        { zone: z3, x: leftW, y: topH, w: rightW, h: botH },
+      ],
+      separators: [
+        { x1: leftW, y1: insetV, x2: leftW, y2: totalH - insetV },
+        { x1: insetH, y1: topH, x2: totalW - insetH, y2: topH },
+      ],
+    };
+  } else if (activeZones.length === 3) {
+    const [z0, z1, z2] = activeZones;
+    let c0W = Math.max(minCellW, z0.w + padX * 2);
+    let c1W = Math.max(minCellW, z1.w + padX * 2);
+    const row1W = c0W + c1W;
+    const row2W = Math.max(minCellW, z2.w + padX * 2);
+    const totalW = Math.max(row1W, row2W);
+    if (totalW > row1W) {
+      const extra = totalW - row1W;
+      const ratio0 = c0W / row1W;
+      c0W += extra * ratio0;
+      c1W += extra * (1 - ratio0);
+    }
+    const topH = Math.max(140, z0.h, z1.h) + padY * 2;
+    const botH = Math.max(140, z2.h) + padY * 2;
+    const totalH = topH + botH;
+    const insetV = Math.min(32, topH * 0.08);
+    const insetH = Math.min(36, totalW * 0.04);
+
+    gridPlan = {
+      arrangement: 'grid',
+      totalW,
+      totalH,
+      cells: [
+        { zone: z0, x: 0, y: 0, w: c0W, h: topH },
+        { zone: z1, x: c0W, y: 0, w: c1W, h: topH },
+        { zone: z2, x: 0, y: topH, w: totalW, h: botH },
+      ],
+      separators: [
+        { x1: c0W, y1: insetV, x2: c0W, y2: topH - insetV },
+        { x1: insetH, y1: topH, x2: totalW - insetH, y2: topH },
+      ],
+    };
+  }
+
+  // Pick whichever arrangement maximizes readable bubble scale inside the container aspect ratio
+  const stripScale = Math.min(safeAspect / stripPlan.totalW, 1 / stripPlan.totalH);
+  const gridScale = gridPlan
+    ? Math.min(safeAspect / gridPlan.totalW, 1 / gridPlan.totalH)
+    : -1;
+  const chosen = gridPlan && gridScale > stripScale * 1.02 ? gridPlan : stripPlan;
+
+  const combined: PlacedBubble[] = [];
+  let finalBlobGeom: BlobGeometry | null = null;
+  const zoneCells: ZoneCellBounds[] = [];
+
+  for (const cell of chosen.cells) {
+    const cx = cell.x + cell.w / 2;
+    const cy = cell.y + cell.h / 2;
+    zoneCells.push({ id: cell.zone.id, x: cell.x, y: cell.y, w: cell.w, h: cell.h });
+    for (const p of cell.zone.placed) {
+      combined.push({ item: p.item, x: p.x + cx, y: p.y + cy });
+    }
+    if (cell.zone.blobGeom) {
+      finalBlobGeom = {
+        ...cell.zone.blobGeom,
+        cx: cell.zone.blobGeom.cx + cx,
+        cy: cell.zone.blobGeom.cy + cy,
+      };
+    }
+  }
+
+  return {
+    placed: combined,
+    minX: 0,
+    maxX: chosen.totalW,
+    minY: 0,
+    maxY: chosen.totalH,
+    blobGeom: finalBlobGeom,
+    separators: chosen.separators,
+    zoneCells,
+    nodeZoneMap,
+    arrangement: chosen.arrangement,
+  };
 }
 
 /**
@@ -1246,6 +1481,8 @@ export function ClassBubbleChart({
   } | null>(null);
   const suppressClickRef = useRef(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [containerAspect, setContainerAspect] = useState(2.0);
 
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [hoveredEdgeKey, setHoveredEdgeKey] = useState<string | null>(null);
@@ -1272,6 +1509,28 @@ export function ClassBubbleChart({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
+  }, [isFullscreen]);
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      // Fullscreen canvas fills available viewport height; inline canvas budgets up to 460px height
+      const budgetH = isFullscreen ? Math.max(240, rect.height) : 460;
+      const raw = rect.width / budgetH;
+      const quantized = Math.max(0.5, Math.min(4.0, Math.round(raw * 20) / 20));
+      setContainerAspect((prev) => (Math.abs(prev - quantized) > 0.01 ? quantized : prev));
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
   }, [isFullscreen]);
 
   useEffect(() => {
@@ -1688,15 +1947,20 @@ export function ClassBubbleChart({
       ? allRawEdges.slice(0, MAX_RENDERED_BUBBLE_EDGES)
       : allRawEdges;
 
-    // 6. Compute horizontal 4-column layout: [Blob] [Connected] [Cliques] [Isolated]
+    // 6. Adaptive 1:1 proportional layout across the 4 disjoint zones (4x1 strip vs adaptive 2x2)
     const computedLayout = layoutBubblesWithBlob(
       shownNodes,
       visibleRawEdges,
-      blobSummary !== null
+      blobSummary !== null,
+      containerAspect
     );
     const placedByKey = new Map<string, PlacedBubble>();
     for (const pb of computedLayout.placed) {
       placedByKey.set(pb.item.key, pb);
+    }
+    const zoneCellById = new Map<BubbleZoneId, ZoneCellBounds>();
+    for (const cell of computedLayout.zoneCells) {
+      zoneCellById.set(cell.id, cell);
     }
 
     const bg = computedLayout.blobGeom;
@@ -1741,7 +2005,8 @@ export function ClassBubbleChart({
       excludeA: string,
       excludeB: string | null,
       startR: number,
-      endR: number
+      endR: number,
+      cellBounds: ZoneCellBounds | undefined
     ): number => {
       const samples = 28;
       let cost = 0;
@@ -1752,6 +2017,19 @@ export function ClassBubbleChart({
         const pt = evalCurve(cand, t);
         length += Math.hypot(pt.x - prev.x, pt.y - prev.y);
         prev = pt;
+
+        // Keep curves cleanly inside their own zone so edges never cross inset solid rules
+        if (cellBounds) {
+          const margin = 8;
+          if (
+            pt.x < cellBounds.x + margin ||
+            pt.x > cellBounds.x + cellBounds.w - margin ||
+            pt.y < cellBounds.y + margin ||
+            pt.y > cellBounds.y + cellBounds.h - margin
+          ) {
+            cost += 2200;
+          }
+        }
 
         // Skip points strictly inside the source/target bubbles themselves
         if (Math.hypot(pt.x - cand.x1, pt.y - cand.y1) < startR + 1) continue;
@@ -1786,11 +2064,13 @@ export function ClassBubbleChart({
       excludeB: string | null,
       startR: number,
       endR: number,
-      isBlobEdge: boolean
+      isBlobEdge: boolean,
+      zoneId: BubbleZoneId | undefined
     ): CurveCandidate => {
+      const cellBounds = zoneId ? zoneCellById.get(zoneId) : undefined;
       const straight: CurveCandidate = { x1, y1, x2, y2 };
       let best = straight;
-      let bestScore = scoreCurve(straight, excludeA, excludeB, startR, endR);
+      let bestScore = scoreCurve(straight, excludeA, excludeB, startR, endR, cellBounds);
       if (bestScore < 120) return straight;
 
       const candidates: CurveCandidate[] = [];
@@ -1814,21 +2094,32 @@ export function ClassBubbleChart({
         });
       }
 
-      // Compute top/bottom clearance corridors around blocking bubbles
+      // Compute top/bottom clearance corridors around blocking bubbles inside the same zone
       const minSegX = Math.min(x1, x2) - 20;
       const maxSegX = Math.max(x1, x2) + 20;
       let corridorTop = Math.min(y1, y2);
       let corridorBot = Math.max(y1, y2);
       for (const other of computedLayout.placed) {
         if (other.item.key === excludeA || other.item.key === excludeB) continue;
+        if (zoneId && computedLayout.nodeZoneMap.get(other.item.key) !== zoneId) continue;
         if (other.x + other.item.radius >= minSegX && other.x - other.item.radius <= maxSegX) {
           corridorTop = Math.min(corridorTop, other.y - other.item.radius);
           corridorBot = Math.max(corridorBot, other.y + other.item.radius);
         }
       }
 
-      const spanTopYs = [corridorTop - 22, corridorTop - 54, computedLayout.minY - 22];
-      const spanBotYs = [corridorBot + 22, corridorBot + 54, computedLayout.maxY + 22];
+      const zoneMinY = cellBounds ? cellBounds.y + 12 : computedLayout.minY - 22;
+      const zoneMaxY = cellBounds ? cellBounds.y + cellBounds.h - 12 : computedLayout.maxY + 22;
+      const spanTopYs = [
+        Math.max(zoneMinY, corridorTop - 22),
+        Math.max(zoneMinY, corridorTop - 54),
+        zoneMinY,
+      ];
+      const spanBotYs = [
+        Math.min(zoneMaxY, corridorBot + 22),
+        Math.min(zoneMaxY, corridorBot + 54),
+        zoneMaxY,
+      ];
 
       for (const laneY of [...spanTopYs, ...spanBotYs]) {
         candidates.push({
@@ -1860,7 +2151,7 @@ export function ClassBubbleChart({
       if (isBlobEdge && bg) {
         const laneShifts = [-95, -52, -26, 26, 52, 95];
         for (const shift of laneShifts) {
-          const laneY = y1 + shift;
+          const laneY = Math.max(zoneMinY, Math.min(zoneMaxY, y1 + shift));
           const altEnd = blobRightAnchor(laneY);
           candidates.push({
             x1,
@@ -1882,7 +2173,7 @@ export function ClassBubbleChart({
       }
 
       for (const cand of candidates) {
-        const sc = scoreCurve(cand, excludeA, excludeB, startR, endR);
+        const sc = scoreCurve(cand, excludeA, excludeB, startR, endR, cellBounds);
         if (sc < bestScore) {
           bestScore = sc;
           best = cand;
@@ -1956,7 +2247,8 @@ export function ClassBubbleChart({
           null,
           pb.item.radius,
           0,
-          true
+          true,
+          'tail'
         );
         const { labelX, labelY } = pickClearLabelPoint(routed, re.pairCount > 1);
         return {
@@ -1969,6 +2261,7 @@ export function ClassBubbleChart({
 
       const pbA = placedByKey.get(re.sourceBubbleKey)!;
       const pbB = placedByKey.get(re.targetBubbleKey)!;
+      const edgeZoneId = computedLayout.nodeZoneMap.get(re.sourceBubbleKey);
       const routed = routeEdgeSmart(
         pbA.x,
         pbA.y,
@@ -1978,7 +2271,8 @@ export function ClassBubbleChart({
         re.targetBubbleKey,
         pbA.item.radius,
         pbB.item.radius,
-        false
+        false,
+        edgeZoneId
       );
       const { labelX, labelY } = pickClearLabelPoint(routed, re.pairCount > 1);
       return {
@@ -1997,7 +2291,7 @@ export function ClassBubbleChart({
       bubbleEdges: positionedEdges,
       edgesTruncated: truncated,
     };
-  }, [classes, potentiallyIsomorphicPairs, twinCliqueQuotientEdges, maxNodes]);
+  }, [classes, potentiallyIsomorphicPairs, twinCliqueQuotientEdges, maxNodes, containerAspect]);
 
   const booleanLegendCounts = useMemo(() => {
     let trueCount = 0;
@@ -2062,11 +2356,11 @@ export function ClassBubbleChart({
 
   if (classes.length === 0) return null;
 
-  const pad = 26;
+  const pad = 8;
   const vbY = layout.minY - pad;
   const vbH = Math.max(190, layout.maxY - layout.minY + pad * 2);
   const rawW = layout.maxX - layout.minX + pad * 2;
-  const vbW = Math.max(480, rawW, vbH * 1.55);
+  const vbW = Math.max(320, rawW);
   const centerX = (layout.minX + layout.maxX) / 2;
   const vbX = centerX - vbW / 2;
 
@@ -2454,7 +2748,7 @@ export function ClassBubbleChart({
             </div>
           )}
 
-          <div className="bubble-chart-canvas">
+          <div ref={canvasRef} className="bubble-chart-canvas">
             <svg
               ref={svgRef}
               viewBox={`${curVbX} ${curVbY} ${curVbW} ${curVbH}`}
@@ -2543,6 +2837,24 @@ export function ClassBubbleChart({
                   </>
                 )}
               </defs>
+
+              {/* Subtle inset solid rules separating structural zones inside the shared canvas */}
+              {layout.separators.length > 0 && (
+                <g className="bubble-zone-separators" aria-hidden="true">
+                  {layout.separators.map((sep, idx) => (
+                    <line
+                      key={idx}
+                      x1={sep.x1}
+                      y1={sep.y1}
+                      x2={sep.x2}
+                      y2={sep.y2}
+                      stroke="#cbd5e1"
+                      strokeWidth={1.15}
+                      opacity={0.9}
+                    />
+                  ))}
+                </g>
+              )}
 
               {/* Potential isomorphism edges rendered beneath bubbles and blob */}
               {showEdges && bubbleEdges.length > 0 && (
